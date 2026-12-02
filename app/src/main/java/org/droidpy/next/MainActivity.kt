@@ -586,6 +586,7 @@ private fun WorkspaceFoundation(
                                 bridge = termuxBridge,
                                 runtimeManager = termuxRuntimeManager,
                                 runtimeStatus = termuxRuntimeStatus,
+                                externalOutput = terminal,
                                 transparency = paneOpacity,
                                 modifier = Modifier.fillMaxSize(),
                                 onClose = { showEditor = true }
