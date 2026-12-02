@@ -1,0 +1,301 @@
+package org.droidpy.next.runtime
+
+import android.content.Context
+import org.droidpy.next.EmbeddedTermuxBridge
+import java.io.File
+import java.security.SecureRandom
+import java.util.zip.ZipInputStream
+
+/**
+ * Prepares the app-private Termux prefix and starts the loopback-only bridge.
+ * Existing prefixes are preserved; bootstrap extraction is only used on a truly
+ * empty install so user packages are never overwritten by a repair attempt.
+ */
+class TermuxRuntimeManager(context: Context) {
+    private val appContext = context.applicationContext
+    val usrDir = File(appContext.filesDir, "usr")
+    val workspaceDir = File(appContext.filesDir, "droidpy_workspace")
+    val port: Int = 8767
+    val endpoint: String get() = "http://127.0.0.1:$port"
+    val token: String by lazy { loadOrCreateBridgeToken() }
+
+    fun initializeAndStart(): EmbeddedTermuxBridge {
+        preparePrefix()
+        synchronized(TermuxRuntimeManager::class.java) {
+            val existing = retainedBridge
+            if (existing != null && existing.isRunning()) return existing
+            val created = EmbeddedTermuxBridge(
+                appContext = appContext,
+                usrDir = usrDir,
+                workspaceDir = workspaceDir,
+                token = token,
+                allowedOrigin = endpoint,
+                assetManager = appContext.assets,
+                port = port
+            )
+            created.start()
+            retainedBridge = created
+            return created
+        }
+    }
+
+    private fun preparePrefix() {
+        workspaceDir.mkdirs()
+        val marker = File(usrDir, ".droidpy_bootstrap_ok")
+        val hasExistingInstall = marker.exists() ||
+            File(usrDir, "var/lib/dpkg/status").exists() ||
+            File(usrDir, "bin/apt-get").exists() ||
+            File(usrDir, "bin/python").exists() ||
+            File(usrDir, "bin/python3").exists() ||
+            File(usrDir, "bin/dash").exists() ||
+            File(usrDir, "bin/bash").exists()
+        val hasExistingUsrData = usrDir.exists() && (
+            !usrDir.isDirectory || usrDir.listFiles()?.isNotEmpty() != false
+        )
+        if (!hasExistingInstall && !hasExistingUsrData) {
+            extractTermuxBootstrap(usrDir)
+        } else {
+            repairTermuxRuntime(usrDir)
+        }
+        val shellReady = listOf("bash", "sh", "dash").any {
+            val shell = File(usrDir, "bin/$it")
+            shell.isFile && shell.canExecute()
+        }
+        if (!shellReady) {
+            throw IllegalStateException("Termux bootstrap is incomplete: no executable shell was found")
+        }
+    }
+
+    private fun loadOrCreateBridgeToken(): String {
+        val tokenFile = File(appContext.filesDir, "droidpy_bridge_token")
+        val existing = try {
+            tokenFile.readText(Charsets.US_ASCII).trim()
+        } catch (_: Exception) {
+            ""
+        }
+        if (Regex("^[a-fA-F0-9]{64}$").matches(existing)) return existing.lowercase()
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        val token = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val temp = File(appContext.filesDir, "droidpy_bridge_token.tmp")
+        try {
+            temp.writeText(token, Charsets.US_ASCII)
+            if (!temp.renameTo(tokenFile)) {
+                tokenFile.writeText(token, Charsets.US_ASCII)
+                temp.delete()
+            }
+        } catch (error: Exception) {
+            temp.delete()
+            throw IllegalStateException("Unable to persist the per-install bridge token", error)
+        }
+        return token
+    }
+
+    companion object {
+        private const val TAG = "DroidPyRuntime"
+        @Volatile private var retainedBridge: EmbeddedTermuxBridge? = null
+    }
+
+    private fun extractTermuxBootstrap(usrDir: File) {
+        val tempDir = File(appContext.filesDir, "usr_tmp").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val tempCanonical = tempDir.canonicalPath
+        appContext.assets.open("bootstrap-aarch64.zip").use { input ->
+            ZipInputStream(input).use { zis ->
+                var entry = zis.nextEntry
+                val symlinks = mutableListOf<Pair<String, String>>()
+                while (entry != null) {
+                    if (entry.name == "SYMLINKS.txt") {
+                        val content = zis.bufferedReader().readText()
+                        content.lines().filter { it.contains("←") }.forEach { line ->
+                            val parts = line.split("←")
+                            if (parts.size == 2) symlinks.add(parts[0] to parts[1])
+                        }
+                    } else {
+                        val outFile = File(tempDir, entry.name)
+                        if (!outFile.canonicalPath.startsWith(tempCanonical)) {
+                            zis.closeEntry()
+                            entry = zis.nextEntry
+                            continue
+                        }
+                        if (entry.isDirectory) {
+                            outFile.mkdirs()
+                        } else {
+                            outFile.parentFile?.mkdirs()
+                            outFile.outputStream().use { zis.copyTo(it) }
+                            if (entry.name.startsWith("bin/") || entry.name.startsWith("libexec/") || entry.name.startsWith("lib/")) {
+                                outFile.setExecutable(true, false)
+                            }
+                        }
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+                symlinks.forEach { (target, linkPath) ->
+                    try {
+                        val fixedTarget = when {
+                            target.startsWith("/data/data/com.termux/files/usr/") ->
+                                usrDir.absolutePath + target.removePrefix("/data/data/com.termux/files/usr")
+                            target == "/data/data/com.termux/files/usr" ->
+                                usrDir.absolutePath
+                            else -> target
+                        }
+                        val link = File(tempDir, linkPath)
+                        link.parentFile?.mkdirs()
+                        android.system.Os.symlink(fixedTarget, link.absolutePath)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+        if (usrDir.exists()) {
+            usrDir.deleteRecursively()
+        }
+        if (!tempDir.renameTo(usrDir)) {
+            tempDir.copyRecursively(usrDir, overwrite = true)
+            tempDir.deleteRecursively()
+        }
+        repairTermuxRuntime(usrDir)
+        try {
+            File(usrDir, ".droidpy_bootstrap_ok").writeText("1")
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun repairTermuxRuntime(usrDir: File) {
+        val binDir = File(usrDir, "bin").apply { mkdirs() }
+        val shFile = File(binDir, "sh")
+        if (!shFile.exists()) {
+            val shTarget = listOf("dash", "bash", "mksh", "busybox")
+                .map { File(binDir, it) }
+                .firstOrNull { it.exists() }
+            if (shTarget != null) {
+                try {
+                    if (shFile.exists() || java.nio.file.Files.isSymbolicLink(shFile.toPath())) {
+                        shFile.delete()
+                    }
+                    android.system.Os.symlink(shTarget.name, shFile.absolutePath)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        val legacyPrefix = "/data/data/com.termux/files/usr"
+        fun healSymlinksRecursive(dir: File, depth: Int) {
+            if (depth > 5 || !dir.isDirectory) return
+            dir.listFiles()?.forEach { f ->
+                try {
+                    val p = f.toPath()
+                    if (java.nio.file.Files.isSymbolicLink(p)) {
+                        val target = android.system.Os.readlink(f.absolutePath)
+                        if (target.startsWith("$legacyPrefix/")) {
+                            val fixed = usrDir.absolutePath + target.removePrefix(legacyPrefix)
+                            f.delete()
+                            android.system.Os.symlink(fixed, f.absolutePath)
+                        } else if (target == legacyPrefix) {
+                            f.delete()
+                            android.system.Os.symlink(usrDir.absolutePath, f.absolutePath)
+                        }
+                    } else if (f.isDirectory) {
+                        healSymlinksRecursive(f, depth + 1)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        listOf(
+            binDir,
+            File(usrDir, "etc"),
+            File(usrDir, "lib"),
+            File(usrDir, "libexec"),
+            File(usrDir, "share")
+        ).forEach { healSymlinksRecursive(it, 0) }
+        val libDir = File(usrDir, "lib")
+        val prefix = usrDir.absolutePath
+        libDir.listFiles()?.filter { it.isDirectory && it.name.startsWith("python3.") }?.forEach { pyLib ->
+            pyLib.listFiles()?.forEach { f ->
+                try {
+                    if (f.isFile && f.name.startsWith("_sysconfigdata") && f.name.endsWith(".py")) {
+                        val txt = f.readText(Charsets.UTF_8)
+                        if (txt.contains(legacyPrefix)) {
+                            f.writeText(txt.replace(legacyPrefix, prefix), Charsets.UTF_8)
+                        }
+                    } else if (f.isDirectory && f.name.startsWith("config-")) {
+                        val mk = File(f, "Makefile")
+                        if (mk.isFile) {
+                            val txt = mk.readText(Charsets.UTF_8)
+                            if (txt.contains(legacyPrefix)) {
+                                mk.writeText(txt.replace(legacyPrefix, prefix), Charsets.UTF_8)
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        File(libDir, "pkgconfig").listFiles()?.forEach { pc ->
+            if (pc.isFile && pc.name.endsWith(".pc")) {
+                try {
+                    val txt = pc.readText(Charsets.UTF_8)
+                    if (txt.contains(legacyPrefix)) {
+                        pc.writeText(txt.replace(legacyPrefix, prefix), Charsets.UTF_8)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        val pyCand = binDir.listFiles()?.firstOrNull {
+            it.name.startsWith("python3.") && !it.name.endsWith("-config") && it.isFile
+        }
+        if (pyCand != null) {
+            pyCand.setExecutable(true, false)
+            val py3 = File(binDir, "python3")
+            if (!py3.exists()) {
+                try {
+                    if (java.nio.file.Files.isSymbolicLink(py3.toPath())) py3.delete()
+                    android.system.Os.symlink(pyCand.name, py3.absolutePath)
+                } catch (_: Exception) {
+                }
+            }
+            val py = File(binDir, "python")
+            if (!py.exists()) {
+                try {
+                    if (java.nio.file.Files.isSymbolicLink(py.toPath())) py.delete()
+                    android.system.Os.symlink("python3", py.absolutePath)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        // Normalize directory & cert bundle permissions inside usrDir to prevent Errno 13 Permission denied
+        fun fixReadableTree(dir: File, depth: Int) {
+            if (depth > 8 || !dir.isDirectory) return
+            dir.setReadable(true, false)
+            dir.setExecutable(true, false)
+            dir.listFiles()?.forEach { child ->
+                try {
+                    if (java.nio.file.Files.isSymbolicLink(child.toPath())) return@forEach
+                    if (child.isDirectory) {
+                        fixReadableTree(child, depth + 1)
+                    } else {
+                        child.setReadable(true, false)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        listOf(
+            File(usrDir, "etc"),
+            File(usrDir, "tmp"),
+            File(usrDir, "share/ca-certificates")
+        ).forEach { fixReadableTree(it, 0) }
+        libDir.listFiles()?.filter { it.isDirectory && it.name.startsWith("python3.") }?.forEach { pyLib ->
+            pyLib.setReadable(true, false)
+            pyLib.setExecutable(true, false)
+            listOf(File(pyLib, "site-packages/certifi"), File(pyLib, "site-packages/pip/_vendor/certifi")).forEach { certDir ->
+                fixReadableTree(certDir, 0)
+            }
+        }
+    }
+
+}

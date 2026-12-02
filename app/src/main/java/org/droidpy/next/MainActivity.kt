@@ -42,12 +42,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.droidpy.next.data.files.NativeWorkspaceSession
+import org.droidpy.next.EmbeddedTermuxBridge
+import org.droidpy.next.runtime.TermuxRuntimeManager
+import org.droidpy.next.ui.settings.NativeTerminalScreen
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,6 +106,10 @@ private enum class ScenePreset(val label: String) {
 }
 
 class MainActivity : ComponentActivity() {
+    private val termuxRuntimeManager by lazy { TermuxRuntimeManager(applicationContext) }
+    private var termuxBridge by mutableStateOf<EmbeddedTermuxBridge?>(null)
+    private var termuxRuntimeStatus by mutableStateOf("正在準備 Termux…")
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -139,9 +147,24 @@ class MainActivity : ComponentActivity() {
                         onPaneOpacityChange = {
                             paneOpacity = it
                             preferences.edit().putFloat("paper_opacity", it).apply()
-                        }
+                        },
+                        termuxBridge = termuxBridge,
+                        termuxRuntimeManager = termuxRuntimeManager,
+                        termuxRuntimeStatus = termuxRuntimeStatus
                     )
                 }
+            }
+        }
+        lifecycleScope.launch {
+            termuxRuntimeStatus = "正在準備 Termux 環境…"
+            try {
+                val readyBridge = withContext(Dispatchers.IO) {
+                    termuxRuntimeManager.initializeAndStart()
+                }
+                termuxBridge = readyBridge
+                termuxRuntimeStatus = "Termux PTY 已就緒"
+            } catch (error: Exception) {
+                termuxRuntimeStatus = "Termux 初始化失敗：${error.message ?: error.javaClass.simpleName}"
             }
         }
     }
@@ -172,7 +195,10 @@ private fun WorkspaceFoundation(
     scenePreset: ScenePreset,
     onSceneChange: (ScenePreset) -> Unit,
     paneOpacity: Float,
-    onPaneOpacityChange: (Float) -> Unit
+    onPaneOpacityChange: (Float) -> Unit,
+    termuxBridge: EmbeddedTermuxBridge?,
+    termuxRuntimeManager: TermuxRuntimeManager,
+    termuxRuntimeStatus: String
 ) {
     val defaultSource = "# 歡迎使用 DroidPy 2.0-Beta\n\nprint(\"Hello, DroidPy!\")"
     val appContext = LocalContext.current
@@ -422,8 +448,13 @@ private fun WorkspaceFoundation(
                                     )
                                 }
                             }
-                            TerminalPane(terminal, command, { command = it }, paneOpacity,
-                                Modifier.weight(1f - splitRatio).fillMaxSize())
+                            RuntimeTerminalPane(
+                                bridge = termuxBridge,
+                                runtimeManager = termuxRuntimeManager,
+                                runtimeStatus = termuxRuntimeStatus,
+                                transparency = paneOpacity,
+                                modifier = Modifier.weight(1f - splitRatio).fillMaxSize()
+                            )
                         }
                     }
                 } else {
@@ -438,7 +469,14 @@ private fun WorkspaceFoundation(
                         if (showEditor) {
                             EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize())
                         } else {
-                            TerminalPane(terminal, command, { command = it }, paneOpacity, Modifier.fillMaxSize())
+                            RuntimeTerminalPane(
+                                bridge = termuxBridge,
+                                runtimeManager = termuxRuntimeManager,
+                                runtimeStatus = termuxRuntimeStatus,
+                                transparency = paneOpacity,
+                                modifier = Modifier.fillMaxSize(),
+                                onClose = { showEditor = true }
+                            )
                         }
                     }
                 }
@@ -835,6 +873,44 @@ private fun EditorPane(
                     innerTextField()
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun RuntimeTerminalPane(
+    bridge: EmbeddedTermuxBridge?,
+    runtimeManager: TermuxRuntimeManager,
+    runtimeStatus: String,
+    transparency: Float,
+    modifier: Modifier = Modifier,
+    onClose: () -> Unit = {}
+) {
+    if (bridge == null) {
+        Box(
+            modifier = modifier
+                .background(MaterialTheme.colorScheme.surface.copy(
+                    alpha = (transparency / 100f).coerceIn(0f, 1f)
+                ))
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                runtimeStatus,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    } else {
+        NativeTerminalScreen(
+            bridge = bridge,
+            endpoint = runtimeManager.endpoint,
+            token = runtimeManager.token,
+            locale = "zh-TW",
+            onClose = onClose,
+            modifier = modifier,
+            workspaceTransparency = transparency.toInt().coerceIn(0, 100),
+            enable3dBg = true
         )
     }
 }

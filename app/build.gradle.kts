@@ -56,6 +56,9 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.activity.compose)
+    implementation("com.termux.termux-app:terminal-view:0.118.0")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("kotlinx-coroutines-android:1.8.1")
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

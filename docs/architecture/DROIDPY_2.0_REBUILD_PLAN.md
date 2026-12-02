@@ -18,16 +18,17 @@
 - Workspace navigation state/reducer.
 - Gesture ownership coordinator.
 - Shared native theme palette, typography, dimensions, and surface-color helpers.
+- Termux ARM64 PTY bridge, native terminal surface, IME input host, and app-private bootstrap preparation.
 
 These modules have been copied from the v1.2.42 native Android source and package-renamed for `org.droidpy.next`. They are foundation code; they are not yet all connected to the visible workspace.
 
 ## Remaining restoration sequence
 
 1. Extend the native editor with project-file switching, new `.py` files, and safe save-before-switch behavior.
-2. Restore the interactive terminal surfaces and connect the already-ported adaptive phone/tablet layout to the live workspace.
-3. Restore project files, examples, settings, logs, and editor tools.
+2. Add first-run Python initialization, run-stream execution from the native editor, terminal logs/copy/clear, and long-task lifecycle wiring.
+3. Restore examples, settings, logs, editor tools, and project-folder access.
 4. Restore the separate browser WebView and crawler hand-off/session behavior.
-5. Integrate the ARM64 Python/Termux runtime, PTY/stdin, package management, and long-task lifecycle.
+5. Restore package inventory/backup and Python package compatibility management.
 6. Add migration, unit, and device tests; verify Android 10+ phone and Android 13 tablet behavior.
 
 ## Current known limitation
