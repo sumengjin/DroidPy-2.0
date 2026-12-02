@@ -69,10 +69,10 @@ private suspend fun fetchBridgeLogs(endpoint: String, token: String): String = w
         val native = payload.optJSONArray("nativeLines") ?: JSONArray()
         val logcat = payload.optJSONArray("logcatLines") ?: JSONArray()
         buildString {
-            append("【DroidPy 原生日誌】\\n")
-            for (i in 0 until native.length()) append(native.optString(i)).append('\\n')
-            append("\\n【Android Logcat】\\n")
-            for (i in 0 until logcat.length()) append(logcat.optString(i)).append('\\n')
+            append("【DroidPy 原生日誌】\n")
+            for (i in 0 until native.length()) append(native.optString(i)).append('\n')
+            append("\n【Android Logcat】\n")
+            for (i in 0 until logcat.length()) append(logcat.optString(i)).append('\n')
         }.takeLast(80000)
     } finally {
         connection.disconnect()
