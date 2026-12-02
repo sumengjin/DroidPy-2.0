@@ -1,6 +1,11 @@
 package org.droidpy.next
 
 import android.os.Bundle
+import android.os.Build
+import android.os.Environment
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -56,6 +61,7 @@ import org.droidpy.next.ui.settings.NativeTerminalScreen
 import org.droidpy.next.ui.settings.NativeSettingsHub
 import org.droidpy.next.ui.settings.NativePackageManagerScreen
 import org.droidpy.next.ui.settings.NativePythonEnvironmentScreen
+import org.droidpy.next.ui.settings.NativeStorageManagerScreen
 import org.droidpy.next.ui.settings.NativeSettingsFileItem
 import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
 import org.droidpy.next.ui.examples.NativeExamplesScreen
@@ -342,6 +348,7 @@ private fun WorkspaceFoundation(
     var showSettings by remember { mutableStateOf(false) }
     var settingsInitialCategory by remember { mutableStateOf("外觀與背景") }
     var settingsTool by remember { mutableStateOf<String?>(null) }
+    var storageRefreshKey by remember { mutableStateOf(0) }
     var newFileName by remember { mutableStateOf("") }
 
     LaunchedEffect(autosaveDraft) {
@@ -783,6 +790,26 @@ private fun WorkspaceFoundation(
                 onClose = { settingsTool = null },
                 modifier = Modifier.fillMaxSize()
             )
+            "storage" -> NativeStorageManagerScreen(
+                endpoint = termuxRuntimeManager.endpoint,
+                token = termuxRuntimeManager.token,
+                locale = "zh-TW",
+                onClose = { settingsTool = null },
+                onRequestPermission = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                        try { startActivity(intent) }
+                        catch (_: Exception) {
+                            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                        }
+                    }
+                },
+                refreshKey = storageRefreshKey,
+                modifier = Modifier.fillMaxSize()
+            )
             else -> NativeSettingsHub(
             initialCategory = settingsInitialCategory,
             themeOptions = ThemePreset.entries.map { it.label },
@@ -914,6 +941,7 @@ private fun WorkspaceFoundation(
             },
             onOpenPackageManager = { settingsTool = "packages" },
             onOpenPythonEnvironment = { settingsTool = "python" },
+            onOpenStorageManager = { settingsTool = "storage"; storageRefreshKey++ },
             onClose = { settingsTool = null; showSettings = false },
             modifier = Modifier.fillMaxSize()
         )
