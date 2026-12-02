@@ -38,7 +38,9 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier) {
                 setEGLContextClientVersion(2)
                 setEGLConfigChooser(8, 8, 8, 8, 16, 0)
                 holder.setFormat(PixelFormat.TRANSLUCENT)
-                setZOrderMediaOverlay(true)
+                // Keep the atmospheric SurfaceView behind Compose controls.
+                // A media-overlay SurfaceView can cover native buttons and steal touch input.
+                setZOrderOnTop(false)
                 setRenderer(renderer)
                 renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -129,11 +131,11 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         vertices = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().apply { put(data); position(0) }
         startedAt = System.nanoTime()
-        sakuraLayer.onSurfaceCreated()
-        mapleLayer.onSurfaceCreated()
-        weatherLayer.onSurfaceCreated()
-        waterLayer.onSurfaceCreated()
-        mistLayer.onSurfaceCreated()
+        safeLayerInit("sakura") { sakuraLayer.onSurfaceCreated() }
+        safeLayerInit("maple") { mapleLayer.onSurfaceCreated() }
+        safeLayerInit("weather") { weatherLayer.onSurfaceCreated() }
+        safeLayerInit("water") { waterLayer.onSurfaceCreated() }
+        safeLayerInit("mist") { mistLayer.onSurfaceCreated() }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -168,11 +170,27 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         GLES20.glDisableVertexAttribArray(position)
         val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000f
         val aspect = viewport[2].toFloat() / maxOf(viewport[3], 1).toFloat()
-        waterLayer.draw(elapsed, aspect)
-        mistLayer.draw(elapsed, aspect)
-        sakuraLayer.draw(elapsed, cachedActiveSeason, aspect)
-        mapleLayer.draw(elapsed, cachedActiveSeason, aspect)
-        weatherLayer.draw(elapsed, cachedActiveSeason, aspect)
+        safeLayerDraw("water") { waterLayer.draw(elapsed, aspect) }
+        safeLayerDraw("mist") { mistLayer.draw(elapsed, aspect) }
+        safeLayerDraw("sakura") { sakuraLayer.draw(elapsed, cachedActiveSeason, aspect) }
+        safeLayerDraw("maple") { mapleLayer.draw(elapsed, cachedActiveSeason, aspect) }
+        safeLayerDraw("weather") { weatherLayer.draw(elapsed, cachedActiveSeason, aspect) }
+    }
+
+    private fun safeLayerInit(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (error: Throwable) {
+            android.util.Log.e("DroidPyAtmosphere", "Optional $name layer initialization failed; keeping workspace available.", error)
+        }
+    }
+
+    private fun safeLayerDraw(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (error: Throwable) {
+            android.util.Log.e("DroidPyAtmosphere", "Optional $name layer draw failed; skipping this frame.", error)
+        }
     }
 
     private fun compileShader(type: Int, source: String): Int {
