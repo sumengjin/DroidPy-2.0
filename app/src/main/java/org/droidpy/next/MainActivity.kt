@@ -1,6 +1,12 @@
 package org.droidpy.next
 
 import android.os.Bundle
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
 import android.os.Build
 import android.os.Environment
 import android.content.Intent
@@ -62,6 +68,9 @@ import org.droidpy.next.ui.settings.NativeSettingsHub
 import org.droidpy.next.ui.settings.NativePackageManagerScreen
 import org.droidpy.next.ui.settings.NativePythonEnvironmentScreen
 import org.droidpy.next.ui.settings.NativeStorageManagerScreen
+import org.droidpy.next.ui.settings.NativeAboutScreen
+import org.droidpy.next.ui.settings.NativeUpdaterScreen
+import org.droidpy.next.ui.settings.NativeUpdaterDownloadState
 import org.droidpy.next.ui.settings.NativeSettingsFileItem
 import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
 import org.droidpy.next.ui.examples.NativeExamplesScreen
@@ -155,6 +164,79 @@ private suspend fun streamNativePython(
         }
         exitCode
     } finally { connection.disconnect() }
+}
+
+private const val DROIDPY_SIGNING_CERT_SHA256 = "353F581792A659420EAF1E8EC278E7F5F78C8B13F767EA0A9E3DDEA682AEB818"
+
+private suspend fun downloadNativeApk(
+    downloadUrl: String, fileName: String, expectedSha256: String?, expectedSize: Long,
+    targetDirectory: File, onProgress: (Int, Long, Long) -> Unit
+): File = withContext(Dispatchers.IO) {
+    val uri = Uri.parse(downloadUrl)
+    require(uri.scheme == "https" && uri.host == "github.com") { "更新下載來源不受信任" }
+    val safeName = fileName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
+    require(safeName.endsWith(".apk", ignoreCase = true)) { "更新檔案不是 APK" }
+    targetDirectory.mkdirs()
+    val target = File(targetDirectory, safeName)
+    val connection = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 20000
+        readTimeout = 30000
+        instanceFollowRedirects = true
+        setRequestProperty("User-Agent", "DroidPy-Android-Updater")
+        setRequestProperty("Accept", "application/octet-stream")
+    }
+    try {
+        val code = connection.responseCode
+        if (code !in 200..299) error("APK 下載失敗（HTTP $code）")
+        val total = connection.contentLengthLong.takeIf { it > 0L } ?: expectedSize
+        val digest = MessageDigest.getInstance("SHA-256")
+        var received = 0L
+        connection.inputStream.use { input ->
+            FileOutputStream(target).use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    digest.update(buffer, 0, count)
+                    received += count
+                    val progress = if (total > 0L) ((received * 100L) / total).toInt().coerceIn(0, 100) else -1
+                    withContext(Dispatchers.Main) { onProgress(progress, received, total) }
+                }
+                output.fd.sync()
+            }
+        }
+        if (expectedSize > 0L && received != expectedSize) error("APK 檔案大小驗證失敗")
+        val actualSha = digest.digest().joinToString("") { "%02X".format(it) }
+        if (!expectedSha256.isNullOrBlank() && !actualSha.equals(expectedSha256, ignoreCase = true)) error("APK SHA-256 驗證失敗")
+        target
+    } catch (error: Exception) {
+        target.delete()
+        throw error
+    } finally { connection.disconnect() }
+}
+
+private fun launchVerifiedApkInstaller(context: Context, apk: File): Boolean {
+    require(apk.isFile && apk.length() > 0L) { "找不到已下載的 APK" }
+    val info = context.packageManager.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+        ?: error("APK 格式或簽名無效")
+    require(info.packageName == context.packageName) { "更新 APK 與目前 Beta 套件不相符" }
+    val fingerprints = (info.signingInfo?.apkContentsSigners ?: emptyArray()).map { signature ->
+        MessageDigest.getInstance("SHA-256").digest(signature.toByteArray()).joinToString("") { "%02X".format(it) }
+    }
+    require(fingerprints.any { it.equals(DROIDPY_SIGNING_CERT_SHA256, ignoreCase = true) }) {
+        "APK 簽名與原始 DroidPy 簽名不一致，已阻止安裝"
+    }
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+        context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return false
+    }
+    val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
+    context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(contentUri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    })
+    return true
 }
 
 private enum class ThemePreset(
@@ -349,6 +431,8 @@ private fun WorkspaceFoundation(
     var settingsInitialCategory by remember { mutableStateOf("外觀與背景") }
     var settingsTool by remember { mutableStateOf<String?>(null) }
     var storageRefreshKey by remember { mutableStateOf(0) }
+    var updaterDownloadState by remember { mutableStateOf(NativeUpdaterDownloadState()) }
+    var downloadedApkName by remember { mutableStateOf<String?>(null) }
     var newFileName by remember { mutableStateOf("") }
 
     LaunchedEffect(autosaveDraft) {
@@ -790,6 +874,60 @@ private fun WorkspaceFoundation(
                 onClose = { settingsTool = null },
                 modifier = Modifier.fillMaxSize()
             )
+            "about" -> NativeAboutScreen(
+                versionName = org.droidpy.next.BuildConfig.VERSION_NAME,
+                locale = "zh-TW",
+                onClose = { settingsTool = null },
+                onOpenUpdater = { settingsTool = "updater" },
+                modifier = Modifier.fillMaxSize()
+            )
+            "updater" -> NativeUpdaterScreen(
+                currentVersion = org.droidpy.next.BuildConfig.VERSION_NAME,
+                isBetaBuild = org.droidpy.next.BuildConfig.FLAVOR == "beta",
+                downloadState = updaterDownloadState,
+                onDownloadApk = { url, fileName, sha256, sizeBytes ->
+                    saveScope.launch {
+                        updaterDownloadState = NativeUpdaterDownloadState(status = "downloading", progress = -1, fileName = fileName, message = "正在下載並驗證原始簽名…")
+                        try {
+                            val file = downloadNativeApk(url, fileName, sha256, sizeBytes, File(appContext.filesDir, "updates")) { progress, received, total ->
+                                updaterDownloadState = NativeUpdaterDownloadState(
+                                    status = "downloading", progress = progress, downloadedBytes = received, totalBytes = total,
+                                    fileName = fileName,
+                                    message = if (total > 0L) "已下載 ${received / 1024} / ${total / 1024} KB" else "已下載 ${received / 1024} KB"
+                                )
+                            }
+                            downloadedApkName = file.name
+                            val launched = launchVerifiedApkInstaller(appContext, file)
+                            updaterDownloadState = NativeUpdaterDownloadState(
+                                status = if (launched) "installing" else "permission", progress = 100,
+                                downloadedBytes = file.length(), totalBytes = file.length(), fileName = file.name,
+                                message = if (launched) "APK 已驗證，已交給 Android 系統安裝器" else "請允許 DroidPy 安裝未知應用，返回後點擊「繼續安裝」"
+                            )
+                        } catch (error: Exception) {
+                            updaterDownloadState = NativeUpdaterDownloadState(status = "error", fileName = fileName, message = error.message ?: "下載或簽名驗證失敗")
+                        }
+                    }
+                },
+                onInstallDownloaded = {
+                    saveScope.launch {
+                        val name = downloadedApkName
+                        if (name.isNullOrBlank()) {
+                            updaterDownloadState = updaterDownloadState.copy(status = "error", message = "尚未下載 APK")
+                        } else try {
+                            val launched = launchVerifiedApkInstaller(appContext, File(appContext.filesDir, "updates/$name"))
+                            updaterDownloadState = updaterDownloadState.copy(
+                                status = if (launched) "installing" else "permission",
+                                message = if (launched) "已開啟 Android 系統安裝器" else "尚未允許安裝未知應用，請完成授權後再試"
+                            )
+                        } catch (error: Exception) {
+                            updaterDownloadState = updaterDownloadState.copy(status = "error", message = error.message ?: "無法安裝 APK")
+                        }
+                    }
+                },
+                onClose = { settingsTool = null },
+                locale = "zh-TW",
+                modifier = Modifier.fillMaxSize()
+            )
             "storage" -> NativeStorageManagerScreen(
                 endpoint = termuxRuntimeManager.endpoint,
                 token = termuxRuntimeManager.token,
@@ -943,6 +1081,7 @@ private fun WorkspaceFoundation(
             onOpenPackageManager = { settingsTool = "packages" },
             onOpenPythonEnvironment = { settingsTool = "python" },
             onOpenStorageManager = { settingsTool = "storage"; storageRefreshKey++ },
+            onOpenAbout = { settingsTool = "about" },
             onClose = { settingsTool = null; showSettings = false },
             modifier = Modifier.fillMaxSize()
         )

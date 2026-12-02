@@ -43,6 +43,7 @@ fun NativeUpdaterScreen(
     onDownloadApk: (url: String, fileName: String, sha256: String?, sizeBytes: Long) -> Unit,
     onClose: () -> Unit,
     locale: String,
+    onInstallDownloaded: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val zh = locale.startsWith("zh")
@@ -166,6 +167,11 @@ fun NativeUpdaterScreen(
                         }
                         if (downloadState.message.isNotBlank()) {
                             Text(downloadState.message, color = if (downloadState.status == "error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (downloadState.status == "permission") {
+                            Button(onClick = onInstallDownloaded, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (zh) "繼續安裝" else "Continue installation")
+                            }
                         }
                     }
                 }

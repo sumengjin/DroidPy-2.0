@@ -62,6 +62,7 @@ fun NativeSettingsHub(
     onOpenPackageManager: () -> Unit,
     onOpenPythonEnvironment: () -> Unit,
     onOpenStorageManager: () -> Unit,
+    onOpenAbout: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -216,6 +217,9 @@ fun NativeSettingsHub(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        OutlinedButton(onClick = onOpenAbout, modifier = Modifier.fillMaxWidth()) {
+                            Text("版本資訊與更新")
+                        }
                     }
                 }
                 Spacer(Modifier.size(2.dp))
