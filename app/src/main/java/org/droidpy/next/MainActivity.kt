@@ -7,12 +7,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -41,6 +43,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -99,7 +103,7 @@ class MainActivity : ComponentActivity() {
                     it.name == preferences.getString("scene_preset", ScenePreset.AUTO.name)
                 } ?: ScenePreset.AUTO)
             }
-            var paneOpacity by remember { mutableStateOf(preferences.getFloat("pane_opacity", 0.68f)) }
+            var paneOpacity by remember { mutableStateOf(preferences.getFloat("paper_opacity", 0.18f)) }
             DroidPyTheme(selectedTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -120,7 +124,7 @@ class MainActivity : ComponentActivity() {
                         paneOpacity = paneOpacity,
                         onPaneOpacityChange = {
                             paneOpacity = it
-                            preferences.edit().putFloat("pane_opacity", it).apply()
+                            preferences.edit().putFloat("paper_opacity", it).apply()
                         }
                     )
                 }
@@ -164,10 +168,13 @@ private fun WorkspaceFoundation(
     }
     var command by remember { mutableStateOf("") }
     var showEditor by remember { mutableStateOf(true) }
+    var splitRatio by remember { mutableStateOf(0.54f) }
 
     BoxWithAdaptiveLayout { isWide ->
         Box(modifier = Modifier.fillMaxSize()) {
             DynamicSceneBackground(scenePreset)
+            // One adjustable translucent paper sheet spans the entire workspace.
+            Box(Modifier.fillMaxSize().background(preset.surface.copy(alpha = paneOpacity.coerceIn(0f, 1f))))
             Column(
                 modifier = Modifier.fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -230,22 +237,56 @@ private fun WorkspaceFoundation(
                     modifier = Modifier.fillMaxWidth().padding(top = 1.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("工作區透明度", style = MaterialTheme.typography.labelSmall,
+                    Text("紙層透明度", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onBackground)
                     Slider(value = paneOpacity, onValueChange = onPaneOpacityChange,
-                        valueRange = 0.25f..0.92f,
+                        valueRange = 0f..1f,
                         modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
                     Text("${(paneOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onBackground)
                 }
 
                 if (isWide) {
-                    Row(
-                        modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    BoxWithConstraints(
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)
                     ) {
-                        EditorPane(source, { source = it }, paneOpacity, Modifier.weight(1.15f))
-                        TerminalPane(terminal, command, { command = it }, paneOpacity, Modifier.weight(1f))
+                        val totalWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(0.dp)
+                        ) {
+                            EditorPane(source, { source = it }, paneOpacity,
+                                Modifier.weight(splitRatio).fillMaxSize())
+                            Box(
+                                modifier = Modifier.width(18.dp).fillMaxHeight()
+                                    .pointerInput(totalWidthPx) {
+                                        detectDragGestures { change, dragAmount ->
+                                            change.consume()
+                                            if (totalWidthPx > 0f) {
+                                                splitRatio = (splitRatio + dragAmount.x / totalWidthPx)
+                                                    .coerceIn(0.28f, 0.72f)
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    val lineColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.34f)
+                                    drawLine(lineColor,
+                                        Offset(size.width / 2f, 0f),
+                                        Offset(size.width / 2f, size.height),
+                                        strokeWidth = 1.dp.toPx())
+                                    drawRoundRect(
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.62f),
+                                        topLeft = Offset(size.width / 2f - 2.dp.toPx(), size.height * 0.43f),
+                                        size = Size(4.dp.toPx(), size.height * 0.14f),
+                                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
+                                    )
+                                }
+                            }
+                            TerminalPane(terminal, command, { command = it }, paneOpacity,
+                                Modifier.weight(1f - splitRatio).fillMaxSize())
+                        }
                     }
                 } else {
                     Row(
