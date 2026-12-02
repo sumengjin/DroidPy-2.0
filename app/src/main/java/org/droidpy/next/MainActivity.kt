@@ -39,6 +39,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -1483,22 +1487,118 @@ private fun EditorPane(
     opacity: Float,
     modifier: Modifier = Modifier
 ) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var showSearchReplace by remember { mutableStateOf(false) }
+    var searchText by remember { mutableStateOf("") }
+    var replaceText by remember { mutableStateOf("") }
+    var matchCase by remember { mutableStateOf(false) }
+    var useRegex by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf("") }
+
     WorkspacePane(title = "編輯器", opacity = opacity, modifier = modifier) {
-        BasicTextField(
-            value = source,
-            onValueChange = onSourceChange,
-            modifier = Modifier.fillMaxSize(),
-            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                color = MaterialTheme.colorScheme.onBackground
-            ),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            decorationBox = { innerTextField ->
-                Box(Modifier.fillMaxSize()) {
-                    if (source.isEmpty()) {
-                        Text("Python 程式碼", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.48f))
-                    }
-                    innerTextField()
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { showSearchReplace = true; searchError = "" }) {
+                    Text("搜尋／取代")
                 }
+                TextButton(onClick = {
+                    if (source.isNotEmpty()) {
+                        val hadFinalNewline = source.endsWith("\n")
+                        val cleaned = source.lines().joinToString("\n") { it.trimEnd() }
+                        onSourceChange(cleaned.trimEnd() + if (hadFinalNewline) "\n" else "")
+                    }
+                }) { Text("格式整理") }
+                TextButton(onClick = {
+                    focusRequester.requestFocus()
+                    keyboardController?.show()
+                }) { Text("鍵盤") }
+            }
+            BasicTextField(
+                value = source,
+                onValueChange = onSourceChange,
+                modifier = Modifier.fillMaxSize().focusRequester(focusRequester),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onBackground
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                decorationBox = { innerTextField ->
+                    Box(Modifier.fillMaxSize()) {
+                        if (source.isEmpty()) {
+                            Text("Python 程式碼", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.48f))
+                        }
+                        innerTextField()
+                    }
+                }
+            )
+        }
+    }
+
+    if (showSearchReplace) {
+        val matchCount = remember(source, searchText, matchCase, useRegex) {
+            if (searchText.isBlank()) 0 else try {
+                val options = if (matchCase) emptySet() else setOf(RegexOption.IGNORE_CASE)
+                Regex(if (useRegex) searchText else Regex.escape(searchText), options).findAll(source).count()
+            } catch (_: Exception) { -1 }
+        }
+        AlertDialog(
+            onDismissRequest = { showSearchReplace = false },
+            title = { Text("搜尋與取代") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = searchText,
+                        onValueChange = { searchText = it; searchError = "" },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("搜尋內容") }
+                    )
+                    OutlinedTextField(
+                        value = replaceText,
+                        onValueChange = { replaceText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("取代為") }
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = matchCase, onCheckedChange = { matchCase = it })
+                        Text("區分大小寫")
+                        Spacer(Modifier.width(8.dp))
+                        Checkbox(checked = useRegex, onCheckedChange = { useRegex = it })
+                        Text("正規表示式")
+                    }
+                    Text(
+                        if (matchCount < 0) "正規表示式格式錯誤"
+                        else "找到 $matchCount 處",
+                        color = if (matchCount < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (searchError.isNotBlank()) {
+                        Text(searchError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = searchText.isNotEmpty() && matchCount > 0,
+                    onClick = {
+                        try {
+                            val options = if (matchCase) emptySet() else setOf(RegexOption.IGNORE_CASE)
+                            val pattern = Regex(if (useRegex) searchText else Regex.escape(searchText), options)
+                            onSourceChange(pattern.replace(source, replaceText))
+                            searchError = "已全部取代"
+                        } catch (error: Exception) {
+                            searchError = error.message ?: "取代失敗"
+                        }
+                    }
+                ) { Text("全部取代") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSearchReplace = false }) { Text("完成") }
             }
         )
     }
