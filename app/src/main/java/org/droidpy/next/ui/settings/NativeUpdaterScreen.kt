@@ -77,7 +77,7 @@ fun NativeUpdaterScreen(
                     result = null
                     scope.launch {
                         try {
-                            result = NativeUpdaterRepository.checkForUpdates(currentVersion)
+                            result = NativeUpdaterRepository.checkForUpdates(currentVersion, includePrerelease = isBetaBuild)
                         } catch (error: Exception) {
                             checkError = error.message ?: if (zh) "無法檢查更新" else "Unable to check for updates"
                         } finally {
