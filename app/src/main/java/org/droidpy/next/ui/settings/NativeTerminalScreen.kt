@@ -104,7 +104,9 @@ private suspend fun saveBridgeBackup(endpoint: String, token: String): String = 
     } finally { connection.disconnect() }
 }
 
-private suspend fun sendTerminalInput(endpoint: String, token: String, text: String): Boolean = withContext(Dispatchers.IO) {
+private data class TerminalInputDelivery(val delivered: Boolean, val echoedByPty: Boolean)
+
+private suspend fun sendTerminalInput(endpoint: String, token: String, text: String): TerminalInputDelivery = withContext(Dispatchers.IO) {
     val connection = (URL(endpoint.trimEnd('/') + "/stdin").openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         connectTimeout = 5000
@@ -117,12 +119,12 @@ private suspend fun sendTerminalInput(endpoint: String, token: String, text: Str
         val payload = JSONObject().put("data", text).put("appendNewline", false)
         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
-        if (code == 409) return@withContext false
+        if (code == 409) return@withContext TerminalInputDelivery(false, false)
         if (code !in 200..299) {
             val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             error("Terminal input failed (HTTP $code): $detail")
         }
-        true
+        TerminalInputDelivery(true, result.optBoolean("pty", false))
     } finally { connection.disconnect() }
 }
 
@@ -205,8 +207,8 @@ fun NativeTerminalScreen(
     fun sendKeyToActiveTarget(text: String, source: String) {
         scope.launch {
             try {
-                val deliveredToScript = sendTerminalInput(endpoint, token, text)
-                if (!deliveredToScript) {
+                val delivery = sendTerminalInput(endpoint, token, text)
+                if (!delivery.delivered) {
                     val active = session
                     if (active != null && active.getPid() > 0) {
                         val normalized = text.replace("\r\n", "\n").replace('\n', '\r')
@@ -318,12 +320,14 @@ fun NativeTerminalScreen(
         val activeSession = session ?: return@LaunchedEffect
         for ((input, source) in terminalInputQueue) {
             try {
-                val deliveredToRunningScript = sendTerminalInput(endpoint, token, input)
-                if (deliveredToRunningScript) {
-                    val emulator = activeSession.getEmulator()
-                    val echo = input.replace("\r\n", "\n").replace('\r', '\n').toByteArray(Charsets.UTF_8)
-                    if (echo.isNotEmpty()) emulator.append(echo, echo.size)
-                    terminalViewRef.value?.onScreenUpdated()
+                val delivery = sendTerminalInput(endpoint, token, input)
+                if (delivery.delivered) {
+                    if (!delivery.echoedByPty) {
+                        val emulator = activeSession.getEmulator()
+                        val echo = input.replace("\r\n", "\n").replace('\r', '\n').toByteArray(Charsets.UTF_8)
+                        if (echo.isNotEmpty()) emulator.append(echo, echo.size)
+                        terminalViewRef.value?.onScreenUpdated()
+                    }
                 } else {
                     val normalized = input.replace("\r\n", "\n").replace('\n', '\r')
                     val bytes = normalized.toByteArray(Charsets.UTF_8)
