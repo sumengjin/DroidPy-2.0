@@ -59,6 +59,8 @@ fun NativeSettingsHub(
     onDeleteFile: (String) -> Unit,
     onInitializePython: () -> Unit,
     onOpenTerminal: () -> Unit,
+    onOpenPackageManager: () -> Unit,
+    onOpenPythonEnvironment: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -144,8 +146,14 @@ fun NativeSettingsHub(
                         Button(onClick = onInitializePython, modifier = Modifier.fillMaxWidth()) {
                             Text("初始化 Python 與 pip")
                         }
+                        OutlinedButton(onClick = onOpenPackageManager, modifier = Modifier.fillMaxWidth()) {
+                            Text("開啟套件管理器")
+                        }
+                        OutlinedButton(onClick = onOpenPythonEnvironment, modifier = Modifier.fillMaxWidth()) {
+                            Text("Python 環境診斷")
+                        }
                         OutlinedButton(onClick = onOpenTerminal, modifier = Modifier.fillMaxWidth()) {
-                            Text("開啟終端機與套件工具")
+                            Text("開啟終端機")
                         }
                         Text(
                             "套件管理會使用 Termux 官方預編譯套件與 PyPI；不支援的原生套件不會在手機上盲目編譯。",
