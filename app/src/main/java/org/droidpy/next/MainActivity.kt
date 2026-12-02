@@ -98,7 +98,11 @@ class MainActivity : ComponentActivity() {
             }
             var paneOpacity by remember { mutableStateOf(preferences.getFloat("pane_opacity", 0.68f)) }
             DroidPyTheme(selectedTheme) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = Color.Transparent,
+                    contentColor = selectedTheme.onBackground
+                ) {
                     WorkspaceFoundation(
                         preset = selectedTheme,
                         onPresetChange = {
