@@ -87,7 +87,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidPy-arm64-debug-${{ github.run_number }}-a${{ github.run_attempt }}
+          name: DroidPy-arm64-apk-v2.0.0-Beta-r${{ github.run_number }}-a${{ github.run_attempt }}
           path: release-apk/DroidPy-arm64-2.0.0-Beta.apk
           if-no-files-found: error
           retention-days: 90
