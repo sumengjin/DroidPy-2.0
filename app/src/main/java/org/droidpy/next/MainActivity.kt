@@ -1502,13 +1502,21 @@ private fun EditorPane(
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
-    var editorValue by remember(source) {
+    var editorValue by remember {
         mutableStateOf(
             androidx.compose.ui.text.input.TextFieldValue(
                 text = source,
                 selection = androidx.compose.ui.text.TextRange(source.length)
             )
         )
+    }
+    LaunchedEffect(source) {
+        if (editorValue.text != source) {
+            editorValue = androidx.compose.ui.text.input.TextFieldValue(
+                text = source,
+                selection = androidx.compose.ui.text.TextRange(source.length)
+            )
+        }
     }
     var showSearchReplace by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
