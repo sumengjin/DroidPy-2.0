@@ -1529,6 +1529,68 @@ private class PythonSyntaxTransformation(
     }
 }
 
+private fun applyPythonEditorInput(
+    previous: androidx.compose.ui.text.input.TextFieldValue,
+    incoming: androidx.compose.ui.text.input.TextFieldValue,
+    tabSize: Int
+): androidx.compose.ui.text.input.TextFieldValue {
+    val insertedLength = incoming.text.length - previous.text.length
+    if (insertedLength != 1 || !incoming.selection.collapsed) return incoming
+
+    var insertion = 0
+    val limit = minOf(previous.text.length, incoming.text.length)
+    while (insertion < limit && previous.text[insertion] == incoming.text[insertion]) {
+        insertion++
+    }
+    if (insertion != previous.selection.start.coerceIn(0, previous.text.length)) return incoming
+
+    val typed = incoming.text.getOrNull(insertion) ?: return incoming
+    val closingFor = mapOf('(' to ')', '[' to ']', '{' to '}')
+    val closingChars = setOf(')', ']', '}')
+
+    // Move over an existing closing bracket instead of duplicating it.
+    if (typed in closingChars && previous.text.getOrNull(previous.selection.start) == typed) {
+        return androidx.compose.ui.text.input.TextFieldValue(
+            text = incoming.text.removeRange(insertion, insertion + 1),
+            selection = androidx.compose.ui.text.TextRange(insertion + 1)
+        )
+    }
+
+    // Insert a matching bracket and leave the caret between the pair.
+    val closing = closingFor[typed]
+    if (closing != null) {
+        if (incoming.text.getOrNull(insertion + 1) == closing) return incoming
+        return androidx.compose.ui.text.input.TextFieldValue(
+            text = incoming.text.substring(0, insertion + 1) + closing +
+                incoming.text.substring(insertion + 1),
+            selection = androidx.compose.ui.text.TextRange(insertion + 1)
+        )
+    }
+
+    // Preserve the current indentation on Enter; add one level after a Python colon.
+    if (typed == '\\n') {
+        val lineStart = incoming.text.lastIndexOf('\\n', insertion - 1).let { it + 1 }
+        val currentLine = incoming.text.substring(lineStart, insertion)
+        val baseIndent = currentLine.takeWhile { it == ' ' || it == '\\t' }
+        val nextChar = incoming.text.getOrNull(insertion + 1)
+        val indent = when {
+            currentLine.trimEnd().endsWith(":") -> baseIndent + " ".repeat(tabSize.coerceIn(2, 8))
+            nextChar in closingChars && baseIndent.length >= tabSize ->
+                baseIndent.dropLast(tabSize)
+            else -> baseIndent
+        }
+        if (indent.isNotEmpty()) {
+            val caret = insertion + 1 + indent.length
+            return androidx.compose.ui.text.input.TextFieldValue(
+                text = incoming.text.substring(0, insertion + 1) + indent +
+                    incoming.text.substring(insertion + 1),
+                selection = androidx.compose.ui.text.TextRange(caret)
+            )
+        }
+    }
+    return incoming
+}
+
 @Composable
 private fun EditorPane(
     source: String,
@@ -1621,8 +1683,9 @@ private fun EditorPane(
             OutlinedTextField(
                 value = editorValue,
                 onValueChange = {
-                    editorValue = it
-                    onSourceChange(it.text)
+                    val adjusted = applyPythonEditorInput(editorValue, it, editorTabSize)
+                    editorValue = adjusted
+                    onSourceChange(adjusted.text)
                 },
                 modifier = Modifier.fillMaxSize().focusRequester(focusRequester),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
