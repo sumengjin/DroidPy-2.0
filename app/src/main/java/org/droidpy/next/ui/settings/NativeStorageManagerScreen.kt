@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
 import org.droidpy.next.data.files.NativePythonFile
 import java.net.HttpURLConnection
 import java.net.URL
@@ -75,6 +76,7 @@ fun NativeStorageManagerScreen(
     screenTitle: String? = null,
     showStorageTools: Boolean = true,
     onOpenPythonFile: ((NativePythonFile) -> Unit)? = null,
+    workspaceFiles: List<NativePythonFile> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val zh = locale.startsWith("zh")
@@ -223,6 +225,33 @@ fun NativeStorageManagerScreen(
                     }) { Text(if (zh) "清理暫存與快取" else "Clean temporary files and cache") }
                     Text(if (zh) "應用程式儲存用量" else "App storage usage", style = MaterialTheme.typography.titleSmall)
                     Text(appUsage, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(
+                        enabled = !busy && granted && workspaceFiles.isNotEmpty(),
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                try {
+                                    val folder = "DroidPy/Backups/Backup-${System.currentTimeMillis()}"
+                                    storageRequest(endpoint, token, "/sdcard/mkdir", "POST", JSONObject().put("path", "DroidPy/Backups"))
+                                    storageRequest(endpoint, token, "/sdcard/mkdir", "POST", JSONObject().put("path", folder))
+                                    val batch = JSONArray().apply {
+                                        workspaceFiles.forEach { file ->
+                                            put(JSONObject().put("name", file.name).put("content", file.content))
+                                        }
+                                    }
+                                    val result = storageRequest(
+                                        endpoint, token, "/sdcard/write", "POST",
+                                        JSONObject().put("dir", folder).put("files", batch)
+                                    )
+                                    message = (if (zh) "工作區備份完成：" else "Workspace backup completed: ") +
+                                        result.optInt("count") + (if (zh) " 個檔案，位置 " else " files at ") + folder
+                                    refresh()
+                                } catch (error: Exception) {
+                                    message = error.message ?: if (zh) "備份失敗" else "Backup failed"
+                                } finally { busy = false }
+                            }
+                        }
+                    ) { Text(if (zh) "備份目前工作區" else "Back up current workspace") }
                 }
             } else {
                 Text(editorPath ?: "", style = MaterialTheme.typography.titleSmall)
