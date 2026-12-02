@@ -52,6 +52,7 @@ import org.droidpy.next.data.files.NativeWorkspaceSession
 import org.droidpy.next.EmbeddedTermuxBridge
 import org.droidpy.next.runtime.TermuxRuntimeManager
 import org.droidpy.next.ui.settings.NativeTerminalScreen
+import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -297,6 +298,7 @@ private fun WorkspaceFoundation(
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestAutosaveDraft = rememberUpdatedState(autosaveDraft)
     var showNewFileDialog by remember { mutableStateOf(false) }
+    var showCrawlerBrowser by remember { mutableStateOf(false) }
     var newFileName by remember { mutableStateOf("") }
 
     LaunchedEffect(autosaveDraft) {
@@ -549,6 +551,9 @@ private fun WorkspaceFoundation(
                     }) {
                         Text("+ 新增 .py", color = MaterialTheme.colorScheme.primary)
                     }
+                    TextButton(onClick = { showCrawlerBrowser = true }) {
+                        Text("爬蟲瀏覽器", color = MaterialTheme.colorScheme.primary)
+                    }
                 }
 
                 if (isWide) {
@@ -625,6 +630,18 @@ private fun WorkspaceFoundation(
             }
         }
     }
+    if (showCrawlerBrowser) {
+        NativeCrawlerBrowserScreen(
+            workspaceDir = termuxRuntimeManager.workspaceDir,
+            onClose = { showCrawlerBrowser = false },
+            onCookiesCaptured = { count, host ->
+                terminal = (terminal + "\\n[DroidPy] 已擷取 $count 筆 Cookie（$host），cookies.json 已保存至 Termux 工作目錄。\\n").takeLast(120000)
+                showEditor = true
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+
     if (showNewFileDialog) {
         AlertDialog(
             onDismissRequest = { showNewFileDialog = false },
