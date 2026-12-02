@@ -355,8 +355,9 @@ private fun DynamicSceneBackground(scene: ScenePreset) {
 
         // Atmospheric clouds: overlapping translucent volumes, not flat UI gradients.
         for (i in 0..5) {
-            val cx = w * (0.10f + i * 0.17f) + kotlin.math.sin(elapsed * 0.035f + i) * 16f
-            val cy = h * (0.19f + (i % 3) * 0.055f)
+            val cloudDrift = elapsed * (2.2f + (i % 3) * 0.55f)
+            val cx = (w * (0.10f + i * 0.17f) + cloudDrift) % (w * 1.22f) - w * 0.08f
+            val cy = h * (0.19f + (i % 3) * 0.055f) + kotlin.math.sin(elapsed * 0.09f + i) * h * 0.004f
             val cloudColor = if (phase >= 3) Color(0xFF9DAED0) else Color(0xFFFFF4F2)
             val alpha = if (phase >= 3) 0.075f else 0.13f
             drawCircle(cloudColor.copy(alpha = alpha), w * 0.065f, Offset(cx, cy))
@@ -424,26 +425,39 @@ private fun DynamicSceneBackground(scene: ScenePreset) {
                 startY = lakeTop, endY = h
             ), topLeft = Offset(0f, lakeTop), size = Size(w, h - lakeTop)
         )
-        for (i in 0..24) {
-            val y = lakeTop + h * (0.022f + i * 0.013f)
-            val inset = (i % 5) * w * 0.018f
-            drawLine(seasonColors[3].copy(alpha = 0.13f - i * 0.003f),
-                Offset(w * 0.38f + inset, y), Offset(w * 0.68f - inset, y),
-                strokeWidth = 1.2f + (i % 3))
+        // Lake reflections drift continuously with the wind instead of remaining static.
+        for (i in 0..34) {
+            val depth = i / 34f
+            val y = lakeTop + h * (0.018f + depth * 0.34f)
+            val span = w * (0.08f + depth * 0.26f) * (0.45f + 0.55f * kotlin.math.abs(kotlin.math.sin(i * 0.73f)))
+            val center = w * 0.52f + kotlin.math.sin(elapsed * (0.22f + depth * 0.12f) + i * 0.61f) * w * (0.012f + depth * 0.018f)
+            val shimmer = 0.045f + (0.5f + 0.5f * kotlin.math.sin(elapsed * 1.35f + i * 0.82f)) * 0.095f
+            drawLine(seasonColors[3].copy(alpha = shimmer * (1f - depth * 0.42f)),
+                Offset(center - span, y), Offset(center + span, y + kotlin.math.sin(elapsed * 0.7f + i) * 1.8f),
+                strokeWidth = 0.8f + (i % 3) * 0.55f)
+        }
+        // A thin veil of mist moves slowly along the distant shoreline.
+        for (i in 0..4) {
+            val hazeY = lakeTop - h * (0.018f + i * 0.009f)
+            val hazeAlpha = (0.035f - i * 0.004f).coerceAtLeast(0.012f)
+            drawLine(Color(0xFFDDE8F4).copy(alpha = hazeAlpha),
+                Offset(0f, hazeY + kotlin.math.sin(elapsed * 0.12f + i) * 2f),
+                Offset(w, hazeY), strokeWidth = h * 0.008f)
         }
 
-        // Foreground pine silhouettes; their staggered scale gives the scene a depth cue.
+        // Foreground pine crowns sway gently in the breeze.
         for (i in 0..8) {
             val x = w * (0.04f + i * 0.115f)
             val base = h * (0.76f + (i % 3) * 0.045f)
             val treeH = h * (0.18f + (i % 4) * 0.025f)
+            val sway = kotlin.math.sin(elapsed * (0.48f + (i % 3) * 0.08f) + i * 1.7f) * treeH * 0.035f
             val tree = Path().apply {
-                moveTo(x, base - treeH); lineTo(x - treeH * 0.34f, base - treeH * 0.42f)
-                lineTo(x - treeH * 0.19f, base - treeH * 0.42f)
+                moveTo(x + sway, base - treeH); lineTo(x - treeH * 0.34f, base - treeH * 0.42f)
+                lineTo(x - treeH * 0.19f + sway * 0.42f, base - treeH * 0.42f)
                 lineTo(x - treeH * 0.43f, base - treeH * 0.08f)
                 lineTo(x + treeH * 0.43f, base - treeH * 0.08f)
-                lineTo(x + treeH * 0.19f, base - treeH * 0.42f)
-                lineTo(x + treeH * 0.34f, base - treeH * 0.42f); close()
+                lineTo(x + treeH * 0.19f + sway * 0.42f, base - treeH * 0.42f)
+                lineTo(x + treeH * 0.34f + sway, base - treeH); close()
             }
             drawPath(tree, Color(0xFF08151B).copy(alpha = 0.78f))
         }
