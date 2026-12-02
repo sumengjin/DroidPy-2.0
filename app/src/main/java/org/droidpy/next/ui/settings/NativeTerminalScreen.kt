@@ -190,6 +190,7 @@ fun NativeTerminalScreen(
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
     val terminalInputQueue = remember(bridge) { Channel<Pair<String, String>>(Channel.UNLIMITED) }
     var lastExternalOutput by remember(bridge) { mutableStateOf("") }
+    var lastPackageOutput by remember(bridge) { mutableStateOf("") }
     val controlKeyState = remember { mutableStateOf(false) }
     val altKeyState = remember { mutableStateOf(false) }
     val shiftKeyState = remember { mutableStateOf(false) }
@@ -330,6 +331,23 @@ fun NativeTerminalScreen(
         lastExternalOutput = externalOutput
     }
 
+    LaunchedEffect(session, packageOutput) {
+        val activeSession = session ?: return@LaunchedEffect
+        val previous = lastPackageOutput
+        val delta = if (packageOutput.startsWith(previous)) {
+            packageOutput.removePrefix(previous)
+        } else {
+            "\\r\\n[DroidPy 套件管理]\\r\\n" + packageOutput
+        }
+        if (delta.isNotEmpty()) {
+            val rendered = "\\r\\n[DroidPy 套件管理] " + delta.replace("\\n", "\\r\\n") + "\\r\\n"
+            val bytes = rendered.toByteArray(Charsets.UTF_8)
+            activeSession.getEmulator().append(bytes, bytes.size)
+            terminalViewRef.value?.onScreenUpdated()
+        }
+        lastPackageOutput = packageOutput
+    }
+
     LaunchedEffect(session) {
         val activeSession = session ?: return@LaunchedEffect
         while (true) {
@@ -354,9 +372,6 @@ fun NativeTerminalScreen(
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleLarge)
                     Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (packageOutput.isNotBlank()) {
-                        Text(packageOutput, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
