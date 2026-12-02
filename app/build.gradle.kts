@@ -12,10 +12,28 @@ android {
         applicationId = "org.droidpy.next"
         minSdk = 29
         targetSdk = 35
-        versionCode = 20001
-        versionName = "2.0.0-Beta"
+        versionCode = 20000
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    flavorDimensions += "channel"
+
+    productFlavors {
+        create("stable") {
+            dimension = "channel"
+            versionCode = 20000
+            versionName = "2.0.0"
+            buildConfigField("int", "BRIDGE_PORT", "8765")
+        }
+        create("beta") {
+            dimension = "channel"
+            applicationIdSuffix = ".beta"
+            versionCode = 20001
+            versionName = "2.0.0-Beta"
+            buildConfigField("int", "BRIDGE_PORT", "8767")
+        }
     }
 
     signingConfigs {
@@ -39,6 +57,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
