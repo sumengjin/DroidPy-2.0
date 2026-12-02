@@ -1611,8 +1611,18 @@ private fun EditorPane(
             )
         )
     }
+    var editHistory by remember { mutableStateOf(listOf(source)) }
+    var historyIndex by remember { mutableStateOf(0) }
+    val pushHistory: (String) -> Unit = { nextText ->
+        if (editHistory.getOrNull(historyIndex) != nextText) {
+            val nextHistory = (editHistory.take(historyIndex + 1) + nextText).takeLast(100)
+            editHistory = nextHistory
+            historyIndex = nextHistory.lastIndex
+        }
+    }
     LaunchedEffect(source) {
         if (editorValue.text != source) {
+            pushHistory(source)
             editorValue = androidx.compose.ui.text.input.TextFieldValue(
                 text = source,
                 selection = androidx.compose.ui.text.TextRange(source.length)
@@ -1647,6 +1657,34 @@ private fun EditorPane(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                TextButton(
+                    enabled = historyIndex > 0,
+                    onClick = {
+                        if (historyIndex > 0) {
+                            historyIndex -= 1
+                            val restored = editHistory[historyIndex]
+                            editorValue = androidx.compose.ui.text.input.TextFieldValue(
+                                text = restored,
+                                selection = androidx.compose.ui.text.TextRange(restored.length)
+                            )
+                            onSourceChange(restored)
+                        }
+                    }
+                ) { Text("復原") }
+                TextButton(
+                    enabled = historyIndex < editHistory.lastIndex,
+                    onClick = {
+                        if (historyIndex < editHistory.lastIndex) {
+                            historyIndex += 1
+                            val restored = editHistory[historyIndex]
+                            editorValue = androidx.compose.ui.text.input.TextFieldValue(
+                                text = restored,
+                                selection = androidx.compose.ui.text.TextRange(restored.length)
+                            )
+                            onSourceChange(restored)
+                        }
+                    }
+                ) { Text("重做") }
                 TextButton(onClick = { showSearchReplace = true; searchError = "" }) {
                     Text("搜尋／取代")
                 }
@@ -1674,6 +1712,7 @@ private fun EditorPane(
                                 text = updatedText,
                                 selection = androidx.compose.ui.text.TextRange(cursor)
                             )
+                            pushHistory(updatedText)
                             onSourceChange(updatedText)
                             focusRequester.requestFocus()
                         }) { Text(symbol) }
@@ -1685,6 +1724,7 @@ private fun EditorPane(
                 onValueChange = {
                     val adjusted = applyPythonEditorInput(editorValue, it, editorTabSize)
                     editorValue = adjusted
+                    pushHistory(adjusted.text)
                     onSourceChange(adjusted.text)
                 },
                 modifier = Modifier.fillMaxSize().focusRequester(focusRequester),
