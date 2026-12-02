@@ -747,29 +747,27 @@ private fun WorkspaceFoundation(
                         }
                     }
                 } else {
-                    // Phone workspace: editor and terminal stay mounted together on one page.
-                    // The terminal keeps its own scrollback/IME host instead of replacing the editor.
-                    Column(
-                        modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    // Phone: editor and terminal are separate full-page destinations.
+                    // Keep only the selected workspace mounted so each gets the full usable height.
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp)
                     ) {
-                        EditorPane(
-                            source, { source = it }, paneOpacity,
-                            Modifier.weight(0.56f).fillMaxWidth(),
-                            editorFontSize, editorTabSize, editorSymbolBar
-                        )
-                        Box(
-                            Modifier.fillMaxWidth().height(3.dp)
-                                .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.14f))
-                        )
-                        RuntimeTerminalPane(
-                            bridge = termuxBridge,
-                            runtimeManager = termuxRuntimeManager,
-                            runtimeStatus = termuxRuntimeStatus,
-                            externalOutput = terminal,
-                            transparency = paneOpacity,
-                            modifier = Modifier.weight(0.44f).fillMaxWidth()
-                        )
+                        if (showEditor) {
+                            EditorPane(
+                                source, { source = it }, paneOpacity,
+                                Modifier.fillMaxSize(),
+                                editorFontSize, editorTabSize, editorSymbolBar
+                            )
+                        } else {
+                            RuntimeTerminalPane(
+                                bridge = termuxBridge,
+                                runtimeManager = termuxRuntimeManager,
+                                runtimeStatus = termuxRuntimeStatus,
+                                externalOutput = terminal,
+                                transparency = paneOpacity,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
 
