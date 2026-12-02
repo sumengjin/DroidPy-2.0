@@ -917,7 +917,6 @@ private fun WorkspaceFoundation(
         )
         }
     }
-    }
 
     if (showNewFileDialog) {
         AlertDialog(
