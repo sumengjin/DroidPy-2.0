@@ -53,50 +53,6 @@ import org.droidpy.next.ui.theme.workspaceSurfaceColor
 
 
 
-private suspend fun streamPackageInstall(
-    endpoint: String,
-    token: String,
-    target: String,
-    mode: String,
-    onOutput: (String) -> Unit
-): Int = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + "/install-stream").openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 10000
-        readTimeout = 0
-        setRequestProperty("X-DroidPy-Token", token)
-        setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        doOutput = true
-    }
-    try {
-        val payload = JSONObject().put("target", target).put("mode", mode)
-        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-        val code = connection.responseCode
-        if (code !in 200..299) {
-            val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            error("套件安裝請求失敗（HTTP $code）：$detail")
-        }
-        var exitCode = -1
-        connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-            while (true) {
-                val line = reader.readLine() ?: break
-                if (line.isBlank()) continue
-                val event = try { JSONObject(line) } catch (_: Exception) { continue }
-                when (event.optString("type")) {
-                    "stdout" -> {
-                        val chunk = event.optString("data")
-                        if (chunk.isNotEmpty()) withContext(Dispatchers.Main) { onOutput(chunk) }
-                    }
-                    "done" -> exitCode = event.optInt("exitCode", -1)
-                }
-            }
-        }
-        exitCode
-    } finally {
-        connection.disconnect()
-    }
-}
-
 private suspend fun terminalControl(endpoint: String, token: String, path: String) = withContext(Dispatchers.IO) {
     val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
@@ -153,7 +109,6 @@ fun NativeTerminalScreen(
     var showPackageDialog by remember { mutableStateOf(false) }
     var packageTarget by remember { mutableStateOf("") }
     var packageMode by remember { mutableStateOf("pip") }
-    var packageInstalling by remember { mutableStateOf(false) }
     var packageOutput by remember { mutableStateOf("") }
     val terminalViewRef = remember { mutableStateOf<TerminalView?>(null) }
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
@@ -284,7 +239,7 @@ fun NativeTerminalScreen(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { showPackageDialog = true }, enabled = !packageInstalling) {
+                TextButton(onClick = { showPackageDialog = true }) {
                     Text(if (zh) "套件" else if (ja) "パッケージ" else "Packages")
                 }
                 TextButton(onClick = {
@@ -375,7 +330,7 @@ fun NativeTerminalScreen(
 
     if (showPackageDialog) {
         AlertDialog(
-            onDismissRequest = { if (!packageInstalling) showPackageDialog = false },
+            onDismissRequest = { showPackageDialog = false },
             title = { Text("Python／Termux 套件管理") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -385,7 +340,7 @@ fun NativeTerminalScreen(
                         label = { Text("套件名稱") },
                         placeholder = { Text("例如：requests、lxml、ffmpeg") },
                         singleLine = true,
-                        enabled = !packageInstalling
+                        
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { packageMode = "pip" }, enabled = !packageInstalling) {
@@ -404,28 +359,27 @@ fun NativeTerminalScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = packageTarget.isNotBlank() && !packageInstalling,
+                    enabled = packageTarget.isNotBlank() && session != null,
                     onClick = {
                         val target = packageTarget.trim()
-                        packageInstalling = true
-                        packageOutput = "[DroidPy] 正在安裝 $target（$packageMode）…\\n"
-                        scope.launch {
-                            try {
-                                val code = streamPackageInstall(endpoint, token, target, packageMode) { chunk ->
-                                    packageOutput = (packageOutput + chunk).takeLast(60000)
-                                }
-                                packageOutput += "\\n[DroidPy] 套件操作結束，Exit code: $code\\n"
-                            } catch (error: Exception) {
-                                packageOutput += "\\n[DroidPy] 套件安裝失敗：${error.message ?: error.javaClass.simpleName}\\n"
-                            } finally {
-                                packageInstalling = false
+                        val active = session
+                        if (active != null) {
+                            val safeTarget = target.replace("'", "'\\''")
+                            val command = if (packageMode == "pkg") {
+                                "pkg install -y '$safeTarget'"
+                            } else {
+                                "python -m pip install --no-cache-dir '$safeTarget'"
                             }
+                            packageOutput = "[DroidPy] 已送出套件安裝命令：$command\\n"
+                            val bytes = (command + "\\n").toByteArray(Charsets.UTF_8)
+                            active.write(bytes, 0, bytes.size)
+                            showPackageDialog = false
                         }
                     }
-                ) { Text(if (packageInstalling) "安裝中…" else "安裝") }
+                ) { Text("送出安裝命令") }
             },
             dismissButton = {
-                TextButton(onClick = { showPackageDialog = false }, enabled = !packageInstalling) {
+                TextButton(onClick = { showPackageDialog = false }) {
                     Text("關閉")
                 }
             }
