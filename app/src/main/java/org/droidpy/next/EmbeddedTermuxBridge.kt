@@ -2120,6 +2120,7 @@ def clipboard_set(text):
                 "/probe-url",
                 "/droid-action",
                 "/backup/status",
+                "/backup/save",
                 "/backup/restore",
                 "/storage/app-usage",
                 "/storage/cleanup",
@@ -2204,6 +2205,34 @@ def clipboard_set(text):
                         .put("installedPipPackages", pipArr)
                         .put("installedPkgPackages", pkgArr)
                     writeJson(out, 200, res)
+                }
+
+                method == "POST" && path == "/backup/save" -> {
+                    val pipInventory = collectInstalledPipInventory()
+                    val pkgInventory = collectInstalledPkgInventory()
+                    if (!pipInventory.complete || !pkgInventory.complete) {
+                        writeJson(
+                            out,
+                            503,
+                            JSONObject()
+                                .put("ok", false)
+                                .put("error", "套件清單尚未完整，為避免覆蓋舊備份，本次未更新")
+                                .put("pipInventoryComplete", pipInventory.complete)
+                                .put("pkgInventoryComplete", pkgInventory.complete)
+                        )
+                    } else {
+                        savePackageBackupSnapshot(pipInventory, pkgInventory, forceShrink = true)
+                        val manifest = readBackupManifest()
+                        writeJson(
+                            out,
+                            200,
+                            JSONObject()
+                                .put("ok", manifest != null)
+                                .put("updatedAt", manifest?.optLong("updatedAt", 0L) ?: 0L)
+                                .put("pipPackageCount", manifest?.optJSONArray("pipPackages")?.length() ?: 0)
+                                .put("pkgPackageCount", manifest?.optJSONArray("pkgPackages")?.length() ?: 0)
+                        )
+                    }
                 }
 
                 method == "GET" && path == "/backup/status" -> {
