@@ -201,7 +201,7 @@ fun NativeExamplesScreen(
 }
 
 @Composable
-private fun BookOpenMark(modifier: Modifier = Modifier) {
+fun BookOpenMark(modifier: Modifier = Modifier) {
     val color = MaterialTheme.colorScheme.primary
     Canvas(modifier) {
         val stroke = Stroke(width = 1.7.dp.toPx())
