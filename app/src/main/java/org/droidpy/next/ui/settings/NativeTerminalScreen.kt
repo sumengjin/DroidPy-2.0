@@ -209,7 +209,7 @@ fun NativeTerminalScreen(
                 if (!deliveredToScript) {
                     val active = session
                     if (active != null && active.getPid() > 0) {
-                        val normalized = text.replace("\\r\\n", "\\n").replace('\\n', '\\r')
+                        val normalized = text.replace("\r\n", "\n").replace('\n', '\r')
                         val bytes = normalized.toByteArray(Charsets.UTF_8)
                         if (bytes.isNotEmpty()) active.write(bytes, 0, bytes.size)
                     }
