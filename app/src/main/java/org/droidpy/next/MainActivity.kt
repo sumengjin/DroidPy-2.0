@@ -53,6 +53,8 @@ import org.droidpy.next.EmbeddedTermuxBridge
 import org.droidpy.next.runtime.TermuxRuntimeManager
 import org.droidpy.next.ui.settings.NativeTerminalScreen
 import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
+import org.droidpy.next.ui.examples.NativeExamplesScreen
+import org.droidpy.next.ui.examples.BookOpenMark
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -299,6 +301,7 @@ private fun WorkspaceFoundation(
     val latestAutosaveDraft = rememberUpdatedState(autosaveDraft)
     var showNewFileDialog by remember { mutableStateOf(false) }
     var showCrawlerBrowser by remember { mutableStateOf(false) }
+    var showExamples by remember { mutableStateOf(false) }
     var newFileName by remember { mutableStateOf("") }
 
     LaunchedEffect(autosaveDraft) {
@@ -554,6 +557,11 @@ private fun WorkspaceFoundation(
                     TextButton(onClick = { showCrawlerBrowser = true }) {
                         Text("爬蟲瀏覽器", color = MaterialTheme.colorScheme.primary)
                     }
+                    TextButton(onClick = { showExamples = true }) {
+                        BookOpenMark(Modifier.width(18.dp).fillMaxHeight())
+                        Text("範例", modifier = Modifier.padding(start = 5.dp),
+                            color = MaterialTheme.colorScheme.primary)
+                    }
                 }
 
                 if (isWide) {
@@ -637,6 +645,70 @@ private fun WorkspaceFoundation(
             onCookiesCaptured = { count, host ->
                 terminal = (terminal + "\\n[DroidPy] 已擷取 $count 筆 Cookie（$host），cookies.json 已保存至 Termux 工作目錄。\\n").takeLast(120000)
                 showEditor = true
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+
+    if (showExamples) {
+        NativeExamplesScreen(
+            onClose = { showExamples = false },
+            onUseExample = { requestedName, exampleSource ->
+                val currentDraft = autosaveDraft
+                val currentState = workspaceState
+                if (currentDraft == null || currentState == null) {
+                    editorStatus = "工作區尚未就緒"
+                    showExamples = false
+                } else {
+                    val now = System.currentTimeMillis()
+                    val existing = currentState.snapshot.files.firstOrNull {
+                        it.name.equals(requestedName, ignoreCase = true)
+                    }
+                    val targetName = if (existing != null) requestedName else {
+                        val stem = requestedName.removeSuffix(".py")
+                        var candidate = requestedName
+                        var suffix = 1
+                        while (currentState.snapshot.files.any { it.name.equals(candidate, ignoreCase = true) }) {
+                            candidate = "${stem}_${suffix++}.py"
+                        }
+                        candidate
+                    }
+                    showExamples = false
+                    saveScope.launch {
+                        editorStatus = "正在載入範例"
+                        val opened = if (existing != null) {
+                            withContext(Dispatchers.IO) {
+                                workspaceSession.activateFile(existing.id, currentDraft, now)
+                            }
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                workspaceSession.createFile(targetName, currentDraft, now)
+                            }
+                        }
+                        when (opened) {
+                            is NativeWorkspaceSession.OpenResult.Ready -> {
+                                if (existing != null) {
+                                    workspaceState = opened.state
+                                    source = opened.state.draft.content
+                                    editorStatus = "已開啟範例"
+                                } else {
+                                    when (val saved = withContext(Dispatchers.IO) {
+                                        workspaceSession.saveDraft(opened.state.draft.withContent(exampleSource), now)
+                                    }) {
+                                        is NativeWorkspaceSession.SaveResult.Saved -> {
+                                            workspaceState = saved.state
+                                            source = saved.state.draft.content
+                                            editorStatus = "範例已建立"
+                                        }
+                                        NativeWorkspaceSession.SaveResult.Conflict -> editorStatus = "範例保存衝突，草稿已保留"
+                                        is NativeWorkspaceSession.SaveResult.Failed -> editorStatus = saved.reason
+                                    }
+                                }
+                            }
+                            is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
+                        }
+                    }
+                }
             },
             modifier = Modifier.fillMaxSize()
         )
