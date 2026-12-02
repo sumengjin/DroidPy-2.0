@@ -200,7 +200,7 @@ private fun WorkspaceFoundation(
     termuxRuntimeManager: TermuxRuntimeManager,
     termuxRuntimeStatus: String
 ) {
-    val defaultSource = "# 歡迎使用 DroidPy 2.0-Beta\n\nprint(\"Hello, DroidPy!\")"
+    val defaultSource = "# 歡迎使用 DroidPy ${org.droidpy.next.BuildConfig.VERSION_NAME}\n\nprint(\"Hello, DroidPy!\")"
     val appContext = LocalContext.current
     val workspaceSession = remember(appContext) { NativeWorkspaceSession(appContext) }
     val initialWorkspaceOpen = remember(workspaceSession) {
