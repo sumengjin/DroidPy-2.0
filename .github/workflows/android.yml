@@ -94,7 +94,7 @@ jobs:
             test -n "$apk"
             "$APKSIGNER" verify --verbose --print-certs "$apk"
             local actual
-            actual=$("$APKSIGNER" verify --print-certs "$apk" 2>&1 | sed -nE 's/.*certificate SHA-256 digest: *([0-9A-Fa-f:]+).*/\\1/ip' | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
+            actual=$("$APKSIGNER" verify --print-certs "$apk" 2>&1 | sed -nE 's/.*certificate SHA-256 digest: *([0-9A-Fa-f:]+).*/\1/ip' | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
             test "$actual" = "353F581792A659420EAF1E8EC278E7F5F78C8B13F767EA0A9E3DDEA682AEB818"
             cp "$apk" "release-apk/$expected_name"
           }
