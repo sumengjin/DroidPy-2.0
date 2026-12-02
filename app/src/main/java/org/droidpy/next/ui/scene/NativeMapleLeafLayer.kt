@@ -1,0 +1,197 @@
+package org.droidpy.next.ui.scene
+
+import android.opengl.GLES20
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+
+/**
+ * Native GLES2 autumn maple foliage. Each leaf is a triangulated, five-lobed
+ * mesh with a raised central vein, smaller side veins and continuous tumbling.
+ */
+internal class NativeMapleLeafLayer {
+    private val leafCount = 22
+    private val segments = 60
+    private val stride = 5
+    private val vertexCount = leafCount * segments * 3
+    private val frameData = FloatArray(vertexCount * stride)
+    private val buffer: FloatBuffer = ByteBuffer.allocateDirect(vertexCount * stride * 4)
+        .order(ByteOrder.nativeOrder()).asFloatBuffer()
+    private val seeds = Array(leafCount) { i ->
+        floatArrayOf(
+            fract(i * 0.6180339f + 0.13f),
+            fract(i * 0.7548777f + 0.39f),
+            fract(i * 0.5698403f + 0.71f),
+            fract(i * 0.438579f + 0.27f)
+        )
+    }
+    private var program = 0
+    private var positionHandle = -1
+    private var uvHandle = -1
+    private var toneHandle = -1
+    private var timeHandle = -1
+
+    fun onSurfaceCreated() {
+        val vertex = compile(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
+        val fragment = compile(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SHADER)
+        if (vertex == 0 || fragment == 0) {
+            if (vertex != 0) GLES20.glDeleteShader(vertex)
+            if (fragment != 0) GLES20.glDeleteShader(fragment)
+            android.util.Log.e("DroidPyMaple", "Maple shader unavailable; skipping autumn foliage.")
+            return
+        }
+        program = GLES20.glCreateProgram()
+        GLES20.glAttachShader(program, vertex)
+        GLES20.glAttachShader(program, fragment)
+        GLES20.glLinkProgram(program)
+        val status = IntArray(1)
+        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, status, 0)
+        GLES20.glDeleteShader(vertex)
+        GLES20.glDeleteShader(fragment)
+        if (status[0] == 0) {
+            android.util.Log.e("DroidPyMaple", "Maple program link failed: ${GLES20.glGetProgramInfoLog(program)}")
+            GLES20.glDeleteProgram(program)
+            program = 0
+            return
+        }
+        positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
+        uvHandle = GLES20.glGetAttribLocation(program, "aUv")
+        toneHandle = GLES20.glGetAttribLocation(program, "aTone")
+        timeHandle = GLES20.glGetUniformLocation(program, "uTime")
+    }
+
+    fun draw(timeSeconds: Float, season: Int, aspect: Float) {
+        if (program == 0 || season != 3) return
+        var offset = 0
+        for (i in 0 until leafCount) {
+            val seed = seeds[i]
+            val phase = timeSeconds * (0.32f + seed[2] * 0.28f) + seed[3] * 6.28318f
+            val progress = fract(seed[1] + timeSeconds * (0.022f + seed[2] * 0.018f))
+            val cx = seed[0] * 2.45f - 1.22f + sin(phase * 0.8f) * 0.12f
+            val cy = 1.18f - progress * 2.42f
+            val size = 0.55f + seed[2] * 0.52f
+            val angle = phase * (0.48f + seed[0] * 0.42f)
+            val tilt = sin(phase * 0.71f) * 0.38f
+            val c = cos(angle)
+            val s = sin(angle)
+            val tone = seed[3]
+            for (segment in 0 until segments) {
+                val a0 = (segment.toFloat() / segments) * 6.2831853f
+                val a1 = ((segment + 1).toFloat() / segments) * 6.2831853f
+                offset = putVertex(offset, cx, cy, 0f, 0f, size, c, s, tilt, aspect, tone)
+                val r0 = radius(a0)
+                val r1 = radius(a1)
+                offset = putVertex(offset, cx, cy, cos(a0) * r0, sin(a0) * r0, size, c, s, tilt, aspect, tone)
+                offset = putVertex(offset, cx, cy, cos(a1) * r1, sin(a1) * r1, size, c, s, tilt, aspect, tone)
+            }
+        }
+        buffer.clear()
+        buffer.put(frameData, 0, offset)
+        buffer.position(0)
+        GLES20.glUseProgram(program)
+        GLES20.glUniform1f(timeHandle, timeSeconds)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        val byteStride = stride * 4
+        GLES20.glEnableVertexAttribArray(positionHandle)
+        GLES20.glEnableVertexAttribArray(uvHandle)
+        GLES20.glEnableVertexAttribArray(toneHandle)
+        buffer.position(0)
+        GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, byteStride, buffer)
+        buffer.position(2)
+        GLES20.glVertexAttribPointer(uvHandle, 2, GLES20.GL_FLOAT, false, byteStride, buffer)
+        buffer.position(4)
+        GLES20.glVertexAttribPointer(toneHandle, 1, GLES20.GL_FLOAT, false, byteStride, buffer)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, offset / stride)
+        GLES20.glDisableVertexAttribArray(positionHandle)
+        GLES20.glDisableVertexAttribArray(uvHandle)
+        GLES20.glDisableVertexAttribArray(toneHandle)
+    }
+
+    private fun radius(angle: Float): Float {
+        val lobe = maxOf(0f, cos(angle * 5f)).pow(7f)
+        val notch = maxOf(0f, cos(angle * 10f)).pow(5f)
+        return 0.105f + 0.105f * lobe + 0.018f * notch
+    }
+
+    private fun putVertex(
+        start: Int, cx: Float, cy: Float, x: Float, y: Float,
+        size: Float, c: Float, s: Float, tilt: Float, aspect: Float, tone: Float
+    ): Int {
+        val rx = (x * c - y * s) * size
+        val ry = (x * s + y * c) * size
+        val perspective = 1f / (1f + tilt * (x + y) * 0.16f)
+        val px = cx + rx * perspective / maxOf(aspect, 0.5f)
+        val py = cy + ry * perspective
+        frameData[start] = px
+        frameData[start + 1] = py
+        frameData[start + 2] = 0.5f + x / 0.46f
+        frameData[start + 3] = 0.5f + y / 0.46f
+        frameData[start + 4] = tone
+        return start + stride
+    }
+
+    private fun compile(type: Int, source: String): Int {
+        val shader = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(shader, source)
+        GLES20.glCompileShader(shader)
+        val status = IntArray(1)
+        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
+        if (status[0] == 0) {
+            android.util.Log.e("DroidPyMaple", "Maple shader compile failed: ${GLES20.glGetShaderInfoLog(shader)}")
+            GLES20.glDeleteShader(shader)
+            return 0
+        }
+        return shader
+    }
+
+    private fun fract(value: Float): Float = value - kotlin.math.floor(value)
+
+    private companion object {
+        const val VERTEX_SHADER = """
+            attribute vec2 aPosition;
+            attribute vec2 aUv;
+            attribute float aTone;
+            varying vec2 vUv;
+            varying float vTone;
+            void main() {
+                vUv = aUv;
+                vTone = aTone;
+                gl_Position = vec4(aPosition, 0.0, 1.0);
+            }
+        """
+        const val FRAGMENT_SHADER = """
+            precision mediump float;
+            varying vec2 vUv;
+            varying float vTone;
+            uniform float uTime;
+            void main() {
+                float edge = smoothstep(0.0, 0.08, vUv.x) *
+                             (1.0 - smoothstep(0.92, 1.0, vUv.x)) *
+                             smoothstep(0.0, 0.08, vUv.y) *
+                             (1.0 - smoothstep(0.92, 1.0, vUv.y));
+                float vein = 1.0 - smoothstep(0.012, 0.032, abs(vUv.x - 0.5));
+                float sideVeins = 0.0;
+                for (int i = 1; i <= 3; i++) {
+                    float yy = float(i) * 0.17;
+                    sideVeins += 1.0 - smoothstep(0.008, 0.021,
+                        abs(vUv.y - yy - abs(vUv.x - 0.5) * 0.58));
+                    sideVeins += 1.0 - smoothstep(0.008, 0.021,
+                        abs(vUv.y - yy - (1.0 - abs(vUv.x - 0.5)) * 0.12));
+                }
+                vec3 green = vec3(0.48, 0.27, 0.075);
+                vec3 gold = vec3(0.95, 0.57, 0.12);
+                vec3 red = vec3(0.62, 0.12, 0.055);
+                vec3 base = mix(green, gold, smoothstep(0.0, 0.55, vTone));
+                base = mix(base, red, smoothstep(0.48, 1.0, vTone) * 0.72);
+                base *= 0.82 + 0.18 * vUv.y;
+                base += vec3(0.16, 0.09, 0.025) * (vein * 0.22 + sideVeins * 0.035);
+                float alpha = edge * (0.88 + vein * 0.08);
+                gl_FragColor = vec4(base, alpha);
+            }
+        """
+    }
+}
