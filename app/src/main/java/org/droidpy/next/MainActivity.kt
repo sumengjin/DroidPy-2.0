@@ -1568,10 +1568,10 @@ private fun applyPythonEditorInput(
     }
 
     // Preserve the current indentation on Enter; add one level after a Python colon.
-    if (typed == '\\n') {
-        val lineStart = incoming.text.lastIndexOf('\\n', insertion - 1).let { it + 1 }
+    if (typed == '\n') {
+        val lineStart = incoming.text.lastIndexOf('\n', insertion - 1).let { it + 1 }
         val currentLine = incoming.text.substring(lineStart, insertion)
-        val baseIndent = currentLine.takeWhile { it == ' ' || it == '\\t' }
+        val baseIndent = currentLine.takeWhile { it == ' ' || it == '\t' }
         val nextChar = incoming.text.getOrNull(insertion + 1)
         val indent = when {
             currentLine.trimEnd().endsWith(":") -> baseIndent + " ".repeat(tabSize.coerceIn(2, 8))
