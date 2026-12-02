@@ -192,7 +192,7 @@ private fun WorkspaceFoundation(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("DroidPy", color = MaterialTheme.colorScheme.onBackground,
                             fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
-                        Text("原生 Python 工作空間 · 2.0.0",
+                        Text("原生 Python 工作空間 · 2.0.0-Beta",
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f),
                             style = MaterialTheme.typography.labelMedium)
                     }
