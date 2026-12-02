@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -51,6 +53,9 @@ fun NativeSettingsHub(
     files: List<NativeSettingsFileItem>,
     activeFileId: String?,
     onSelectFile: (String) -> Unit,
+    onCreateFile: (String) -> Unit,
+    onRenameFile: (String, String) -> Unit,
+    onDeleteFile: (String) -> Unit,
     onInitializePython: () -> Unit,
     onOpenTerminal: () -> Unit,
     onClose: () -> Unit,
@@ -58,6 +63,10 @@ fun NativeSettingsHub(
 ) {
     val categories = listOf("外觀與背景", "Python 執行環境", "專案檔案", "關於")
     var category by remember { mutableStateOf(categories.first()) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
+    var deleteTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
+    var fileNameInput by remember { mutableStateOf("") }
     BackHandler(enabled = true, onBack = onClose)
 
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -146,10 +155,14 @@ fun NativeSettingsHub(
                     "專案檔案" -> {
                         Text("目前工作區", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "選擇已保存的 Python 檔案即可切換回編輯器。建立、重新命名與刪除功能會在原生檔案管理頁逐步恢復。",
+                            "管理工作區中的 Python 檔案。操作前會先保存目前編輯內容；最後一個檔案會受到保護。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Button(
+                            onClick = { fileNameInput = ""; showCreateDialog = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("新增 Python 檔案") }
                         files.forEach { file ->
                             Surface(
                                 color = if (file.id == activeFileId) MaterialTheme.colorScheme.secondaryContainer
@@ -164,8 +177,18 @@ fun NativeSettingsHub(
                                     Text(file.name, modifier = Modifier.weight(1f),
                                         color = if (file.id == activeFileId) MaterialTheme.colorScheme.onSecondaryContainer
                                             else MaterialTheme.colorScheme.onSurface)
-                                    TextButton(onClick = { onSelectFile(file.id) }) {
-                                        Text(if (file.id == activeFileId) "目前" else "開啟")
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        TextButton(onClick = { onSelectFile(file.id) }) {
+                                            Text(if (file.id == activeFileId) "目前" else "開啟")
+                                        }
+                                        Row {
+                                            TextButton(onClick = {
+                                                renameTarget = file
+                                                fileNameInput = file.name.removeSuffix(".py")
+                                                showCreateDialog = false
+                                            }) { Text("重新命名") }
+                                            TextButton(onClick = { deleteTarget = file }) { Text("刪除") }
+                                        }
                                     }
                                 }
                             }
@@ -185,5 +208,77 @@ fun NativeSettingsHub(
                 Spacer(Modifier.size(2.dp))
             }
         }
+    }
+
+    if (showCreateDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateDialog = false },
+            title = { Text("新增 Python 檔案") },
+            text = {
+                OutlinedTextField(
+                    value = fileNameInput,
+                    onValueChange = { fileNameInput = it },
+                    singleLine = true,
+                    label = { Text("檔案名稱") },
+                    placeholder = { Text("例如：tools") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = fileNameInput.trim()
+                    if (name.isNotEmpty()) {
+                        showCreateDialog = false
+                        onCreateFile(name)
+                    }
+                }) { Text("建立") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateDialog = false }) { Text("取消") }
+            }
+        )
+    }
+
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("重新命名 Python 檔案") },
+            text = {
+                OutlinedTextField(
+                    value = fileNameInput,
+                    onValueChange = { fileNameInput = it },
+                    singleLine = true,
+                    label = { Text("新檔案名稱") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = fileNameInput.trim()
+                    if (name.isNotEmpty()) {
+                        renameTarget = null
+                        onRenameFile(target.id, name)
+                    }
+                }) { Text("儲存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("取消") }
+            }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("刪除 Python 檔案？") },
+            text = { Text("確定刪除「${target.name}」？此操作無法復原。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteTarget = null
+                    onDeleteFile(target.id)
+                }) { Text("刪除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("取消") }
+            }
+        )
     }
 }
