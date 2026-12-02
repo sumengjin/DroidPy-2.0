@@ -415,7 +415,6 @@ private fun WorkspaceFoundation(
     val editorPreferences = remember(appContext) { appContext.getSharedPreferences("droidpy_editor", android.content.Context.MODE_PRIVATE) }
     var editorFontSize by remember { mutableStateOf(editorPreferences.getInt("font_size", 14)) }
     var editorTabSize by remember { mutableStateOf(editorPreferences.getInt("tab_size", 4)) }
-    var editorWordWrap by remember { mutableStateOf(editorPreferences.getBoolean("word_wrap", true)) }
     var editorSymbolBar by remember { mutableStateOf(editorPreferences.getBoolean("symbol_bar", true)) }
     var editorStatus by remember {
         mutableStateOf(
@@ -694,7 +693,7 @@ private fun WorkspaceFoundation(
                             horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             EditorPane(source, { source = it }, paneOpacity,
-                                Modifier.weight(splitRatio).fillMaxSize(), editorFontSize, editorTabSize, editorWordWrap, editorSymbolBar)
+                                Modifier.weight(splitRatio).fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar)
                             Box(
                                 modifier = Modifier.width(18.dp).fillMaxHeight()
                                     .pointerInput(totalWidthPx) {
@@ -734,7 +733,7 @@ private fun WorkspaceFoundation(
                 } else if (isWide) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
                         if (showEditor) {
-                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorWordWrap, editorSymbolBar)
+                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar)
                         } else {
                             RuntimeTerminalPane(
                                 bridge = termuxBridge,
@@ -749,7 +748,7 @@ private fun WorkspaceFoundation(
                 } else {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
                         if (showEditor) {
-                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorWordWrap, editorSymbolBar)
+                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar)
                         } else {
                             RuntimeTerminalPane(
                                 bridge = termuxBridge,
@@ -998,8 +997,6 @@ private fun WorkspaceFoundation(
             onEditorFontSizeChange = { editorFontSize = it; editorPreferences.edit().putInt("font_size", it).apply() },
             editorTabSize = editorTabSize,
             onEditorTabSizeChange = { editorTabSize = it; editorPreferences.edit().putInt("tab_size", it).apply() },
-            editorWordWrap = editorWordWrap,
-            onEditorWordWrapChange = { editorWordWrap = it; editorPreferences.edit().putBoolean("word_wrap", it).apply() },
             editorSymbolBar = editorSymbolBar,
             onEditorSymbolBarChange = { editorSymbolBar = it; editorPreferences.edit().putBoolean("symbol_bar", it).apply() },
             runtimeStatus = termuxRuntimeStatus,
@@ -1501,7 +1498,6 @@ private fun EditorPane(
     modifier: Modifier = Modifier,
     editorFontSize: Int = 14,
     editorTabSize: Int = 4,
-    editorWordWrap: Boolean = true,
     editorSymbolBar: Boolean = true
 ) {
     val focusRequester = remember { FocusRequester() }
