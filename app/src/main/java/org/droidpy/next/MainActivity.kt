@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +46,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -585,9 +587,23 @@ private fun EditorPane(
     modifier: Modifier = Modifier
 ) {
     WorkspacePane(title = "編輯器", opacity = opacity, modifier = modifier) {
-        OutlinedTextField(value = source, onValueChange = onSourceChange,
-            modifier = Modifier.fillMaxSize(), label = { Text("Python 程式碼") },
-            textStyle = MaterialTheme.typography.bodyMedium, minLines = 8)
+        BasicTextField(
+            value = source,
+            onValueChange = onSourceChange,
+            modifier = Modifier.fillMaxSize(),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                color = MaterialTheme.colorScheme.onBackground
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            decorationBox = { innerTextField ->
+                Box(Modifier.fillMaxSize()) {
+                    if (source.isEmpty()) {
+                        Text("Python 程式碼", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.48f))
+                    }
+                    innerTextField()
+                }
+            }
+        )
     }
 }
 
@@ -606,9 +622,24 @@ private fun TerminalPane(
                 .verticalScroll(rememberScrollState()),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.94f),
                 style = MaterialTheme.typography.bodyMedium)
-            OutlinedTextField(value = command, onValueChange = onCommandChange,
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("終端機輸入") })
+            BasicTextField(
+                value = command,
+                onValueChange = onCommandChange,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                decorationBox = { innerTextField ->
+                    Box {
+                        if (command.isEmpty()) {
+                            Text("輸入指令…", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.48f))
+                        }
+                        innerTextField()
+                    }
+                }
+            )
         }
     }
 }
@@ -627,8 +658,6 @@ private fun AppearanceChoice(
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         style = MaterialTheme.typography.labelLarge,
         modifier = Modifier
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-            .background(if (selected) accent.copy(alpha = 0.17f) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 8.dp)
     )
@@ -642,12 +671,7 @@ private fun WorkspacePane(
     content: @Composable () -> Unit
 ) {
     Column(
-        modifier = modifier
-            .background(
-                MaterialTheme.colorScheme.surface.copy(alpha = opacity.coerceIn(0f, 1f)),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
-            )
-            .padding(12.dp),
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(title, color = MaterialTheme.colorScheme.primary,
