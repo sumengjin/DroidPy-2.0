@@ -35,7 +35,7 @@ object NativeUpdaterRepository {
     // Kept internal to the updater. The native UI never exposes repository or API URLs.
     private const val RELEASES_ENDPOINT = "https://api.github.com/repos/sumengjin/DroidPy-2.0/releases?per_page=30"
 
-    suspend fun checkForUpdates(currentVersion: String): NativeUpdateCheckResult =
+    suspend fun checkForUpdates(currentVersion: String, includePrerelease: Boolean = false): NativeUpdateCheckResult =
         withContext(Dispatchers.IO) {
             val connection = (URL(RELEASES_ENDPOINT).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
@@ -91,7 +91,7 @@ object NativeUpdaterRepository {
                         )
                     }
                 }
-                val latest = parsed.filterNot { it.prerelease }
+                val latest = parsed.filter { includePrerelease == it.prerelease }
                     .maxWithOrNull { a, b -> compareVersions(a.version, b.version) }
                 NativeUpdateCheckResult(
                     currentVersion = normalizeVersion(currentVersion),
