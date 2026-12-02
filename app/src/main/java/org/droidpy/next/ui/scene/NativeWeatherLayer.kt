@@ -65,10 +65,10 @@ internal class NativeWeatherLayer {
         for (i in 0 until particleCount) {
             val seed = seeds[i]
             val speed = if (snow) 0.035f + seed[2] * 0.055f else 0.42f + seed[2] * 0.48f
-            val y = fract(seed[1] - time * speed)
+            val y = fract(seed[1] - time * speed) * 2f - 1f
             val drift = sin(time * (if (snow) 0.42f else 0.8f) + seed[0] * 6.28318f) *
                 (if (snow) 0.045f else 0.018f)
-            val x = fract(seed[0] + drift + if (snow) 0f else time * 0.055f)
+            val x = fract(seed[0] + drift + if (snow) 0f else time * 0.055f) * 2f - 1f
             val size = if (snow) 0.0035f + seed[2] * 0.0035f else 0.0011f + seed[2] * 0.0008f
             val length = if (snow) size * 1.8f else 0.025f + seed[2] * 0.035f
             val slant = if (snow) 0.004f * sin(time + seed[0] * 9f) else -0.012f
