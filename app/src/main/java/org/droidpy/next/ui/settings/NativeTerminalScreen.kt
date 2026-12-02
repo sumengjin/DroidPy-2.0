@@ -53,6 +53,32 @@ import org.droidpy.next.ui.theme.workspaceSurfaceColor
 
 
 
+
+
+private suspend fun fetchBridgeLogs(endpoint: String, token: String): String = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/logs").openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 8000
+        readTimeout = 15000
+        setRequestProperty("X-DroidPy-Token", token)
+    }
+    try {
+        val code = connection.responseCode
+        if (code !in 200..299) error("讀取日誌失敗（HTTP $code）")
+        val payload = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+        val native = payload.optJSONArray("nativeLines") ?: JSONArray()
+        val logcat = payload.optJSONArray("logcatLines") ?: JSONArray()
+        buildString {
+            append("【DroidPy 原生日誌】\\n")
+            for (i in 0 until native.length()) append(native.optString(i)).append('\\n')
+            append("\\n【Android Logcat】\\n")
+            for (i in 0 until logcat.length()) append(logcat.optString(i)).append('\\n')
+        }.takeLast(80000)
+    } finally {
+        connection.disconnect()
+    }
+}
+
 private suspend fun terminalControl(endpoint: String, token: String, path: String) = withContext(Dispatchers.IO) {
     val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
@@ -110,6 +136,9 @@ fun NativeTerminalScreen(
     var packageTarget by remember { mutableStateOf("") }
     var packageMode by remember { mutableStateOf("pip") }
     var packageOutput by remember { mutableStateOf("") }
+    var showLogsDialog by remember { mutableStateOf(false) }
+    var logContent by remember { mutableStateOf("尚未載入日誌") }
+    var loadingLogs by remember { mutableStateOf(false) }
     val terminalViewRef = remember { mutableStateOf<TerminalView?>(null) }
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
     val controlKeyState = remember { mutableStateOf(false) }
@@ -243,6 +272,15 @@ fun NativeTerminalScreen(
                     Text(if (zh) "套件" else if (ja) "パッケージ" else "Packages")
                 }
                 TextButton(onClick = {
+                    showLogsDialog = true
+                    loadingLogs = true
+                    scope.launch {
+                        try { logContent = fetchBridgeLogs(endpoint, token) }
+                        catch (error: Exception) { logContent = "讀取日誌失敗：${error.message}" }
+                        finally { loadingLogs = false }
+                    }
+                }) { Text(if (zh) "日誌" else if (ja) "ログ" else "Logs") }
+                TextButton(onClick = {
                     scope.launch {
                         try {
                             terminalControl(endpoint, token, if (paused) "/resume" else "/pause")
@@ -326,6 +364,51 @@ fun NativeTerminalScreen(
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+
+    if (showLogsDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogsDialog = false },
+            title = { Text("日誌") },
+            text = {
+                Text(
+                    if (loadingLogs) "正在讀取日誌…" else logContent,
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        loadingLogs = true
+                        scope.launch {
+                            try { logContent = fetchBridgeLogs(endpoint, token) }
+                            catch (error: Exception) { logContent = "讀取日誌失敗：${error.message}" }
+                            finally { loadingLogs = false }
+                        }
+                    }, enabled = !loadingLogs) { Text("重新整理") }
+                    TextButton(onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy logs", logContent))
+                    }, enabled = logContent.isNotBlank()) { Text("複製") }
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        scope.launch {
+                            try {
+                                terminalControl(endpoint, token, "/logs/clear")
+                                logContent = "日誌已清除。"
+                            } catch (error: Exception) {
+                                logContent = "清除日誌失敗：${error.message}"
+                            }
+                        }
+                    }) { Text("清除") }
+                    TextButton(onClick = { showLogsDialog = false }) { Text("關閉") }
+                }
+            }
+        )
     }
 
     if (showPackageDialog) {
