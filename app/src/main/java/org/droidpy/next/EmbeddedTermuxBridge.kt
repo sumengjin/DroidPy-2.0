@@ -3598,6 +3598,7 @@ def clipboard_set(text):
                     master_fd = None
                     child_status = None
                     input_open = True
+                    master_open = True
                     decoder = codecs.getincrementaldecoder("utf-8")("replace")
 
                     def emit(kind, **payload):
@@ -3630,12 +3631,14 @@ def clipboard_set(text):
                         os.replace(temp_pid, pid_file)
 
                         while True:
-                            readers = [master_fd]
+                            readers = [master_fd] if master_open else []
                             if input_open and child_status is None:
                                 readers.append(sys.stdin)
+                            if not readers:
+                                break
                             ready, _, _ = select.select(readers, [], [], 0.1)
 
-                            if master_fd in ready:
+                            if master_open and master_fd in ready:
                                 try:
                                     chunk = os.read(master_fd, 4096)
                                 except OSError as error:
@@ -3645,6 +3648,8 @@ def clipboard_set(text):
                                         raise
                                 if chunk:
                                     emit("output", data=decoder.decode(chunk, False))
+                                else:
+                                    master_open = False
 
                             if input_open and child_status is None and sys.stdin in ready:
                                 line = sys.stdin.readline()
@@ -3664,10 +3669,8 @@ def clipboard_set(text):
                                 if waited_pid == child_pid:
                                     child_status = status
 
-                            if child_status is not None:
-                                ready_tail, _, _ = select.select([master_fd], [], [], 0.025)
-                                if master_fd not in ready_tail:
-                                    break
+                            if child_status is not None and not master_open:
+                                break
 
                         tail = decoder.decode(b"", True)
                         if tail:
