@@ -338,6 +338,7 @@ private fun WorkspaceFoundation(
     var showCrawlerBrowser by remember { mutableStateOf(false) }
     var showExamples by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var settingsInitialCategory by remember { mutableStateOf("外觀與背景") }
     var newFileName by remember { mutableStateOf("") }
 
     LaunchedEffect(autosaveDraft) {
@@ -379,131 +380,117 @@ private fun WorkspaceFoundation(
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
+                // Native workspace chrome mirrors the legacy DroidPy hierarchy:
+                // settings/context header -> file strip -> editor/terminal -> phone bottom navigation.
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("DroidPy", color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
-                        Text("原生 Python 工作空間 · ${org.droidpy.next.BuildConfig.VERSION_NAME}",
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f),
-                            style = MaterialTheme.typography.labelMedium)
+                    TextButton(
+                        onClick = {
+                            settingsInitialCategory = "外觀與背景"
+                            showSettings = true
+                        },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Text("⚙", color = MaterialTheme.colorScheme.onBackground, fontSize = 23.sp)
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        Text(
+                            if (isWide) "DroidPy" else if (showEditor) "編輯器" else "終端機",
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                         Text(
                             "${workspaceState?.draft?.fileName ?: "main.py"} · $editorStatus",
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
-                            style = MaterialTheme.typography.labelSmall
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        TextButton(
-                            enabled = workspaceState != null,
-                            onClick = {
-                                val draft = autosaveDraft ?: return@TextButton
-                                saveScope.launch {
-                                    when (val result = withContext(Dispatchers.IO) {
-                                        workspaceSession.saveDraft(draft, System.currentTimeMillis())
-                                    }) {
-                                        is NativeWorkspaceSession.SaveResult.Saved -> {
-                                            workspaceState = result.state
-                                            source = result.state.draft.content
-                                            editorStatus = "已儲存"
-                                        }
-                                        NativeWorkspaceSession.SaveResult.Conflict -> {
-                                            editorStatus = "檔案版本衝突，草稿已保留"
-                                        }
-                                        is NativeWorkspaceSession.SaveResult.Failed -> {
-                                            editorStatus = result.reason
-                                        }
+                    TextButton(
+                        enabled = workspaceState != null,
+                        onClick = {
+                            val draft = autosaveDraft ?: return@TextButton
+                            saveScope.launch {
+                                when (val result = withContext(Dispatchers.IO) {
+                                    workspaceSession.saveDraft(draft, System.currentTimeMillis())
+                                }) {
+                                    is NativeWorkspaceSession.SaveResult.Saved -> {
+                                        workspaceState = result.state
+                                        source = result.state.draft.content
+                                        editorStatus = "已儲存"
                                     }
+                                    NativeWorkspaceSession.SaveResult.Conflict -> editorStatus = "檔案版本衝突，草稿已保留"
+                                    is NativeWorkspaceSession.SaveResult.Failed -> editorStatus = result.reason
                                 }
                             }
-                        ) {
-                            Text("儲存", color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold)
                         }
-                        TextButton(
-                            enabled = termuxBridge != null && !isRunning,
-                            onClick = {
-                                isRunning = true
-                                terminal += "\n[DroidPy] 正在初始化 Termux Python 與 pip…\n"
+                    ) { Text("儲存", color = MaterialTheme.colorScheme.onBackground) }
+                    TextButton(
+                        enabled = isRunning || (termuxBridge != null && workspaceState != null),
+                        onClick = {
+                            if (isRunning) {
                                 saveScope.launch {
                                     try {
-                                        val exitCode = streamNativePython(
-                                            termuxRuntimeManager.endpoint,
-                                            termuxRuntimeManager.token,
-                                            "",
-                                            JSONArray(),
-                                            path = "/initialize-python"
-                                        ) { output -> terminal = (terminal + output).takeLast(120000) }
-                                        terminal += if (exitCode == 0) "\n[DroidPy] Python 初始化成功。Exit code: 0\n" else "\n[DroidPy] Python 初始化未完成。Exit code: $exitCode\n"
+                                        postNativeBridge(termuxRuntimeManager.endpoint, termuxRuntimeManager.token, "/stop")
+                                        terminal += "\n[DroidPy] 已送出停止要求。\n"
                                     } catch (error: Exception) {
-                                        terminal += "\n[DroidPy] Python 初始化失敗：${error.message ?: error.javaClass.simpleName}\n"
-                                    } finally { isRunning = false }
+                                        terminal += "\n[DroidPy] 停止失敗：${error.message}\n"
+                                    }
                                 }
-                            }
-                        ) {
-                            Text("初始化 Python", color = MaterialTheme.colorScheme.primary)
-                        }
-                        TextButton(
-                            enabled = isRunning || (termuxBridge != null && workspaceState != null),
-                            onClick = {
-                                if (isRunning) {
+                            } else {
+                                val draft = autosaveDraft
+                                if (draft == null || termuxBridge == null) {
+                                    terminal += "\n[DroidPy] Termux 尚未就緒，無法執行。\n"
+                                } else {
+                                    isRunning = true
+                                    terminal += "\n[DroidPy] 正在執行 ${draft.fileName}…\n"
                                     saveScope.launch {
                                         try {
-                                            postNativeBridge(termuxRuntimeManager.endpoint, termuxRuntimeManager.token, "/stop")
-                                            terminal += "\n[DroidPy] 已送出停止要求。\n"
+                                            val saved = withContext(Dispatchers.IO) {
+                                                workspaceSession.saveDraft(draft, System.currentTimeMillis())
+                                            }
+                                            val committed = when (saved) {
+                                                is NativeWorkspaceSession.SaveResult.Saved -> saved.state
+                                                NativeWorkspaceSession.SaveResult.Conflict -> error("檔案版本衝突，草稿已保留；請先處理衝突再執行。")
+                                                is NativeWorkspaceSession.SaveResult.Failed -> error(saved.reason)
+                                            }
+                                            workspaceState = committed
+                                            source = committed.draft.content
+                                            val staged = JSONArray()
+                                            committed.snapshot.files.forEach { file ->
+                                                staged.put(JSONObject().put("name", file.name).put("content", file.content))
+                                            }
+                                            val exitCode = streamNativePython(
+                                                termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                                                committed.draft.fileName, staged
+                                            ) { output -> terminal = (terminal + output).takeLast(120000) }
+                                            terminal += "\n[DroidPy] 程式結束，Exit code: $exitCode\n"
                                         } catch (error: Exception) {
-                                            terminal += "\n[DroidPy] 停止失敗：${error.message}\n"
-                                        }
-                                    }
-                                } else {
-                                    val draft = autosaveDraft
-                                    if (draft == null || termuxBridge == null) {
-                                        terminal += "\n[DroidPy] Termux 尚未就緒，無法執行。\n"
-                                    } else {
-                                        isRunning = true
-                                        terminal += "\n[DroidPy] 正在執行 ${draft.fileName}…\n"
-                                        saveScope.launch {
-                                            try {
-                                                val saved = withContext(Dispatchers.IO) {
-                                                    workspaceSession.saveDraft(draft, System.currentTimeMillis())
-                                                }
-                                                val committed = when (saved) {
-                                                    is NativeWorkspaceSession.SaveResult.Saved -> saved.state
-                                                    NativeWorkspaceSession.SaveResult.Conflict -> error("檔案版本衝突，草稿已保留；請先處理衝突再執行。")
-                                                    is NativeWorkspaceSession.SaveResult.Failed -> error(saved.reason)
-                                                }
-                                                workspaceState = committed
-                                                source = committed.draft.content
-                                                val staged = JSONArray()
-                                                committed.snapshot.files.forEach { file ->
-                                                    staged.put(JSONObject().put("name", file.name).put("content", file.content))
-                                                }
-                                                val exitCode = streamNativePython(
-                                                    termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
-                                                    committed.draft.fileName, staged
-                                                ) { output -> terminal = (terminal + output).takeLast(120000) }
-                                                terminal += "\n[DroidPy] 程式結束，Exit code: $exitCode\n"
-                                            } catch (error: Exception) {
-                                                terminal += "\n[DroidPy] 執行失敗：${error.message ?: error.javaClass.simpleName}\n"
-                                            } finally { isRunning = false }
-                                        }
+                                            terminal += "\n[DroidPy] 執行失敗：${error.message ?: error.javaClass.simpleName}\n"
+                                        } finally { isRunning = false }
                                     }
                                 }
                             }
-                        ) {
-                            Text(if (isRunning) "■  停止" else "▶  執行",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold)
                         }
+                    ) {
+                        Text(
+                            if (isRunning) "■ 停止" else "▶ 執行",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
 
                 Row(
                     modifier = Modifier.fillMaxWidth()
-                        .padding(top = 2.dp, bottom = 3.dp)
+                        .padding(top = 2.dp, bottom = 5.dp)
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -518,18 +505,14 @@ private fun WorkspaceFoundation(
                                     saveScope.launch {
                                         editorStatus = "切換檔案中"
                                         when (val opened = withContext(Dispatchers.IO) {
-                                            workspaceSession.activateFile(
-                                                file.id, draft, System.currentTimeMillis()
-                                            )
+                                            workspaceSession.activateFile(file.id, draft, System.currentTimeMillis())
                                         }) {
                                             is NativeWorkspaceSession.OpenResult.Ready -> {
                                                 workspaceState = opened.state
                                                 source = opened.state.draft.content
                                                 editorStatus = "已載入"
                                             }
-                                            is NativeWorkspaceSession.OpenResult.Failed -> {
-                                                editorStatus = opened.reason
-                                            }
+                                            is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
                                         }
                                     }
                                 }
@@ -539,19 +522,10 @@ private fun WorkspaceFoundation(
                     TextButton(onClick = {
                         newFileName = ""
                         showNewFileDialog = true
-                    }) {
-                        Text("+ 新增 .py", color = MaterialTheme.colorScheme.primary)
-                    }
-                    TextButton(onClick = { showCrawlerBrowser = true }) {
-                        Text("爬蟲瀏覽器", color = MaterialTheme.colorScheme.primary)
-                    }
+                    }) { Text("+ 新增 .py", color = MaterialTheme.colorScheme.primary) }
                     TextButton(onClick = { showExamples = true }) {
                         BookOpenMark(Modifier.size(18.dp))
-                        Text("範例", modifier = Modifier.padding(start = 5.dp),
-                            color = MaterialTheme.colorScheme.primary)
-                    }
-                    TextButton(onClick = { showSettings = true }) {
-                        Text("設定", color = MaterialTheme.colorScheme.primary)
+                        Text("範例", modifier = Modifier.padding(start = 4.dp), color = MaterialTheme.colorScheme.primary)
                     }
                 }
 
@@ -623,6 +597,53 @@ private fun WorkspaceFoundation(
                                 modifier = Modifier.fillMaxSize(),
                                 onClose = { showEditor = true }
                             )
+                        }
+                    }
+                }
+
+                if (!isWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
+                            val selected = when (index) {
+                                0 -> showEditor
+                                1 -> !showEditor
+                                else -> false
+                            }
+                            TextButton(
+                                onClick = {
+                                    when (index) {
+                                        0 -> showEditor = true
+                                        1 -> showEditor = false
+                                        2 -> {
+                                            settingsInitialCategory = "專案檔案"
+                                            showSettings = true
+                                        }
+                                        3 -> showCrawlerBrowser = true
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        listOf("</>", ">_", "▤", "◎")[index],
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        label,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -707,6 +728,7 @@ private fun WorkspaceFoundation(
 
     if (showSettings) {
         NativeSettingsHub(
+            initialCategory = settingsInitialCategory,
             themeOptions = ThemePreset.entries.map { it.label },
             selectedTheme = preset.label,
             onThemeChange = { label ->
