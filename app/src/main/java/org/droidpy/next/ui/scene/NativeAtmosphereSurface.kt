@@ -1,0 +1,250 @@
+package org.droidpy.next.ui.scene
+
+import android.graphics.PixelFormat
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+
+/**
+ * Native OpenGL ES atmospheric backdrop. Sky scattering, animated cloud noise,
+ * solar glow, layered ridges, water shimmer and seasonal weather are rendered
+ * in a single GPU pass without a WebView or per-frame Compose recomposition.
+ */
+@Composable
+fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentSeason = rememberUpdatedState(season)
+    val renderer = remember { AtmosphereRenderer(season) }
+    val viewState = remember { mutableStateOf<GLSurfaceView?>(null) }
+
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            GLSurfaceView(context).apply {
+                setEGLContextClientVersion(2)
+                setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+                holder.setFormat(PixelFormat.TRANSLUCENT)
+                setZOrderMediaOverlay(true)
+                setRenderer(renderer)
+                renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                viewState.value = this
+            }
+        },
+        update = {
+            val requested = currentSeason.value
+            it.queueEvent { renderer.setSeason(requested) }
+        }
+    )
+
+    DisposableEffect(lifecycleOwner, viewState.value) {
+        val glView = viewState.value
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> glView?.onResume()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> glView?.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            glView?.onResume()
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            glView?.onPause()
+        }
+    }
+}
+
+private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
+    @Volatile private var season = initialSeason.coerceIn(0, 4)
+    private var program = 0
+    private var resolutionHandle = 0
+    private var timeHandle = 0
+    private var seasonHandle = 0
+    private var startedAt = 0L
+    private lateinit var vertices: FloatBuffer
+
+    fun setSeason(value: Int) {
+        season = value.coerceIn(0, 4)
+    }
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        GLES20.glClearColor(0f, 0f, 0f, 0f)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        val vertex = compileShader(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
+        val fragment = compileShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SHADER)
+        program = GLES20.glCreateProgram().also {
+            GLES20.glAttachShader(it, vertex)
+            GLES20.glAttachShader(it, fragment)
+            GLES20.glLinkProgram(it)
+        }
+        val status = IntArray(1)
+        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, status, 0)
+        if (status[0] == 0) {
+            val error = GLES20.glGetProgramInfoLog(program)
+            GLES20.glDeleteProgram(program)
+            program = 0
+            android.util.Log.e("DroidPyAtmosphere", "OpenGL program link failed: $error")
+        }
+        GLES20.glDeleteShader(vertex)
+        GLES20.glDeleteShader(fragment)
+        resolutionHandle = GLES20.glGetUniformLocation(program, "uResolution")
+        timeHandle = GLES20.glGetUniformLocation(program, "uTime")
+        seasonHandle = GLES20.glGetUniformLocation(program, "uSeason")
+        val data = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
+        vertices = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
+            .asFloatBuffer().apply { put(data); position(0) }
+        startedAt = System.nanoTime()
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        GLES20.glViewport(0, 0, width, height)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        if (program == 0) return
+        GLES20.glUseProgram(program)
+        val viewport = IntArray(4)
+        GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
+        GLES20.glUniform2f(resolutionHandle, viewport[2].toFloat(), viewport[3].toFloat())
+        GLES20.glUniform1f(timeHandle, (System.nanoTime() - startedAt) / 1_000_000_000f)
+        GLES20.glUniform1f(seasonHandle, season.toFloat())
+        val position = GLES20.glGetAttribLocation(program, "aPosition")
+        GLES20.glEnableVertexAttribArray(position)
+        GLES20.glVertexAttribPointer(position, 2, GLES20.GL_FLOAT, false, 8, vertices)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(position)
+    }
+
+    private fun compileShader(type: Int, source: String): Int {
+        val shader = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(shader, source)
+        GLES20.glCompileShader(shader)
+        val status = IntArray(1)
+        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
+        if (status[0] == 0) {
+            val error = GLES20.glGetShaderInfoLog(shader)
+            GLES20.glDeleteShader(shader)
+            throw IllegalStateException("OpenGL shader compilation failed: $error")
+        }
+        return shader
+    }
+
+    private companion object {
+        const val VERTEX_SHADER = """
+            attribute vec2 aPosition;
+            varying vec2 vUv;
+            void main() {
+                vUv = aPosition * 0.5 + 0.5;
+                gl_Position = vec4(aPosition, 0.0, 1.0);
+            }
+        """
+
+        const val FRAGMENT_SHADER = """
+            precision mediump float;
+            varying vec2 vUv;
+            uniform vec2 uResolution;
+            uniform float uTime;
+            uniform float uSeason;
+
+            float hash(vec2 p) {
+                p = fract(p * vec2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return fract(p.x * p.y);
+            }
+            float noise(vec2 p) {
+                vec2 i = floor(p), f = fract(p);
+                f = f * f * (3.0 - 2.0 * f);
+                return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                           mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+            }
+            float fbm(vec2 p) {
+                float value = 0.0, amplitude = 0.52;
+                for (int i = 0; i < 4; i++) {
+                    value += amplitude * noise(p);
+                    p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.03 + vec2(13.1, 7.7);
+                    amplitude *= 0.5;
+                }
+                return value;
+            }
+            void main() {
+                vec2 uv = vUv;
+                float aspect = uResolution.x / max(uResolution.y, 1.0);
+                float hour = mod(uTime / 180.0 + 13.0, 24.0);
+                float daylight = smoothstep(4.5, 8.0, hour) * (1.0 - smoothstep(17.0, 21.0, hour));
+                float twilight = max(1.0 - smoothstep(5.0, 9.0, hour), smoothstep(16.0, 20.0, hour));
+                vec3 zenith = mix(vec3(0.018, 0.035, 0.095), vec3(0.18, 0.38, 0.60), daylight);
+                vec3 horizon = mix(vec3(0.10, 0.13, 0.27), vec3(0.91, 0.64, 0.60), daylight);
+                vec3 color = mix(zenith, horizon, pow(1.0 - uv.y, 1.55));
+                color = mix(color, vec3(0.76, 0.48, 0.70), twilight * 0.42);
+
+                float cloudField = fbm(vec2(uv.x * 3.8 + uTime * 0.008, uv.y * 5.0 + uTime * 0.002));
+                float cloud = smoothstep(0.49, 0.76, cloudField) * smoothstep(0.28, 0.72, uv.y);
+                vec3 cloudTint = mix(vec3(0.36, 0.43, 0.60), vec3(1.0, 0.88, 0.83), daylight);
+                color = mix(color, cloudTint, cloud * 0.30);
+
+                vec2 sunPos = vec2(0.72, mix(0.22, 0.34, twilight));
+                float sunDist = length((uv - sunPos) * vec2(aspect, 1.0));
+                float glow = exp(-sunDist * 8.0) * (0.18 + daylight * 0.22);
+                float disc = 1.0 - smoothstep(0.025, 0.032, sunDist);
+                color += vec3(1.0, 0.66, 0.43) * (glow + disc * daylight * 0.75);
+
+                float ridgeA = 0.43 + 0.07 * sin(uv.x * 8.0 + 0.4) + 0.035 * sin(uv.x * 19.0);
+                float ridgeB = 0.31 + 0.045 * sin(uv.x * 10.0 + 2.0) + 0.025 * sin(uv.x * 23.0);
+                float farMask = 1.0 - smoothstep(ridgeA - 0.008, ridgeA + 0.008, uv.y);
+                float nearMask = 1.0 - smoothstep(ridgeB - 0.008, ridgeB + 0.008, uv.y);
+                color = mix(color, vec3(0.20, 0.29, 0.42), farMask * 0.72);
+                color = mix(color, vec3(0.035, 0.085, 0.15), nearMask * 0.96);
+
+                float waterY = 0.19;
+                float water = 1.0 - smoothstep(waterY - 0.012, waterY + 0.012, uv.y);
+                float ripple = sin(uv.y * 210.0 + sin(uv.x * 18.0 + uTime * 0.8) * 2.0 + uTime * 1.7);
+                float reflection = exp(-abs(uv.x - sunPos.x) * 7.0) * (0.035 + 0.035 * ripple);
+                color += vec3(0.54, 0.64, 0.78) * reflection * water;
+
+                float particles = 0.0;
+                for (int i = 0; i < 42; i++) {
+                    float fi = float(i);
+                    vec2 seed = vec2(hash(vec2(fi, 2.3)), hash(vec2(fi, 8.1)));
+                    float speed = 0.035 + hash(vec2(fi, 4.7)) * 0.075;
+                    float y = fract(seed.y + uTime * speed);
+                    float sway = sin(uTime * (0.45 + seed.x) + fi) * 0.018;
+                    float x = fract(seed.x + sway + (uSeason == 3.0 ? 0.025 : 0.055) * uTime * (seed.y - 0.45));
+                    vec2 delta = (uv - vec2(x, y)) * vec2(aspect, 1.0);
+                    float radius = (uSeason == 2.0 ? 0.0012 : 0.0022) + seed.x * 0.0014;
+                    float particle = 1.0 - smoothstep(radius, radius * 2.4, length(delta));
+                    particles += particle * (0.25 + seed.y * 0.45);
+                }
+                vec3 particleTint = uSeason == 3.0 ? vec3(0.80, 0.88, 1.0) :
+                                    (uSeason == 2.0 ? vec3(0.66, 0.82, 0.95) : vec3(1.0, 0.72, 0.84));
+                color += particleTint * min(particles, 0.65);
+
+                float stars = hash(floor(uv * vec2(150.0 * aspect, 150.0)));
+                float nightMask = 1.0 - daylight;
+                color += vec3(0.70, 0.79, 1.0) * step(0.994, stars) * nightMask * (0.3 + 0.7 * sin(uTime * 1.3 + stars * 20.0));
+
+                float vignette = smoothstep(0.0, 0.22, uv.y) * (1.0 - smoothstep(0.72, 1.0, uv.y));
+                float alpha = clamp(0.78 + cloud * 0.08 + water * 0.08, 0.0, 0.92) * vignette;
+                gl_FragColor = vec4(color, alpha);
+            }
+        """
+    }
+}
