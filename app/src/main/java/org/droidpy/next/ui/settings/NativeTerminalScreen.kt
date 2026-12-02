@@ -124,6 +124,7 @@ private suspend fun sendTerminalInput(endpoint: String, token: String, text: Str
             val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             error("Terminal input failed (HTTP $code): $detail")
         }
+        val result = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
         TerminalInputDelivery(true, result.optBoolean("pty", false))
     } finally { connection.disconnect() }
 }
