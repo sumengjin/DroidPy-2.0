@@ -171,6 +171,8 @@ private fun WorkspaceFoundation(
     var command by remember { mutableStateOf("") }
     var showEditor by remember { mutableStateOf(true) }
     var splitRatio by remember { mutableStateOf(0.54f) }
+    val dividerLineColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f)
+    val dividerHandleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.46f)
 
     BoxWithAdaptiveLayout { isWide ->
         Box(modifier = Modifier.fillMaxSize()) {
@@ -273,13 +275,12 @@ private fun WorkspaceFoundation(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Canvas(Modifier.fillMaxSize()) {
-                                    val lineColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f)
-                                    drawLine(lineColor,
+                                    drawLine(dividerLineColor,
                                         Offset(size.width / 2f, 0f),
                                         Offset(size.width / 2f, size.height),
                                         strokeWidth = 1.dp.toPx())
                                     drawRoundRect(
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.46f),
+                                        color = dividerHandleColor,
                                         topLeft = Offset(size.width / 2f - 2.dp.toPx(), size.height * 0.43f),
                                         size = Size(4.dp.toPx(), size.height * 0.14f),
                                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
