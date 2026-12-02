@@ -808,6 +808,7 @@ private fun WorkspaceFoundation(
                     }
                 },
                 refreshKey = storageRefreshKey,
+                workspaceFiles = workspaceState?.snapshot?.files ?: emptyList(),
                 modifier = Modifier.fillMaxSize()
             )
             else -> NativeSettingsHub(
