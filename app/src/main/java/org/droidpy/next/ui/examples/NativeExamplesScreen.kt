@@ -129,8 +129,49 @@ plt.show()
 if __name__ == "__main__":
     main()
 """
-    )
-)
+    ),
+    NativeExample(
+        "登入後爬蟲工作階段", "crawler_session.py", "爬蟲",
+        "先用爬蟲瀏覽器登入並擷取 Cookie，再由這支腳本讀取 cookies.json 發出請求。",
+        """import json
+import urllib.request
+from pathlib import Path
+
+SESSION_FILE = Path("cookies.json")
+TARGET_URL = ""  # 留空時使用剛才登入的網址
+
+def main():
+    if not SESSION_FILE.exists():
+        print("找不到 cookies.json。請先開啟爬蟲瀏覽器登入網站並擷取 Cookie。")
+        return
+
+    session = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
+    url = TARGET_URL.strip() or session.get("url", "")
+    headers = dict(session.get("headers", {}))
+    cookie_header = session.get("cookie_header", "")
+    if cookie_header:
+        headers["Cookie"] = cookie_header
+    headers.setdefault("User-Agent", "DroidPy-Crawler/2.0")
+
+    if not url.startswith(("http://", "https://")):
+        print("目標網址無效：", url)
+        return
+
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=25) as response:
+            body = response.read()
+            print("HTTP 狀態：", response.status)
+            print("最終網址：", response.url)
+            print("回應長度：", len(body))
+            print(body[:500].decode("utf-8", errors="replace"))
+    except Exception as error:
+        print("請求失敗：", error)
+
+if __name__ == "__main__":
+    main()
+"""
+    ),)
 
 @Composable
 fun NativeExamplesScreen(
@@ -139,7 +180,7 @@ fun NativeExamplesScreen(
     modifier: Modifier = Modifier
 ) {
     var category by remember { mutableStateOf("全部") }
-    val categories = listOf("全部", "基礎", "工具", "圖表", "互動")
+    val categories = listOf("全部", "基礎", "工具", "圖表", "互動", "爬蟲")
     val visible = nativeExamples.filter { category == "全部" || it.category == category }
 
     BackHandler(onBack = onClose)
