@@ -30,7 +30,7 @@ android {
         create("beta") {
             dimension = "channel"
             applicationIdSuffix = ".beta"
-            versionCode = 20001
+            versionCode = 20002
             versionName = "2.0.0-Beta"
             buildConfigField("int", "BRIDGE_PORT", "8767")
         }
