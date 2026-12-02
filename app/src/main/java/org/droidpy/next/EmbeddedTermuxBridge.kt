@@ -2120,6 +2120,7 @@ def clipboard_set(text):
                 "/probe-url",
                 "/droid-action",
                 "/backup/status",
+                "/backup/save",
                 "/backup/restore",
                 "/storage/app-usage",
                 "/storage/cleanup",
@@ -2204,6 +2205,22 @@ def clipboard_set(text):
                         .put("installedPipPackages", pipArr)
                         .put("installedPkgPackages", pkgArr)
                     writeJson(out, 200, res)
+                }
+
+                method == "POST" && path == "/backup/save" -> {
+                    val pipInventory = collectInstalledPipInventory()
+                    val pkgInventory = collectInstalledPkgInventory()
+                    savePackageBackupSnapshot(pipInventory, pkgInventory)
+                    val manifest = readBackupManifest()
+                    writeJson(
+                        out,
+                        200,
+                        JSONObject()
+                            .put("ok", manifest != null)
+                            .put("updatedAt", manifest?.optLong("updatedAt", 0L) ?: 0L)
+                            .put("pipPackageCount", manifest?.optJSONArray("pipPackages")?.length() ?: 0)
+                            .put("pkgPackageCount", manifest?.optJSONArray("pkgPackages")?.length() ?: 0)
+                    )
                 }
 
                 method == "GET" && path == "/backup/status" -> {
