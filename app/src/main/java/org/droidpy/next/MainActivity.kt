@@ -694,7 +694,7 @@ private fun WorkspaceFoundation(
                             horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             EditorPane(source, { source = it }, paneOpacity,
-                                Modifier.weight(splitRatio).fillMaxSize())
+                                Modifier.weight(splitRatio).fillMaxSize(), editorFontSize, editorTabSize, editorWordWrap, editorSymbolBar)
                             Box(
                                 modifier = Modifier.width(18.dp).fillMaxHeight()
                                     .pointerInput(totalWidthPx) {
@@ -749,7 +749,7 @@ private fun WorkspaceFoundation(
                 } else {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
                         if (showEditor) {
-                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize())
+                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorWordWrap, editorSymbolBar)
                         } else {
                             RuntimeTerminalPane(
                                 bridge = termuxBridge,
