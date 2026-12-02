@@ -84,6 +84,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     private var cachedActiveSeason = initialSeason.coerceIn(0, 4)
     private val sakuraLayer = NativeSakuraPetalLayer()
     private val mapleLayer = NativeMapleLeafLayer()
+    private val weatherLayer = NativeWeatherLayer()
     private lateinit var vertices: FloatBuffer
 
     fun setSeason(value: Int) {
@@ -127,6 +128,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         startedAt = System.nanoTime()
         sakuraLayer.onSurfaceCreated()
         mapleLayer.onSurfaceCreated()
+        weatherLayer.onSurfaceCreated()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -164,6 +166,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         val aspect = viewport[2].toFloat() / maxOf(viewport[3], 1).toFloat()
         sakuraLayer.draw(elapsed, cachedActiveSeason, aspect)
         mapleLayer.draw(elapsed, cachedActiveSeason, aspect)
+        weatherLayer.draw(elapsed, cachedActiveSeason, aspect)
     }
 
     private fun compileShader(type: Int, source: String): Int {
