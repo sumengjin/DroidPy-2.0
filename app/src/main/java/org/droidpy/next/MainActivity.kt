@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,8 +44,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
-import java.time.LocalTime
+import java.time.LocalDateTime
+import kotlinx.coroutines.delay
 
 private enum class ThemePreset(
     val label: String,
@@ -72,15 +73,36 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            var selectedTheme by remember { mutableStateOf(ThemePreset.TECH) }
-            var paneOpacity by remember { mutableStateOf(0.68f) }
+            val preferences = remember { getSharedPreferences("droidpy_appearance", MODE_PRIVATE) }
+            var selectedTheme by remember {
+                mutableStateOf(ThemePreset.entries.firstOrNull {
+                    it.name == preferences.getString("theme_preset", ThemePreset.TECH.name)
+                } ?: ThemePreset.TECH)
+            }
+            var scenePreset by remember {
+                mutableStateOf(ScenePreset.entries.firstOrNull {
+                    it.name == preferences.getString("scene_preset", ScenePreset.AUTO.name)
+                } ?: ScenePreset.AUTO)
+            }
+            var paneOpacity by remember { mutableStateOf(preferences.getFloat("pane_opacity", 0.68f)) }
             DroidPyTheme(selectedTheme) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
                     WorkspaceFoundation(
                         preset = selectedTheme,
-                        onPresetChange = { selectedTheme = it },
+                        onPresetChange = {
+                            selectedTheme = it
+                            preferences.edit().putString("theme_preset", it.name).apply()
+                        },
+                        scenePreset = scenePreset,
+                        onSceneChange = {
+                            scenePreset = it
+                            preferences.edit().putString("scene_preset", it.name).apply()
+                        },
                         paneOpacity = paneOpacity,
-                        onPaneOpacityChange = { paneOpacity = it }
+                        onPaneOpacityChange = {
+                            paneOpacity = it
+                            preferences.edit().putFloat("pane_opacity", it).apply()
+                        }
                     )
                 }
             }
@@ -110,6 +132,8 @@ private fun DroidPyTheme(preset: ThemePreset, content: @Composable () -> Unit) {
 private fun WorkspaceFoundation(
     preset: ThemePreset,
     onPresetChange: (ThemePreset) -> Unit,
+    scenePreset: ScenePreset,
+    onSceneChange: (ScenePreset) -> Unit,
     paneOpacity: Float,
     onPaneOpacityChange: (Float) -> Unit
 ) {
@@ -121,7 +145,6 @@ private fun WorkspaceFoundation(
     }
     var command by remember { mutableStateOf("") }
     var showEditor by remember { mutableStateOf(true) }
-    var scenePreset by remember { mutableStateOf(ScenePreset.AUTO) }
 
     BoxWithAdaptiveLayout { isWide ->
         Box(modifier = Modifier.fillMaxSize()) {
@@ -171,7 +194,7 @@ private fun WorkspaceFoundation(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         ScenePreset.entries.forEach { item ->
-                            FilterChip(selected = scenePreset == item, onClick = { scenePreset = item },
+                            FilterChip(selected = scenePreset == item, onClick = { onSceneChange(item) },
                                 label = { Text(item.label) })
                         }
                     }
@@ -221,8 +244,15 @@ private fun WorkspaceFoundation(
 
 @Composable
 private fun DynamicSceneBackground(scene: ScenePreset) {
-    val month = LocalDate.now().monthValue
-    val hour = LocalTime.now().hour
+    var currentTime by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            currentTime = LocalDateTime.now()
+        }
+    }
+    val month = currentTime.monthValue
+    val hour = currentTime.hour
     val season = if (scene != ScenePreset.AUTO) scene else when (month) {
         in 3..5 -> ScenePreset.SPRING
         in 6..8 -> ScenePreset.SUMMER
