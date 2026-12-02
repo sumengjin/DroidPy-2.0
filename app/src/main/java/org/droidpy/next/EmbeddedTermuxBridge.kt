@@ -2120,7 +2120,6 @@ def clipboard_set(text):
                 "/probe-url",
                 "/droid-action",
                 "/backup/status",
-                "/backup/save",
                 "/backup/restore",
                 "/storage/app-usage",
                 "/storage/cleanup",
@@ -2205,22 +2204,6 @@ def clipboard_set(text):
                         .put("installedPipPackages", pipArr)
                         .put("installedPkgPackages", pkgArr)
                     writeJson(out, 200, res)
-                }
-
-                method == "POST" && path == "/backup/save" -> {
-                    val pipInventory = collectInstalledPipInventory()
-                    val pkgInventory = collectInstalledPkgInventory()
-                    savePackageBackupSnapshot(pipInventory, pkgInventory)
-                    val manifest = readBackupManifest()
-                    writeJson(
-                        out,
-                        200,
-                        JSONObject()
-                            .put("ok", manifest != null)
-                            .put("updatedAt", manifest?.optLong("updatedAt", 0L) ?: 0L)
-                            .put("pipPackageCount", manifest?.optJSONArray("pipPackages")?.length() ?: 0)
-                            .put("pkgPackageCount", manifest?.optJSONArray("pkgPackages")?.length() ?: 0)
-                    )
                 }
 
                 method == "GET" && path == "/backup/status" -> {
@@ -2785,9 +2768,8 @@ def clipboard_set(text):
 
                 method == "POST" && (path == "/run-stream" || path == "/initialize-python" || path == "/install-stream" || path == "/shell-stream") -> {
                     var runFiles: JSONArray? = null
-                    val droidPyMarkerDir = File(usrDir, "var/lib/droidpy").absolutePath
                     val shellCmd = when (path) {
-                        "/initialize-python" -> "pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && mkdir -p '$droidPyMarkerDir' && touch '$droidPyMarkerDir/python-initialized'"
+                        "/initialize-python" -> "pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && mkdir -p \"${File(usrDir, "var/lib/droidpy").absolutePath}" && touch \"${File(usrDir, "var/lib/droidpy/python-initialized").absolutePath}""
                         "/run-stream" -> {
                             val arr = bodyJson.optJSONArray("files") ?: JSONArray()
                             runFiles = arr
