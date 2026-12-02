@@ -101,7 +101,7 @@ fun NativeUpdaterScreen(
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             when {
-                                checked.latest == null -> if (zh) "目前沒有可用的正式版本資訊" else "No stable release information is available"
+                                checked.latest == null -> if (zh) { if (isBetaBuild) "目前沒有可用的測試版資訊" else "目前沒有可用的正式版本資訊" } else { if (isBetaBuild) "No Beta release information is available" else "No stable release information is available" }
                                 checked.hasUpdate -> if (zh) "發現新版本" else "Update available"
                                 else -> if (zh) "已是最新版本" else "You're up to date"
                             },
@@ -115,7 +115,7 @@ fun NativeUpdaterScreen(
                             if (release.notes.isNotBlank()) {
                                 Text(release.notes, style = MaterialTheme.typography.bodySmall)
                             }
-                            if (checked.hasUpdate && isBetaBuild) {
+                            if (checked.hasUpdate && isBetaBuild && !release.prerelease) {
                                 Text(
                                     if (zh) "目前是獨立測試版，不能直接安裝正式版 APK；正式版與測試版套件彼此隔離。" else "This is an isolated Beta build. A stable APK cannot replace it because the app package IDs are intentionally separate.",
                                     color = MaterialTheme.colorScheme.error
