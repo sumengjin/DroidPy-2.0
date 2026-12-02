@@ -1,0 +1,270 @@
+package org.droidpy.next.ui.browser
+
+import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+
+private const val DEFAULT_CRAWLER_URL = "https://www.google.com/"
+private const val MOBILE_CRAWLER_UA =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+private const val DESKTOP_CRAWLER_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+private fun normalizeCrawlerAddress(raw: String): String {
+    val value = raw.trim().ifBlank { DEFAULT_CRAWLER_URL }
+    return if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").containsMatchIn(value)) value
+    else "https://$value"
+}
+
+/**
+ * Isolated native WebView used only for interactive crawler login.
+ * No privileged JavaScript interface is installed in third-party pages.
+ */
+@Composable
+fun NativeCrawlerBrowserScreen(
+    workspaceDir: File,
+    onClose: () -> Unit,
+    onCookiesCaptured: (count: Int, host: String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var address by remember { mutableStateOf(DEFAULT_CRAWLER_URL) }
+    var browser by remember { mutableStateOf<WebView?>(null) }
+    var desktopMode by remember { mutableStateOf(false) }
+    var pageLoading by remember { mutableStateOf(false) }
+    var pageProgress by remember { mutableIntStateOf(0) }
+    var captureBusy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("登入網站後，按「擷取 Cookie」即可保存至爬蟲工作目錄。") }
+    val scope = rememberCoroutineScope()
+
+    fun navigate(raw: String) {
+        val target = normalizeCrawlerAddress(raw)
+        address = target
+        browser?.loadUrl(target)
+    }
+
+    BackHandler(enabled = true) {
+        val current = browser
+        if (current?.canGoBack() == true) current.goBack() else onClose()
+    }
+
+    DisposableEffect(browser) {
+        val owned = browser
+        onDispose {
+            owned?.stopLoading()
+            owned?.webChromeClient = null
+            owned?.webViewClient = WebViewClient()
+            owned?.destroy()
+        }
+    }
+
+    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Column(
+            Modifier.fillMaxSize().imePadding(),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("爬蟲瀏覽器", style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = onClose) { Text("返回編輯器") }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    label = { Text("網址") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { navigate(address) })
+                )
+                TextButton(onClick = { navigate(address) }) { Text("前往") }
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = {
+                    if (browser?.canGoBack() == true) browser?.goBack()
+                    else message = "沒有可返回的頁面"
+                }) { Text("上一頁") }
+                TextButton(onClick = {
+                    if (browser?.canGoForward() == true) browser?.goForward()
+                    else message = "沒有下一頁"
+                }) { Text("下一頁") }
+                TextButton(onClick = { browser?.reload() }) { Text("重新整理") }
+                TextButton(onClick = {
+                    desktopMode = !desktopMode
+                    browser?.settings?.userAgentString = if (desktopMode) MOBILE_CRAWLER_UA else DESKTOP_CRAWLER_UA
+                    browser?.reload()
+                }) { Text(if (desktopMode) "手機版" else "桌面版") }
+                TextButton(onClick = {
+                    val current = browser
+                    val target = current?.url ?: address
+                    val parsed = Uri.parse(target)
+                    if ((!parsed.scheme.equals("http", true) && !parsed.scheme.equals("https", true)) ||
+                        parsed.host.isNullOrBlank()
+                    ) {
+                        message = "請先開啟要登入的網站。"
+                    } else {
+                        try {
+                            CookieManager.getInstance().flush()
+                            val rawCookie = CookieManager.getInstance().getCookie(target).orEmpty()
+                            val cookieMap = JSONObject()
+                            var count = 0
+                            rawCookie.split(";").forEach { part ->
+                                val item = part.trim()
+                                val equalsAt = item.indexOf('=')
+                                if (equalsAt > 0) {
+                                    val key = item.substring(0, equalsAt).trim()
+                                    val value = item.substring(equalsAt + 1).trim()
+                                    if (key.isNotEmpty()) {
+                                        cookieMap.put(key, value)
+                                        count++
+                                    }
+                                }
+                            }
+                            if (count == 0) {
+                                message = "目前沒有可擷取的 Cookie；請確認已登入並停留在登入後頁面。"
+                            } else {
+                                val userAgent = current?.settings?.userAgentString ?: MOBILE_CRAWLER_UA
+                                val session = JSONObject()
+                                    .put("url", target)
+                                    .put("headers", JSONObject().put("User-Agent", userAgent))
+                                    .put("cookies", cookieMap)
+                                    .put("cookie_header", rawCookie)
+                                captureBusy = true
+                                message = "正在安全保存 Cookie 工作階段…"
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            workspaceDir.mkdirs()
+                                            val destination = File(workspaceDir, "cookies.json")
+                                            val temporary = File(workspaceDir, ".cookies.json.tmp")
+                                            temporary.writeText(session.toString(2), Charsets.UTF_8)
+                                            if (destination.exists() && !destination.delete()) {
+                                                error("無法替換舊的 cookies.json")
+                                            }
+                                            if (!temporary.renameTo(destination)) {
+                                                temporary.copyTo(destination, overwrite = true)
+                                                temporary.delete()
+                                            }
+                                        }
+                                        message = "已擷取 $count 筆 Cookie，工作階段已保存。"
+                                        onCookiesCaptured(count, parsed.host.orEmpty())
+                                        onClose()
+                                    } catch (error: Exception) {
+                                        message = "Cookie 保存失敗：${error.message ?: error.javaClass.simpleName}"
+                                    } finally {
+                                        captureBusy = false
+                                    }
+                                }
+                            }
+                        } catch (error: Exception) {
+                            message = "Cookie 擷取失敗：${error.message ?: error.javaClass.simpleName}"
+                        }
+                    }
+                }, enabled = !captureBusy) {
+                    Text(if (captureBusy) "保存中…" else "擷取 Cookie")
+                }
+            }
+            if (pageLoading) {
+                LinearProgressIndicator(
+                    progress = { (pageProgress.coerceIn(0, 100) / 100f) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            AndroidView(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                factory = { context ->
+                    WebView(context).apply {
+                        browser = this
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.loadsImagesAutomatically = true
+                        settings.javaScriptCanOpenWindowsAutomatically = false
+                        settings.setSupportMultipleWindows(false)
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        settings.userAgentString = if (desktopMode) DESKTOP_CRAWLER_UA else MOBILE_CRAWLER_UA
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                if (!url.isNullOrBlank()) address = url
+                                pageLoading = true
+                                pageProgress = 0
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                if (!url.isNullOrBlank()) address = url
+                                pageLoading = false
+                                pageProgress = 100
+                            }
+                        }
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                pageProgress = newProgress
+                                pageLoading = newProgress < 100
+                            }
+                        }
+                        loadUrl(DEFAULT_CRAWLER_URL)
+                    }
+                },
+                update = { view -> if (browser !== view) browser = view }
+            )
+            Text(
+                message,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
