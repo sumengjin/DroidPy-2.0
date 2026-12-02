@@ -1575,7 +1575,7 @@ private fun applyPythonEditorInput(
         val nextChar = incoming.text.getOrNull(insertion + 1)
         val indent = when {
             currentLine.trimEnd().endsWith(":") -> baseIndent + " ".repeat(tabSize.coerceIn(2, 8))
-            nextChar in closingChars && baseIndent.length >= tabSize ->
+            nextChar != null && nextChar in closingChars && baseIndent.length >= tabSize ->
                 baseIndent.dropLast(tabSize)
             else -> baseIndent
         }
