@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +50,52 @@ import java.net.URL
 import org.droidpy.next.EmbeddedTermuxBridge
 import org.droidpy.next.ui.theme.DroidPySpace
 import org.droidpy.next.ui.theme.workspaceSurfaceColor
+
+
+
+private suspend fun streamPackageInstall(
+    endpoint: String,
+    token: String,
+    target: String,
+    mode: String,
+    onOutput: (String) -> Unit
+): Int = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/install-stream").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 10000
+        readTimeout = 0
+        setRequestProperty("X-DroidPy-Token", token)
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        doOutput = true
+    }
+    try {
+        val payload = JSONObject().put("target", target).put("mode", mode)
+        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        if (code !in 200..299) {
+            val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            error("套件安裝請求失敗（HTTP $code）：$detail")
+        }
+        var exitCode = -1
+        connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isBlank()) continue
+                val event = try { JSONObject(line) } catch (_: Exception) { continue }
+                when (event.optString("type")) {
+                    "stdout" -> {
+                        val chunk = event.optString("data")
+                        if (chunk.isNotEmpty()) withContext(Dispatchers.Main) { onOutput(chunk) }
+                    }
+                    "done" -> exitCode = event.optInt("exitCode", -1)
+                }
+            }
+        }
+        exitCode
+    } finally {
+        connection.disconnect()
+    }
+}
 
 private suspend fun terminalControl(endpoint: String, token: String, path: String) = withContext(Dispatchers.IO) {
     val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
@@ -103,6 +150,11 @@ fun NativeTerminalScreen(
     var errorText by remember(bridge) { mutableStateOf<String?>(null) }
     var paused by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
+    var showPackageDialog by remember { mutableStateOf(false) }
+    var packageTarget by remember { mutableStateOf("") }
+    var packageMode by remember { mutableStateOf("pip") }
+    var packageInstalling by remember { mutableStateOf(false) }
+    var packageOutput by remember { mutableStateOf("") }
     val terminalViewRef = remember { mutableStateOf<TerminalView?>(null) }
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
     val controlKeyState = remember { mutableStateOf(false) }
@@ -232,6 +284,9 @@ fun NativeTerminalScreen(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { showPackageDialog = true }, enabled = !packageInstalling) {
+                    Text(if (zh) "套件" else if (ja) "パッケージ" else "Packages")
+                }
                 TextButton(onClick = {
                     scope.launch {
                         try {
@@ -271,9 +326,10 @@ fun NativeTerminalScreen(
                 TextButton(onClick = { session?.let { val b = byteArrayOf(27, 91, 68); it.write(b, 0, b.size) } }) { Text("←") }
                 TextButton(onClick = { session?.let { val b = byteArrayOf(27, 91, 67); it.write(b, 0, b.size) } }) { Text("→") }
             }
-            if (externalOutput.isNotBlank()) {
+            if (externalOutput.isNotBlank() || packageOutput.isNotBlank()) {
                 Text(
-                    externalOutput,
+                    listOf(externalOutput, packageOutput).filter { it.isNotBlank() }.joinToString("\\n"),
+
                     modifier = Modifier.fillMaxWidth().weight(0.32f)
                         .verticalScroll(rememberScrollState()),
                     color = MaterialTheme.colorScheme.onSurface,
@@ -315,6 +371,65 @@ fun NativeTerminalScreen(
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+
+    if (showPackageDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!packageInstalling) showPackageDialog = false },
+            title = { Text("Python／Termux 套件管理") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = packageTarget,
+                        onValueChange = { packageTarget = it },
+                        label = { Text("套件名稱") },
+                        placeholder = { Text("例如：requests、lxml、ffmpeg") },
+                        singleLine = true,
+                        enabled = !packageInstalling
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { packageMode = "pip" }, enabled = !packageInstalling) {
+                            Text(if (packageMode == "pip") "✓ PyPI" else "PyPI")
+                        }
+                        TextButton(onClick = { packageMode = "pkg" }, enabled = !packageInstalling) {
+                            Text(if (packageMode == "pkg") "✓ Termux" else "Termux")
+                        }
+                    }
+                    Text(
+                        if (packageMode == "pip") "從 PyPI 安裝 Python 套件" else "從 Termux 官方套件庫安裝系統套件",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = packageTarget.isNotBlank() && !packageInstalling,
+                    onClick = {
+                        val target = packageTarget.trim()
+                        packageInstalling = true
+                        packageOutput = "[DroidPy] 正在安裝 $target（$packageMode）…\\n"
+                        scope.launch {
+                            try {
+                                val code = streamPackageInstall(endpoint, token, target, packageMode) { chunk ->
+                                    packageOutput = (packageOutput + chunk).takeLast(60000)
+                                }
+                                packageOutput += "\\n[DroidPy] 套件操作結束，Exit code: $code\\n"
+                            } catch (error: Exception) {
+                                packageOutput += "\\n[DroidPy] 套件安裝失敗：${error.message ?: error.javaClass.simpleName}\\n"
+                            } finally {
+                                packageInstalling = false
+                            }
+                        }
+                    }
+                ) { Text(if (packageInstalling) "安裝中…" else "安裝") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPackageDialog = false }, enabled = !packageInstalling) {
+                    Text("關閉")
+                }
+            }
+        )
     }
 
     if (confirmClose) {
