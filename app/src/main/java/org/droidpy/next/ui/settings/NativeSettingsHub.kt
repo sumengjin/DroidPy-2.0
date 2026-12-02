@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,6 +49,14 @@ fun NativeSettingsHub(
     onSceneChange: (String) -> Unit,
     opacity: Float,
     onOpacityChange: (Float) -> Unit,
+    editorFontSize: Int,
+    onEditorFontSizeChange: (Int) -> Unit,
+    editorTabSize: Int,
+    onEditorTabSizeChange: (Int) -> Unit,
+    editorWordWrap: Boolean,
+    onEditorWordWrapChange: (Boolean) -> Unit,
+    editorSymbolBar: Boolean,
+    onEditorSymbolBarChange: (Boolean) -> Unit,
     runtimeStatus: String,
     versionName: String,
     bridgePort: Int,
@@ -66,7 +75,7 @@ fun NativeSettingsHub(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val categories = listOf("外觀與背景", "Python 執行環境", "專案檔案", "關於")
+    val categories = listOf("外觀與背景", "編輯器", "Python 執行環境", "專案檔案", "關於")
     var category by remember(initialCategory) { mutableStateOf(initialCategory.takeIf { it in categories } ?: categories.first()) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
@@ -141,6 +150,24 @@ fun NativeSettingsHub(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    "編輯器" -> {
+                        Text("字體大小：$editorFontSize sp", style = MaterialTheme.typography.titleMedium)
+                        Slider(value = editorFontSize.toFloat(), onValueChange = { onEditorFontSizeChange(it.toInt().coerceIn(11, 22)) }, valueRange = 11f..22f, steps = 10, modifier = Modifier.fillMaxWidth())
+                        Text("縮排空格", style = MaterialTheme.typography.titleMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(2, 4).forEach { size ->
+                                FilterChip(selected = editorTabSize == size, onClick = { onEditorTabSizeChange(size) }, label = { Text("$size 格") })
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) { Text("自動換行"); Text("依照編輯區寬度顯示長行", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Switch(checked = editorWordWrap, onCheckedChange = onEditorWordWrapChange)
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) { Text("符號快捷列"); Text("顯示常用 Python 符號輸入列", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Switch(checked = editorSymbolBar, onCheckedChange = onEditorSymbolBarChange)
+                        }
                     }
                     "Python 執行環境" -> {
                         Text("Termux 原生執行環境", style = MaterialTheme.typography.titleMedium)
