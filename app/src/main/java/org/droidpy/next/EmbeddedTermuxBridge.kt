@@ -1327,7 +1327,7 @@ def clipboard_set(text):
                             val stat = File(entry, "stat").readText()
                             val rp = stat.lastIndexOf(')')
                             if (rp > 0) {
-                            val fields = stat.substring(closeParen + 2).trim().split(Regex("""\s+"""))
+                                val fields = stat.substring(rp + 2).trim().split(Regex("""\s+"""))
                                 val ppid = fields.getOrNull(1)?.toIntOrNull()
                                 if (ppid == parentPid && childPid !in out) {
                                     collectDescendants(childPid, out)
@@ -3295,7 +3295,7 @@ def clipboard_set(text):
                         val stat = File(entry, "stat").readText(Charsets.US_ASCII)
                         val closeParen = stat.lastIndexOf(')')
                         if (closeParen > 0) {
-                            val fields = stat.substring(closeParen + 2).trim().split(Regex("""\\s+"""))
+                            val fields = stat.substring(closeParen + 2).trim().split(Regex("""\s+"""))
                             val parentOfChild = fields.getOrNull(1)?.toIntOrNull()
                             if (parentOfChild == parentPid && childPid !in out) {
                                 collectDescendants(childPid, out)
