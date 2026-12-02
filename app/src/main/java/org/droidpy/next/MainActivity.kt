@@ -663,7 +663,7 @@ private fun WorkspaceFoundation(
                 } else {
                     val now = System.currentTimeMillis()
                     val existing = currentState.snapshot.files.firstOrNull {
-                        it.name.equals(requestedName, ignoreCase = true)
+                        it.content == exampleSource
                     }
                     val targetName = if (existing != null) requestedName else {
                         val stem = requestedName.removeSuffix(".py")
