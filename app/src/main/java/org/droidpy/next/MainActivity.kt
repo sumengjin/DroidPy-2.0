@@ -73,7 +73,70 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDateTime
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.delay
+
+
+
+private suspend fun postNativeBridge(endpoint: String, token: String, path: String) =
+    withContext(Dispatchers.IO) {
+        val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 12000
+            setRequestProperty("X-DroidPy-Token", token)
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            doOutput = true
+        }
+        try {
+            connection.outputStream.use { it.write(JSONObject().toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                error("Bridge HTTP $code: $detail")
+            }
+        } finally { connection.disconnect() }
+    }
+
+private suspend fun streamNativePython(
+    endpoint: String, token: String, entry: String, files: JSONArray, onOutput: (String) -> Unit
+): Int = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/run-stream").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 10000
+        readTimeout = 0
+        setRequestProperty("X-DroidPy-Token", token)
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        doOutput = true
+    }
+    try {
+        val payload = JSONObject().put("entry", entry).put("files", files)
+        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        if (code !in 200..299) {
+            val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            error("Python 執行請求失敗（HTTP $code）：$detail")
+        }
+        var exitCode = -1
+        connection.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            lines.forEach { line ->
+                if (line.isBlank()) return@forEach
+                val event = try { JSONObject(line) } catch (_: Exception) { return@forEach }
+                when (event.optString("type")) {
+                    "stdout" -> {
+                        val output = event.optString("data")
+                        if (output.isNotEmpty()) withContext(Dispatchers.Main) { onOutput(output) }
+                    }
+                    "done" -> exitCode = event.optInt("exitCode", -1)
+                }
+            }
+        }
+        exitCode
+    } finally { connection.disconnect() }
+}
 
 private enum class ThemePreset(
     val label: String,
@@ -251,8 +314,9 @@ private fun WorkspaceFoundation(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     var terminal by remember {
-        mutableStateOf("DroidPy 原生工作空間已啟動。\nPython 執行核心正在整合，尚未提供程式執行。")
+        mutableStateOf("DroidPy 原生工作空間已啟動。\\n${org.droidpy.next.BuildConfig.VERSION_NAME} · Termux Python")
     }
+    var isRunning by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
     var showEditor by remember { mutableStateOf(true) }
     var splitRatio by remember { mutableStateOf(0.54f) }
@@ -313,8 +377,56 @@ private fun WorkspaceFoundation(
                             Text("儲存", color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold)
                         }
-                        TextButton(onClick = { terminal += "\n尚未執行：Python runtime 尚未接入。" }) {
-                            Text("▶  執行", color = MaterialTheme.colorScheme.primary,
+                        TextButton(
+                            enabled = isRunning || (termuxBridge != null && workspaceState != null),
+                            onClick = {
+                                if (isRunning) {
+                                    saveScope.launch {
+                                        try {
+                                            postNativeBridge(termuxRuntimeManager.endpoint, termuxRuntimeManager.token, "/stop")
+                                            terminal += "\\n[DroidPy] 已送出停止要求。\\n"
+                                        } catch (error: Exception) {
+                                            terminal += "\\n[DroidPy] 停止失敗：${error.message}\\n"
+                                        }
+                                    }
+                                } else {
+                                    val draft = autosaveDraft
+                                    if (draft == null || termuxBridge == null) {
+                                        terminal += "\\n[DroidPy] Termux 尚未就緒，無法執行。\\n"
+                                    } else {
+                                        isRunning = true
+                                        terminal += "\\n[DroidPy] 正在執行 ${draft.fileName}…\\n"
+                                        saveScope.launch {
+                                            try {
+                                                val saved = withContext(Dispatchers.IO) {
+                                                    workspaceSession.saveDraft(draft, System.currentTimeMillis())
+                                                }
+                                                val committed = when (saved) {
+                                                    is NativeWorkspaceSession.SaveResult.Saved -> saved.state
+                                                    NativeWorkspaceSession.SaveResult.Conflict -> error("檔案版本衝突，草稿已保留；請先處理衝突再執行。")
+                                                    is NativeWorkspaceSession.SaveResult.Failed -> error(saved.reason)
+                                                }
+                                                workspaceState = committed
+                                                source = committed.draft.content
+                                                val staged = JSONArray()
+                                                committed.snapshot.files.forEach { file ->
+                                                    staged.put(JSONObject().put("name", file.name).put("content", file.content))
+                                                }
+                                                val exitCode = streamNativePython(
+                                                    termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                                                    committed.draft.fileName, staged
+                                                ) { output -> terminal = (terminal + output).takeLast(120000) }
+                                                terminal += "\\n[DroidPy] 程式結束，Exit code: $exitCode\\n"
+                                            } catch (error: Exception) {
+                                                terminal += "\\n[DroidPy] 執行失敗：${error.message ?: error.javaClass.simpleName}\\n"
+                                            } finally { isRunning = false }
+                                        }
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(if (isRunning) "■  停止" else "▶  執行",
+                                color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold)
                         }
                     }
