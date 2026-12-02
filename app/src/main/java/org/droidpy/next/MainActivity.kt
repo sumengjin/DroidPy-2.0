@@ -57,11 +57,20 @@ private enum class ThemePreset(
     val onSurface: Color,
     val light: Boolean = false
 ) {
-    TECH("深色科技", Color(0xFF55B8FF), Color(0xFFFFC45C), Color(0xFF090D14), Color(0xFF101923), Color(0xFFF1F5FA), Color(0xFFF1F5FA)),
-    NIGHT("深藍夜幕", Color(0xFF75A9FF), Color(0xFF8DC8FF), Color(0xFF07111F), Color(0xFF0C1B2C), Color(0xFFEAF2FF), Color(0xFFEAF2FF)),
-    PEACH("櫻花蜜桃", Color(0xFFFFA8C8), Color(0xFFC7A4F4), Color(0xFF160F19), Color(0xFF241722), Color(0xFFFFF0F6), Color(0xFFFFF0F6)),
-    FOREST("森林綠", Color(0xFF83D6A0), Color(0xFFB5D68A), Color(0xFF09140F), Color(0xFF112219), Color(0xFFEAF7EE), Color(0xFFEAF7EE)),
-    LIGHT("淺色模式", Color(0xFF1769AA), Color(0xFF9A5B18), Color(0xFFE9EEF3), Color(0xFFF7F9FC), Color(0xFF17212B), Color(0xFF17212B), true)
+    ROSE("櫻花蜜桃", Color(0xFFB94F78), Color(0xFFE6A0B7), Color(0xFFFFF7FA), Color(0xFFFFFBFC), Color(0xFF35212A), Color(0xFF35212A), true),
+    LAVENDER("薰衣草紫", Color(0xFF7656A5), Color(0xFFB39AD8), Color(0xFFFAF7FF), Color(0xFFFFFBFF), Color(0xFF292235), Color(0xFF292235), true),
+    MILKTEA("焦糖奶茶", Color(0xFF8B6047), Color(0xFFC69A79), Color(0xFFFAF6F2), Color(0xFFFFFBF7), Color(0xFF33251E), Color(0xFF33251E), true),
+    MATCHA("抹茶生乳", Color(0xFF557A45), Color(0xFF9BB783), Color(0xFFF7FAF3), Color(0xFFFCFFF8), Color(0xFF263022), Color(0xFF263022), true),
+    SKY("海鹽蘇打", Color(0xFF287A9B), Color(0xFF80BBD0), Color(0xFFF3FAFD), Color(0xFFFAFDFF), Color(0xFF1C2C34), Color(0xFF1C2C34), true),
+    BERRY("絲絨莓果", Color(0xFFD18BB5), Color(0xFF9C78C5), Color(0xFF19121F), Color(0xFF241A2B), Color(0xFFF6EAF5), Color(0xFFF6EAF5)),
+    ROSEGOLD("黑曜玫金", Color(0xFFC18A83), Color(0xFFB78C70), Color(0xFF171416), Color(0xFF211B1D), Color(0xFFF5E9E9), Color(0xFFF5E9E9)),
+    STARRY("星夜紫夢", Color(0xFF9B8BE8), Color(0xFF6CA9D9), Color(0xFF101321), Color(0xFF191E30), Color(0xFFE9ECFA), Color(0xFFE9ECFA)),
+    DARK("極夜深灰", Color(0xFF10B981), Color(0xFFF59E0B), Color(0xFF0B0F17), Color(0xFF121826), Color(0xFFE9EEF6), Color(0xFFE9EEF6)),
+    LIGHT("晨光純白", Color(0xFF087F5B), Color(0xFF9A5B00), Color(0xFFF7F9FC), Color(0xFFFFFFFF), Color(0xFF17202D), Color(0xFF17202D), true),
+    PEONY("胭脂牡丹", Color(0xFF9C426D), Color(0xFFD98BAE), Color(0xFFFFF6FA), Color(0xFFFFFBFD), Color(0xFF321D29), Color(0xFF321D29), true),
+    CHAMPAGNE("香檳珍珠", Color(0xFF8A6635), Color(0xFFC6A36B), Color(0xFFFAF7F0), Color(0xFFFFFCF6), Color(0xFF30291E), Color(0xFF30291E), true),
+    MOONROSE("月影薔薇", Color(0xFFD18BA6), Color(0xFF9C7898), Color(0xFF17131A), Color(0xFF211B25), Color(0xFFF5EAF1), Color(0xFFF5EAF1)),
+    AURORAPINK("極光粉霧", Color(0xFFD875A8), Color(0xFF9A83C9), Color(0xFF1B1420), Color(0xFF251C2C), Color(0xFFF8EAF4), Color(0xFFF8EAF4))
 }
 
 private enum class ScenePreset(val label: String) {
@@ -76,8 +85,8 @@ class MainActivity : ComponentActivity() {
             val preferences = remember { getSharedPreferences("droidpy_appearance", MODE_PRIVATE) }
             var selectedTheme by remember {
                 mutableStateOf(ThemePreset.entries.firstOrNull {
-                    it.name == preferences.getString("theme_preset", ThemePreset.TECH.name)
-                } ?: ThemePreset.TECH)
+                    it.name == preferences.getString("theme_preset", ThemePreset.DARK.name)
+                } ?: ThemePreset.DARK)
             }
             var scenePreset by remember {
                 mutableStateOf(ScenePreset.entries.firstOrNull {
@@ -244,13 +253,21 @@ private fun WorkspaceFoundation(
 
 @Composable
 private fun DynamicSceneBackground(scene: ScenePreset) {
-    var currentTime by remember { mutableStateOf(LocalDateTime.now()) }
+    var currentTime by remember { mutableStateOf(java.time.LocalDateTime.now()) }
+    var elapsed by remember { mutableStateOf(0f) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(60_000)
-            currentTime = LocalDateTime.now()
+            currentTime = java.time.LocalDateTime.now()
         }
     }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(50)
+            elapsed += 0.05f
+        }
+    }
+
     val month = currentTime.monthValue
     val hour = currentTime.hour
     val season = if (scene != ScenePreset.AUTO) scene else when (month) {
@@ -259,61 +276,136 @@ private fun DynamicSceneBackground(scene: ScenePreset) {
         in 9..11 -> ScenePreset.AUTUMN
         else -> ScenePreset.WINTER
     }
-    val palette = when (season) {
-        ScenePreset.SPRING -> listOf(Color(0xFF283F68), Color(0xFF9C9AB7), Color(0xFF385D72), Color(0xFFDBA9C1))
-        ScenePreset.SUMMER -> listOf(Color(0xFF17628A), Color(0xFF8BC7D8), Color(0xFF267D86), Color(0xFFB6D69A))
-        ScenePreset.AUTUMN -> listOf(Color(0xFF482F4B), Color(0xFFE2A06A), Color(0xFF65475A), Color(0xFFD18A4F))
-        ScenePreset.WINTER -> listOf(Color(0xFF101F3D), Color(0xFF7189A8), Color(0xFF243C59), Color(0xFFB8C8D8))
-        ScenePreset.AUTO -> listOf(Color(0xFF283F68), Color(0xFF9C9AB7), Color(0xFF385D72), Color(0xFFDBA9C1))
+    val phase = when (hour) {
+        in 5..9 -> 0 // dawn
+        in 10..15 -> 1 // noon
+        in 16..18 -> 2 // sunset
+        in 19..21 -> 3 // evening
+        else -> 4 // deep night
     }
-    val night = hour !in 6..18
+    val effect = when (phase) {
+        0 -> if (season == ScenePreset.WINTER) 1 else 0
+        1 -> when (season) {
+            ScenePreset.SUMMER -> 2
+            ScenePreset.WINTER -> 1
+            else -> if (season == ScenePreset.AUTUMN) 3 else 0
+        }
+        2 -> if (season == ScenePreset.WINTER) 1 else if (season == ScenePreset.AUTUMN) 3 else 0
+        3 -> when (season) {
+            ScenePreset.WINTER -> 1
+            ScenePreset.SUMMER, ScenePreset.AUTUMN -> 2
+            else -> 4
+        }
+        else -> if (season == ScenePreset.WINTER) 1 else 4
+    }
+    val seasonColors = when (season) {
+        ScenePreset.SPRING -> listOf(Color(0xFF343E72), Color(0xFFF2B8CC), Color(0xFF496E86), Color(0xFFE7AFC8))
+        ScenePreset.SUMMER -> listOf(Color(0xFF17628A), Color(0xFF9BD8E7), Color(0xFF267D86), Color(0xFFFFE29A))
+        ScenePreset.AUTUMN -> listOf(Color(0xFF4B3458), Color(0xFFE6A16B), Color(0xFF65475A), Color(0xFFE0A05D))
+        ScenePreset.WINTER -> listOf(Color(0xFF172C50), Color(0xFFAABBD0), Color(0xFF344D6A), Color(0xFFDDEBFA))
+        ScenePreset.AUTO -> listOf(Color(0xFF343E72), Color(0xFFF2B8CC), Color(0xFF496E86), Color(0xFFE7AFC8))
+    }
+    val skyTop = when (phase) {
+        0 -> Color(0xFF5C527F)
+        1 -> seasonColors[0]
+        2 -> Color(0xFF694B6D)
+        3 -> Color(0xFF211D4B)
+        else -> Color(0xFF080F29)
+    }
+    val horizon = when (phase) {
+        0 -> if (season == ScenePreset.WINTER) Color(0xFFE2D8EA) else Color(0xFFF5C2CF)
+        1 -> seasonColors[1]
+        2 -> if (season == ScenePreset.AUTUMN) Color(0xFFF2A35C) else Color(0xFFF0A6C8)
+        3 -> Color(0xFF4A356C)
+        else -> Color(0xFF182A4C)
+    }
+    val themeBase = MaterialTheme.colorScheme.background
+
     Canvas(modifier = Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
-        drawRect(Brush.verticalGradient(listOf(palette[0], palette[1], palette[2]), endY = h * 0.72f))
-        val sunX = if (hour in 5..8) w * 0.23f else if (hour in 16..18) w * 0.78f else w * 0.68f
-        val sunY = if (hour in 5..8 || hour in 16..18) h * 0.30f else h * 0.19f
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(palette[3].copy(alpha = 0.85f), palette[3].copy(alpha = 0.04f)),
-                center = Offset(sunX, sunY), radius = w * 0.19f
-            ),
-            radius = w * 0.19f, center = Offset(sunX, sunY)
-        )
-        drawCircle(color = palette[3].copy(alpha = 0.82f), radius = w * 0.035f,
-            center = Offset(sunX, sunY))
+        drawRect(Brush.verticalGradient(listOf(skyTop, horizon, seasonColors[2]), endY = h * 0.74f))
 
+        // Atmospheric clouds: overlapping translucent volumes, not flat UI gradients.
+        for (i in 0..5) {
+            val cx = w * (0.10f + i * 0.17f) + kotlin.math.sin(elapsed * 0.035f + i) * 16f
+            val cy = h * (0.19f + (i % 3) * 0.055f)
+            val cloudColor = if (phase >= 3) Color(0xFF9DAED0) else Color(0xFFFFF4F2)
+            val alpha = if (phase >= 3) 0.075f else 0.13f
+            drawCircle(cloudColor.copy(alpha = alpha), w * 0.065f, Offset(cx, cy))
+            drawCircle(cloudColor.copy(alpha = alpha * 0.82f), w * 0.048f, Offset(cx + w * 0.045f, cy + h * 0.012f))
+        }
+
+        val sunX = when (phase) {
+            0 -> w * 0.24f
+            1 -> w * 0.68f
+            2 -> w * 0.80f
+            else -> w * 0.78f
+        }
+        val sunY = when (phase) {
+            0, 2 -> h * 0.31f
+            1 -> h * 0.18f
+            else -> h * 0.19f
+        }
+        if (phase <= 2) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(seasonColors[3].copy(alpha = 0.72f), seasonColors[3].copy(alpha = 0.03f)),
+                    center = Offset(sunX, sunY), radius = w * 0.20f
+                ), radius = w * 0.20f, center = Offset(sunX, sunY)
+            )
+            drawCircle(seasonColors[3].copy(alpha = 0.92f), w * 0.034f, Offset(sunX, sunY))
+        } else {
+            val moon = Offset(w * 0.79f, h * 0.18f)
+            drawCircle(Color(0xFFDCE8FA).copy(alpha = 0.88f), w * 0.026f, moon)
+            drawCircle(Color(0xFF182447), w * 0.024f, Offset(moon.x + w * 0.012f, moon.y - h * 0.008f))
+        }
+
+        // Far and near mountain ranges create layered depth and atmospheric perspective.
         val farPeak = Path().apply {
             moveTo(0f, h * 0.55f); lineTo(w * 0.18f, h * 0.31f); lineTo(w * 0.31f, h * 0.47f)
             lineTo(w * 0.49f, h * 0.27f); lineTo(w * 0.69f, h * 0.51f)
             lineTo(w * 0.84f, h * 0.34f); lineTo(w, h * 0.50f); lineTo(w, h); lineTo(0f, h); close()
         }
         drawPath(farPeak, Brush.verticalGradient(
-            listOf(palette[2].copy(alpha = 0.74f), palette[0].copy(alpha = 0.94f)), endY = h * 0.82f))
+            listOf(seasonColors[2].copy(alpha = 0.76f), skyTop.copy(alpha = 0.95f)), endY = h * 0.82f))
         val nearPeak = Path().apply {
             moveTo(0f, h * 0.64f); lineTo(w * 0.16f, h * 0.45f); lineTo(w * 0.28f, h * 0.59f)
             lineTo(w * 0.43f, h * 0.43f); lineTo(w * 0.59f, h * 0.62f)
             lineTo(w * 0.78f, h * 0.44f); lineTo(w, h * 0.61f); lineTo(w, h); lineTo(0f, h); close()
         }
         drawPath(nearPeak, Brush.verticalGradient(
-            listOf(palette[2], Color(0xFF101B28)), endY = h))
+            listOf(seasonColors[2], Color(0xFF101B28)), endY = h))
+
+        // Snow caps are seasonal geometry, not just a winter color filter.
+        if (season == ScenePreset.WINTER) {
+            val snowCap = Path().apply {
+                moveTo(w * 0.18f, h * 0.31f); lineTo(w * 0.145f, h * 0.365f)
+                lineTo(w * 0.18f, h * 0.35f); lineTo(w * 0.205f, h * 0.39f); close()
+                moveTo(w * 0.49f, h * 0.27f); lineTo(w * 0.455f, h * 0.335f)
+                lineTo(w * 0.49f, h * 0.318f); lineTo(w * 0.525f, h * 0.37f); close()
+                moveTo(w * 0.84f, h * 0.34f); lineTo(w * 0.81f, h * 0.39f)
+                lineTo(w * 0.84f, h * 0.375f); lineTo(w * 0.87f, h * 0.41f); close()
+            }
+            drawPath(snowCap, Color(0xFFEAF4FF).copy(alpha = 0.86f))
+        }
 
         val lakeTop = h * 0.61f
         drawRect(
             brush = Brush.verticalGradient(
-                listOf(palette[2].copy(alpha = 0.94f), Color(0xFF142C3C), Color(0xFF07121D)),
+                listOf(seasonColors[2].copy(alpha = 0.96f), Color(0xFF142C3C), Color(0xFF07121D)),
                 startY = lakeTop, endY = h
-            ),
-            topLeft = Offset(0f, lakeTop), size = Size(w, h - lakeTop)
+            ), topLeft = Offset(0f, lakeTop), size = Size(w, h - lakeTop)
         )
-        for (i in 0..22) {
-            val y = lakeTop + h * (0.025f + i * 0.014f)
+        for (i in 0..24) {
+            val y = lakeTop + h * (0.022f + i * 0.013f)
             val inset = (i % 5) * w * 0.018f
-            drawLine(palette[3].copy(alpha = 0.12f - i * 0.003f),
+            drawLine(seasonColors[3].copy(alpha = 0.13f - i * 0.003f),
                 Offset(w * 0.38f + inset, y), Offset(w * 0.68f - inset, y),
                 strokeWidth = 1.2f + (i % 3))
         }
 
+        // Foreground pine silhouettes; their staggered scale gives the scene a depth cue.
         for (i in 0..8) {
             val x = w * (0.04f + i * 0.115f)
             val base = h * (0.76f + (i % 3) * 0.045f)
@@ -326,9 +418,10 @@ private fun DynamicSceneBackground(scene: ScenePreset) {
                 lineTo(x + treeH * 0.19f, base - treeH * 0.42f)
                 lineTo(x + treeH * 0.34f, base - treeH * 0.42f); close()
             }
-            drawPath(tree, Color(0xFF08151B).copy(alpha = 0.76f))
+            drawPath(tree, Color(0xFF08151B).copy(alpha = 0.78f))
         }
 
+        // A warm glass-front cabin anchors the environment and reflects on the lake.
         val cabinLeft = w * 0.77f
         val cabinTop = h * 0.57f
         val cabinWidth = w * 0.17f
@@ -347,8 +440,48 @@ private fun DynamicSceneBackground(scene: ScenePreset) {
         drawRect(Color(0xFFFFC477).copy(alpha = 0.68f),
             Offset(cabinLeft + cabinWidth * 0.61f, cabinTop + cabinHeight * 0.24f),
             Size(cabinWidth * 0.20f, cabinHeight * 0.32f))
-        drawRect(Color(0xFF050A12).copy(alpha = 0.25f))
-        if (night) drawRect(Color(0xFF050B20).copy(alpha = 0.44f))
+
+        // Seasonal movement: petals, maple leaves, crystalline snow, rain, or starlight.
+        for (i in 0..48) {
+            val seedX = ((i * 79f) % w)
+            val drift = kotlin.math.sin(elapsed * 0.7f + i * 1.31f) * w * 0.025f
+            val fallRate = when (effect) { 1 -> 42f; 2 -> 260f; 3 -> 62f; else -> 34f }
+            val y = ((i * 47f + elapsed * fallRate * (0.55f + (i % 5) * 0.13f)) % h)
+            val x = (seedX + drift + w) % w
+            when (effect) {
+                0 -> {
+                    val petal = Path().apply {
+                        moveTo(x, y - 4f); lineTo(x + 3.5f, y); lineTo(x, y + 4f); lineTo(x - 3.5f, y); close()
+                    }
+                    drawPath(petal, Color(0xFFFFC7DE).copy(alpha = 0.70f))
+                }
+                1 -> drawCircle(Color(0xFFEAF4FF).copy(alpha = 0.78f),
+                    1.4f + (i % 4) * 0.65f, Offset(x, y))
+                2 -> drawLine(Color(0xFFD9EFFF).copy(alpha = 0.38f),
+                    Offset(x, y), Offset(x - 3f, y + 14f + (i % 4) * 3f), strokeWidth = 1.2f)
+                3 -> {
+                    val leaf = Path().apply {
+                        moveTo(x, y - 5f); lineTo(x + 4f, y - 1f); lineTo(x + 2f, y + 5f)
+                        lineTo(x - 3f, y + 2f); close()
+                    }
+                    drawPath(leaf, Color(0xFFFFB45D).copy(alpha = 0.76f))
+                }
+                else -> {
+                    val twinkle = 0.35f + (0.5f + 0.5f * kotlin.math.sin(elapsed * 1.7f + i)) * 0.55f
+                    drawCircle(Color(0xFFE6EEFF).copy(alpha = twinkle),
+                        0.9f + (i % 3) * 0.55f, Offset(seedX, (i * 61f) % (h * 0.55f)))
+                }
+            }
+        }
+        if (phase >= 3) {
+            for (i in 0..11) {
+                val x = (w * (0.06f + i * 0.079f) + kotlin.math.sin(elapsed * 0.45f + i) * 8f)
+                val y = h * (0.72f + (i % 4) * 0.045f)
+                val glow = 0.28f + (0.5f + 0.5f * kotlin.math.sin(elapsed * 1.8f + i)) * 0.52f
+                drawCircle(Color(0xFFFFE6A8).copy(alpha = glow), 2.2f, Offset(x, y))
+            }
+        }
+        drawRect(themeBase.copy(alpha = if (phase >= 3) 0.10f else 0.06f))
     }
 }
 
