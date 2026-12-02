@@ -384,18 +384,18 @@ private fun WorkspaceFoundation(
                                     saveScope.launch {
                                         try {
                                             postNativeBridge(termuxRuntimeManager.endpoint, termuxRuntimeManager.token, "/stop")
-                                            terminal += "\\n[DroidPy] 已送出停止要求。\\n"
+                                            terminal += "\n[DroidPy] 已送出停止要求。\n"
                                         } catch (error: Exception) {
-                                            terminal += "\\n[DroidPy] 停止失敗：${error.message}\\n"
+                                            terminal += "\n[DroidPy] 停止失敗：${error.message}\n"
                                         }
                                     }
                                 } else {
                                     val draft = autosaveDraft
                                     if (draft == null || termuxBridge == null) {
-                                        terminal += "\\n[DroidPy] Termux 尚未就緒，無法執行。\\n"
+                                        terminal += "\n[DroidPy] Termux 尚未就緒，無法執行。\n"
                                     } else {
                                         isRunning = true
-                                        terminal += "\\n[DroidPy] 正在執行 ${draft.fileName}…\\n"
+                                        terminal += "\n[DroidPy] 正在執行 ${draft.fileName}…\n"
                                         saveScope.launch {
                                             try {
                                                 val saved = withContext(Dispatchers.IO) {
@@ -416,9 +416,9 @@ private fun WorkspaceFoundation(
                                                     termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
                                                     committed.draft.fileName, staged
                                                 ) { output -> terminal = (terminal + output).takeLast(120000) }
-                                                terminal += "\\n[DroidPy] 程式結束，Exit code: $exitCode\\n"
+                                                terminal += "\n[DroidPy] 程式結束，Exit code: $exitCode\n"
                                             } catch (error: Exception) {
-                                                terminal += "\\n[DroidPy] 執行失敗：${error.message ?: error.javaClass.simpleName}\\n"
+                                                terminal += "\n[DroidPy] 執行失敗：${error.message ?: error.javaClass.simpleName}\n"
                                             } finally { isRunning = false }
                                         }
                                     }
