@@ -202,6 +202,24 @@ fun NativeTerminalScreen(
     var shiftKey by shiftKeyState
     var fnKey by fnKeyState
 
+    fun sendKeyToActiveTarget(text: String, source: String) {
+        scope.launch {
+            try {
+                val deliveredToScript = sendTerminalInput(endpoint, token, text)
+                if (!deliveredToScript) {
+                    val active = session
+                    if (active != null && active.getPid() > 0) {
+                        val normalized = text.replace("\\r\\n", "\\n").replace('\\n', '\\r')
+                        val bytes = normalized.toByteArray(Charsets.UTF_8)
+                        if (bytes.isNotEmpty()) active.write(bytes, 0, bytes.size)
+                    }
+                }
+            } catch (error: Exception) {
+                errorText = "按鍵傳送失敗（$source）：${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+    }
+
     val sessionClient = remember(bridge) {
         object : TerminalSessionClient {
             override fun onTextChanged(changedSession: TerminalSession) {
@@ -428,12 +446,18 @@ fun NativeTerminalScreen(
                 TextButton(onClick = { altKey = !altKey }) { Text(if (altKey) "Alt ✓" else "Alt") }
                 TextButton(onClick = { shiftKey = !shiftKey }) { Text(if (shiftKey) "Shift ✓" else "Shift") }
                 TextButton(onClick = { fnKey = !fnKey }) { Text(if (fnKey) "Fn ✓" else "Fn") }
-                TextButton(onClick = { session?.let { val b = byteArrayOf(27); it.write(b, 0, b.size) } }) { Text("Esc") }
-                TextButton(onClick = { session?.let { val b = byteArrayOf(9); it.write(b, 0, b.size) } }) { Text("Tab") }
-                TextButton(onClick = { session?.let { val b = byteArrayOf(27, 91, 65); it.write(b, 0, b.size) } }) { Text("↑") }
-                TextButton(onClick = { session?.let { val b = byteArrayOf(27, 91, 66); it.write(b, 0, b.size) } }) { Text("↓") }
-                TextButton(onClick = { session?.let { val b = byteArrayOf(27, 91, 68); it.write(b, 0, b.size) } }) { Text("←") }
-                TextButton(onClick = { session?.let { val b = byteArrayOf(27, 91, 67); it.write(b, 0, b.size) } }) { Text("→") }
+                TextButton(onClick = { sendKeyToActiveTarget("\u001b", "Esc") }) { Text("Esc") }
+                TextButton(onClick = { sendKeyToActiveTarget("\t", "Tab") }) { Text("Tab") }
+                TextButton(onClick = { sendKeyToActiveTarget("\u001b[A", "ArrowUp") }) { Text("↑") }
+                TextButton(onClick = { sendKeyToActiveTarget("\u001b[B", "ArrowDown") }) { Text("↓") }
+                TextButton(onClick = { sendKeyToActiveTarget("\u001b[D", "ArrowLeft") }) { Text("←") }
+                TextButton(onClick = { sendKeyToActiveTarget("\u001b[C", "ArrowRight") }) { Text("→") }
+                TextButton(onClick = {
+                    scope.launch {
+                        try { terminalControl(endpoint, token, "/interrupt") }
+                        catch (error: Exception) { errorText = error.message ?: "Ctrl+C 傳送失敗" }
+                    }
+                }) { Text("Ctrl+C") }
             }
 AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
