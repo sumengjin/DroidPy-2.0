@@ -339,6 +339,7 @@ private fun WorkspaceFoundation(
     var showExamples by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var settingsInitialCategory by remember { mutableStateOf("外觀與背景") }
+    var settingsTool by remember { mutableStateOf<String?>(null) }
     var newFileName by remember { mutableStateOf("") }
 
     LaunchedEffect(autosaveDraft) {
@@ -765,7 +766,22 @@ private fun WorkspaceFoundation(
     }
 
     if (showSettings) {
-        NativeSettingsHub(
+        when (settingsTool) {
+            "packages" -> NativePackageManagerScreen(
+                endpoint = termuxRuntimeManager.endpoint,
+                token = termuxRuntimeManager.token,
+                locale = "zh-TW",
+                onClose = { settingsTool = null },
+                modifier = Modifier.fillMaxSize()
+            )
+            "python" -> NativePythonEnvironmentScreen(
+                endpoint = termuxRuntimeManager.endpoint,
+                token = termuxRuntimeManager.token,
+                locale = "zh-TW",
+                onClose = { settingsTool = null },
+                modifier = Modifier.fillMaxSize()
+            )
+            else -> NativeSettingsHub(
             initialCategory = settingsInitialCategory,
             themeOptions = ThemePreset.entries.map { it.label },
             selectedTheme = preset.label,
@@ -890,12 +906,17 @@ private fun WorkspaceFoundation(
                 }
             },
             onOpenTerminal = {
+                settingsTool = null
                 showSettings = false
                 showEditor = false
             },
-            onClose = { showSettings = false },
+            onOpenPackageManager = { settingsTool = "packages" },
+            onOpenPythonEnvironment = { settingsTool = "python" },
+            onClose = { settingsTool = null; showSettings = false },
             modifier = Modifier.fillMaxSize()
         )
+        }
+    }
     }
 
     if (showNewFileDialog) {
