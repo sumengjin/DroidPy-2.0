@@ -15,7 +15,7 @@ class TermuxRuntimeManager(context: Context) {
     private val appContext = context.applicationContext
     val usrDir = File(appContext.filesDir, "usr")
     val workspaceDir = File(appContext.filesDir, "droidpy_workspace")
-    val port: Int = 8767
+    val port: Int = org.droidpy.next.BuildConfig.BRIDGE_PORT
     val endpoint: String get() = "http://127.0.0.1:$port"
     val token: String by lazy { loadOrCreateBridgeToken() }
 
