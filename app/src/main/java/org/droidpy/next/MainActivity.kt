@@ -297,14 +297,17 @@ private fun DynamicSceneBackground(scene: ScenePreset) {
         in 19..21 -> 3 // evening
         else -> 4 // deep night
     }
+    // Preserve the legacy DynamicAtmosphere3D schedule exactly:
+    // dawn 05-10, noon 10-16, sunset 16-19, evening 19-22, night otherwise.
+    // Autumn foliage is a seasonal layer of its own, not a replacement for petals.
     val effect = when (phase) {
         0 -> if (season == ScenePreset.WINTER) 1 else 0
         1 -> when (season) {
             ScenePreset.SUMMER -> 2
             ScenePreset.WINTER -> 1
-            else -> if (season == ScenePreset.AUTUMN) 3 else 0
+            else -> 0
         }
-        2 -> if (season == ScenePreset.WINTER) 1 else if (season == ScenePreset.AUTUMN) 3 else 0
+        2 -> if (season == ScenePreset.WINTER) 1 else 0
         3 -> when (season) {
             ScenePreset.WINTER -> 1
             ScenePreset.SUMMER, ScenePreset.AUTUMN -> 2
@@ -485,6 +488,23 @@ private fun DynamicSceneBackground(scene: ScenePreset) {
                     drawCircle(Color(0xFFE6EEFF).copy(alpha = twinkle),
                         0.9f + (i % 3) * 0.55f, Offset(seedX, (i * 61f) % (h * 0.55f)))
                 }
+            }
+        }
+        // Autumn maple leaves remain visible independently of the time-of-day effect.
+        if (season == ScenePreset.AUTUMN) {
+            for (i in 0..22) {
+                val leafX = ((i * 97f) % w + kotlin.math.sin(elapsed * 0.42f + i * 1.17f) * w * 0.035f + w) % w
+                val leafY = ((i * 59f + elapsed * (46f + (i % 4) * 11f)) % h)
+                val rotation = kotlin.math.sin(elapsed * 0.8f + i * 0.91f) * 5f
+                val leaf = Path().apply {
+                    moveTo(leafX, leafY - 5f)
+                    lineTo(leafX + 4f + rotation, leafY - 1f)
+                    lineTo(leafX + 2f, leafY + 5f)
+                    lineTo(leafX - 3f - rotation, leafY + 2f)
+                    close()
+                }
+                val leafColor = if (i % 3 == 0) Color(0xFFE7A05A) else if (i % 3 == 1) Color(0xFFC96B45) else Color(0xFFFFC477)
+                drawPath(leaf, leafColor.copy(alpha = 0.68f))
             }
         }
         if (phase >= 3) {
