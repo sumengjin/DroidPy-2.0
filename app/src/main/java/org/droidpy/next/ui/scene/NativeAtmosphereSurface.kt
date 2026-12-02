@@ -16,7 +16,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.egl.EGLDisplay
 import javax.microedition.khronos.opengles.GL10
 
 /**
@@ -36,7 +38,10 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier) {
         factory = { context ->
             GLSurfaceView(context).apply {
                 setEGLContextClientVersion(2)
-                setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+                // Tablet GPUs differ in their available EGL framebuffer formats.
+                // Prefer RGBA8888, but accept RGB888/RGB565 rather than failing
+                // workspace startup when an 8-bit alpha config is unavailable.
+                setEGLConfigChooser(CompatibleEglConfigChooser())
                 holder.setFormat(PixelFormat.TRANSLUCENT)
                 // Keep the atmospheric SurfaceView behind Compose controls.
                 // A media-overlay SurfaceView can cover native buttons and steal touch input.
@@ -70,6 +75,62 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier) {
             lifecycleOwner.lifecycle.removeObserver(observer)
             glView?.onPause()
         }
+    }
+}
+
+
+/**
+ * Chooses the best GLES2 window config available on the device. Some tablet
+ * drivers do not expose an RGBA8888 + depth16 config; the old exact chooser
+ * could leave GLSurfaceView unable to create its surface during first launch.
+ */
+private class CompatibleEglConfigChooser : GLSurfaceView.EGLConfigChooser {
+    override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
+        val candidates = arrayOf(
+            intArrayOf(
+                EGL10.EGL_RED_SIZE, 8,
+                EGL10.EGL_GREEN_SIZE, 8,
+                EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_ALPHA_SIZE, 8,
+                EGL10.EGL_DEPTH_SIZE, 16,
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_SURFACE_TYPE, EGL10.EGL_WINDOW_BIT,
+                EGL10.EGL_NONE
+            ),
+            intArrayOf(
+                EGL10.EGL_RED_SIZE, 8,
+                EGL10.EGL_GREEN_SIZE, 8,
+                EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_ALPHA_SIZE, 0,
+                EGL10.EGL_DEPTH_SIZE, 16,
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_SURFACE_TYPE, EGL10.EGL_WINDOW_BIT,
+                EGL10.EGL_NONE
+            ),
+            intArrayOf(
+                EGL10.EGL_RED_SIZE, 5,
+                EGL10.EGL_GREEN_SIZE, 6,
+                EGL10.EGL_BLUE_SIZE, 5,
+                EGL10.EGL_ALPHA_SIZE, 0,
+                EGL10.EGL_DEPTH_SIZE, 16,
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_SURFACE_TYPE, EGL10.EGL_WINDOW_BIT,
+                EGL10.EGL_NONE
+            ),
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_SURFACE_TYPE, EGL10.EGL_WINDOW_BIT,
+                EGL10.EGL_NONE
+            )
+        )
+        for (spec in candidates) {
+            val count = IntArray(1)
+            if (!egl.eglChooseConfig(display, spec, null, 0, count) || count[0] <= 0) continue
+            val configs = arrayOfNulls<EGLConfig>(count[0])
+            if (!egl.eglChooseConfig(display, spec, configs, configs.size, count) || count[0] <= 0) continue
+            configs[0]?.let { return it }
+        }
+        throw IllegalStateException("No compatible OpenGL ES 2 window configuration is available")
     }
 }
 
