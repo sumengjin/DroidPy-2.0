@@ -83,6 +83,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     private var cachedSolarHour = 12f
     private var cachedActiveSeason = initialSeason.coerceIn(0, 4)
     private val sakuraLayer = NativeSakuraPetalLayer()
+    private val mapleLayer = NativeMapleLeafLayer()
     private lateinit var vertices: FloatBuffer
 
     fun setSeason(value: Int) {
@@ -125,6 +126,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
             .asFloatBuffer().apply { put(data); position(0) }
         startedAt = System.nanoTime()
         sakuraLayer.onSurfaceCreated()
+        mapleLayer.onSurfaceCreated()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -159,7 +161,9 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(position)
         val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000f
-        sakuraLayer.draw(elapsed, cachedActiveSeason, viewport[2].toFloat() / maxOf(viewport[3], 1).toFloat())
+        val aspect = viewport[2].toFloat() / maxOf(viewport[3], 1).toFloat()
+        sakuraLayer.draw(elapsed, cachedActiveSeason, aspect)
+        mapleLayer.draw(elapsed, cachedActiveSeason, aspect)
     }
 
     private fun compileShader(type: Int, source: String): Int {
