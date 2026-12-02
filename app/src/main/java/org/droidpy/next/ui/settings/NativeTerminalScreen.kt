@@ -283,7 +283,7 @@ fun NativeTerminalScreen(
             }
             if (externalOutput.isNotBlank() || packageOutput.isNotBlank()) {
                 Text(
-                    listOf(externalOutput, packageOutput).filter { it.isNotBlank() }.joinToString("\\n"),
+                    listOf(externalOutput, packageOutput).filter { it.isNotBlank() }.joinToString("\n"),
 
                     modifier = Modifier.fillMaxWidth().weight(0.32f)
                         .verticalScroll(rememberScrollState()),
@@ -339,14 +339,13 @@ fun NativeTerminalScreen(
                         onValueChange = { packageTarget = it },
                         label = { Text("套件名稱") },
                         placeholder = { Text("例如：requests、lxml、ffmpeg") },
-                        singleLine = true,
-                        
+                        singleLine = true
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { packageMode = "pip" }, enabled = !packageInstalling) {
+                        TextButton(onClick = { packageMode = "pip" }, enabled = true) {
                             Text(if (packageMode == "pip") "✓ PyPI" else "PyPI")
                         }
-                        TextButton(onClick = { packageMode = "pkg" }, enabled = !packageInstalling) {
+                        TextButton(onClick = { packageMode = "pkg" }, enabled = true) {
                             Text(if (packageMode == "pkg") "✓ Termux" else "Termux")
                         }
                     }
@@ -370,8 +369,8 @@ fun NativeTerminalScreen(
                             } else {
                                 "python -m pip install --no-cache-dir '$safeTarget'"
                             }
-                            packageOutput = "[DroidPy] 已送出套件安裝命令：$command\\n"
-                            val bytes = (command + "\\n").toByteArray(Charsets.UTF_8)
+                            packageOutput = "[DroidPy] 已送出套件安裝命令：$command\n"
+                            val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
                             active.write(bytes, 0, bytes.size)
                             showPackageDialog = false
                         }
