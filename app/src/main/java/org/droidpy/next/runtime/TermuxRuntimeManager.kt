@@ -245,6 +245,22 @@ class TermuxRuntimeManager(context: Context) {
                 }
             }
         }
+        // ZipInputStream does not preserve Unix mode bits. The first bootstrap
+        // extraction marks bin/* executable, but the copyRecursively fallback and
+        // upgrades can leave usr/bin/sh (or dash/bash) without +x. Repair every
+        // regular command in bin on every launch; never chmod symlink entries.
+        binDir.listFiles()?.forEach { command ->
+            try {
+                if (!java.nio.file.Files.isSymbolicLink(command.toPath()) && command.isFile) {
+                    command.setReadable(true, false)
+                    command.setExecutable(true, false)
+                }
+            } catch (_: Exception) {
+            }
+        }
+        binDir.setReadable(true, false)
+        binDir.setExecutable(true, false)
+
         val pyCand = binDir.listFiles()?.firstOrNull {
             it.name.startsWith("python3.") && !it.name.endsWith("-config") && it.isFile
         }
@@ -289,6 +305,22 @@ class TermuxRuntimeManager(context: Context) {
             File(usrDir, "tmp"),
             File(usrDir, "share/ca-certificates")
         ).forEach { fixReadableTree(it, 0) }
+
+        // The shell is the process entry point for every command, including
+        // first-run pkg install and editor execution. Fail early with a precise
+        // diagnostic instead of letting ProcessBuilder return EACCES later.
+        val shell = listOf("sh", "dash", "bash", "mksh", "busybox")
+            .map { File(binDir, it) }
+            .firstOrNull { it.isFile && it.canExecute() }
+        if (shell == null) {
+            throw IllegalStateException(
+                "Termux shell is not executable: " +
+                    listOf("sh", "dash", "bash").joinToString { name ->
+                        val file = File(binDir, name)
+                        "$name(exists=${file.exists()}, executable=${file.canExecute()})"
+                    }
+            )
+        }
         libDir.listFiles()?.filter { it.isDirectory && it.name.startsWith("python3.") }?.forEach { pyLib ->
             pyLib.setReadable(true, false)
             pyLib.setExecutable(true, false)
