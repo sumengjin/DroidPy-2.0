@@ -3352,9 +3352,10 @@ def clipboard_set(text):
     private fun signalActiveProcess(signal: Int): Boolean {
         val executionIsActive = activeProcess?.isAlive == true || activeProcessStarting
         val pidFile = if (executionIsActive) activeProcessPidFile else activeTerminalPidFile
-        if (executionIsActive && activeProcessUsesPty && activeProcess?.isAlive == true) {
+        if (executionIsActive && activeProcessUsesPty) {
             val deadline = System.currentTimeMillis() + 1200L
-            while (!pidFile.isFile && activeProcess?.isAlive == true && System.currentTimeMillis() < deadline) {
+            while (!pidFile.isFile && (activeProcess?.isAlive == true || activeProcessStarting) &&
+                System.currentTimeMillis() < deadline) {
                 try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
             }
         }
@@ -3580,12 +3581,15 @@ def clipboard_set(text):
                     """
                     import codecs
                     import errno
+                    import fcntl
                     import json
                     import os
                     import pty
                     import select
                     import signal
+                    import struct
                     import sys
+                    import termios
                     import traceback
 
                     python_bin, entry, pid_file, work_dir = sys.argv[1:5]
@@ -3598,11 +3602,13 @@ def clipboard_set(text):
                     def emit(kind, **payload):
                         event = {"type": kind}
                         event.update(payload)
-                        sys.stdout.write(json.dumps(event, ensure_ascii=False) + "\\n")
+                        sys.stdout.write(json.dumps(event, ensure_ascii=False) + "\n")
                         sys.stdout.flush()
 
                     try:
                         child_pid, master_fd = pty.fork()
+                        if child_pid > 0:
+                            fcntl.ioctl(master_fd, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
                         if child_pid == 0:
                             try:
                                 os.chdir(work_dir)
