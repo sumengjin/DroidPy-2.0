@@ -2442,8 +2442,9 @@ def clipboard_set(text):
                         writeJson(out, 409, JSONObject().put("error", "No active process"))
                     } else {
                         try {
+                            val usesPty = activeProcessUsesPty
                             synchronized(activeProcessInputLock) {
-                                if (activeProcessUsesPty) {
+                                if (usesPty) {
                                     val control = JSONObject().put("data", data).toString() + "\n"
                                     proc.outputStream.write(control.toByteArray(Charsets.UTF_8))
                                 } else {
@@ -2451,7 +2452,7 @@ def clipboard_set(text):
                                 }
                                 proc.outputStream.flush()
                             }
-                            writeJson(out, 200, JSONObject().put("ok", true))
+                            writeJson(out, 200, JSONObject().put("ok", true).put("pty", usesPty))
                         } catch (e: Exception) {
                             writeJson(out, 500, JSONObject().put("error", e.message ?: "Write failed"))
                         }
