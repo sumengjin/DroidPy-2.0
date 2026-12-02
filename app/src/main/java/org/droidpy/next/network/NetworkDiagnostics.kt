@@ -68,7 +68,11 @@ class NetworkDiagnostics(context: Context) {
      * Android system route. This is not an IP reputation verdict.
      */
     fun checkSystemRoutePublicIp(endpoint: String): String {
-        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+        val parsedEndpoint = URL(endpoint)
+        require(parsedEndpoint.protocol.equals("https", ignoreCase = true)) {
+            "IP diagnostic endpoint must use HTTPS"
+        }
+        val connection = (parsedEndpoint.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = DEFAULT_TIMEOUT_MS
             readTimeout = DEFAULT_TIMEOUT_MS
@@ -83,9 +87,10 @@ class NetworkDiagnostics(context: Context) {
             val body = BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8))
                 .use { it.readText() }
                 .trim()
-            require(body.length in 2..64 && body.none { it.isWhitespace() }) {
+            require(body.length in 2..64 && body.matches(Regex("[0-9a-fA-F:.]+"))) {
                 "IP check endpoint returned an invalid response"
             }
+            java.net.InetAddress.getByName(body)
             return body
         } finally {
             connection.disconnect()
