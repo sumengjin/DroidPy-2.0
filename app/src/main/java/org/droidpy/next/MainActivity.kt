@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
                     it.name == preferences.getString("scene_preset", ScenePreset.AUTO.name)
                 } ?: ScenePreset.AUTO)
             }
-            var paneOpacity by remember { mutableStateOf(preferences.getFloat("paper_opacity", 0.18f)) }
+            var paneOpacity by remember { mutableStateOf(preferences.getFloat("paper_opacity_percent", 18f)) }
             DroidPyTheme(selectedTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -174,7 +174,7 @@ private fun WorkspaceFoundation(
         Box(modifier = Modifier.fillMaxSize()) {
             DynamicSceneBackground(scenePreset)
             // One adjustable translucent paper sheet spans the entire workspace.
-            Box(Modifier.fillMaxSize().background(preset.surface.copy(alpha = paneOpacity.coerceIn(0f, 1f))))
+            Box(Modifier.fillMaxSize().background(preset.surface.copy(alpha = (paneOpacity / 100f).coerceIn(0f, 1f))))
             Column(
                 modifier = Modifier.fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -240,9 +240,9 @@ private fun WorkspaceFoundation(
                     Text("紙層透明度", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onBackground)
                     Slider(value = paneOpacity, onValueChange = onPaneOpacityChange,
-                        valueRange = 0f..1f,
+                        valueRange = 0f..100f,
                         modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-                    Text("${(paneOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelSmall,
+                    Text("${paneOpacity.toInt()}%", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onBackground)
                 }
 
@@ -271,13 +271,13 @@ private fun WorkspaceFoundation(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Canvas(Modifier.fillMaxSize()) {
-                                    val lineColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.34f)
+                                    val lineColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f)
                                     drawLine(lineColor,
                                         Offset(size.width / 2f, 0f),
                                         Offset(size.width / 2f, size.height),
                                         strokeWidth = 1.dp.toPx())
                                     drawRoundRect(
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.62f),
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.46f),
                                         topLeft = Offset(size.width / 2f - 2.dp.toPx(), size.height * 0.43f),
                                         size = Size(4.dp.toPx(), size.height * 0.14f),
                                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
