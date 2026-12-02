@@ -39,8 +39,70 @@ class TermuxRuntimeManager(context: Context) {
         }
     }
 
+    /**
+     * Keep the Python working directory inside this app's private sandbox and
+     * explicitly restore owner-only access. A directory can exist while lacking
+     * the execute bit required for ProcessBuilder to chdir into it (EACCES).
+     * Never delete or replace an existing workspace: it may contain user files.
+     */
+    private fun ensureWorkspaceDirectory() {
+        val filesRoot = appContext.filesDir
+        try {
+            android.system.Os.chmod(filesRoot.absolutePath, android.system.OsConstants.S_IRWXU)
+        } catch (error: Exception) {
+            throw IllegalStateException(
+                "Cannot access DroidPy private files directory: ${filesRoot.absolutePath}",
+                error
+            )
+        }
+        if (!filesRoot.isDirectory || !filesRoot.canRead() || !filesRoot.canWrite() || !filesRoot.canExecute()) {
+            throw IllegalStateException(
+                "DroidPy private files directory is not accessible: ${filesRoot.absolutePath}"
+            )
+        }
+
+        if (!workspaceDir.exists() && !workspaceDir.mkdirs() && !workspaceDir.isDirectory) {
+            throw IllegalStateException(
+                "Cannot create Python workspace: ${workspaceDir.absolutePath}"
+            )
+        }
+        if (java.nio.file.Files.isSymbolicLink(workspaceDir.toPath())) {
+            throw IllegalStateException("Python workspace must not be a symbolic link")
+        }
+        try {
+            android.system.Os.chmod(workspaceDir.absolutePath, android.system.OsConstants.S_IRWXU)
+        } catch (error: Exception) {
+            throw IllegalStateException(
+                "Cannot repair Python workspace permissions: ${workspaceDir.absolutePath}",
+                error
+            )
+        }
+        if (!workspaceDir.isDirectory || !workspaceDir.canRead() ||
+            !workspaceDir.canWrite() || !workspaceDir.canExecute()
+        ) {
+            throw IllegalStateException(
+                "Python workspace is not readable, writable and searchable: ${workspaceDir.absolutePath}"
+            )
+        }
+
+        // Verify real create/delete access instead of trusting File.canWrite alone.
+        val probe = File(workspaceDir, ".droidpy-write-test-${android.os.Process.myPid()}")
+        try {
+            if (!probe.createNewFile()) {
+                throw IllegalStateException("Python workspace write test could not create a file")
+            }
+        } catch (error: Exception) {
+            throw IllegalStateException(
+                "Python workspace is not writable: ${workspaceDir.absolutePath}",
+                error
+            )
+        } finally {
+            probe.delete()
+        }
+    }
+
     private fun preparePrefix() {
-        workspaceDir.mkdirs()
+        ensureWorkspaceDirectory()
         val marker = File(usrDir, ".droidpy_bootstrap_ok")
         val hasExistingInstall = marker.exists() ||
             File(usrDir, "var/lib/dpkg/status").exists() ||
