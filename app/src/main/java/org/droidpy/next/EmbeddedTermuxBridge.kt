@@ -2453,7 +2453,7 @@ def clipboard_set(text):
                     val executionIsActive = activeProcess?.isAlive == true || activeProcessStarting
                     val interrupted = if (executionIsActive) {
                         val pidDeadline = System.currentTimeMillis() + 1200L
-                        while (!activeProcessPidFile.isFile && activeProcessStarting &&
+                        while (!activeProcessPidFile.isFile && activeProcess?.isAlive == true &&
                             System.currentTimeMillis() < pidDeadline) {
                             try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
                         }
