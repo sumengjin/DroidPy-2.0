@@ -3,7 +3,7 @@
 A native Android Python development environment.
 
 - **App name:** DroidPy
-- **Version:** 2.0.0 (initial development)
+- **Version:** 2.0.0-Beta (development preview)
 - **Application ID:** `org.droidpy.next`
 - **Platform:** Android 10+ (API 29+)
 - **UI:** Kotlin + Jetpack Compose + Material 3
