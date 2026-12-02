@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -558,7 +559,7 @@ private fun WorkspaceFoundation(
                         Text("爬蟲瀏覽器", color = MaterialTheme.colorScheme.primary)
                     }
                     TextButton(onClick = { showExamples = true }) {
-                        BookOpenMark(Modifier.width(18.dp).fillMaxHeight())
+                        BookOpenMark(Modifier.size(18.dp))
                         Text("範例", modifier = Modifier.padding(start = 5.dp),
                             color = MaterialTheme.colorScheme.primary)
                     }
