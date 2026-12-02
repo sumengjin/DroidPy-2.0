@@ -644,7 +644,7 @@ private fun WorkspaceFoundation(
             workspaceDir = termuxRuntimeManager.workspaceDir,
             onClose = { showCrawlerBrowser = false },
             onCookiesCaptured = { count, host ->
-                terminal = (terminal + "\\n[DroidPy] 已擷取 $count 筆 Cookie（$host），cookies.json 已保存至 Termux 工作目錄。\\n").takeLast(120000)
+                terminal = (terminal + "\n[DroidPy] 已擷取 $count 筆 Cookie（$host），cookies.json 已保存至 Termux 工作目錄。\n").takeLast(120000)
                 showEditor = true
             },
             modifier = Modifier.fillMaxSize()
