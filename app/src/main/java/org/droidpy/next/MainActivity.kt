@@ -53,6 +53,8 @@ import org.droidpy.next.data.files.NativeWorkspaceSession
 import org.droidpy.next.EmbeddedTermuxBridge
 import org.droidpy.next.runtime.TermuxRuntimeManager
 import org.droidpy.next.ui.settings.NativeTerminalScreen
+import org.droidpy.next.ui.settings.NativeSettingsHub
+import org.droidpy.next.ui.settings.NativeSettingsFileItem
 import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
 import org.droidpy.next.ui.examples.NativeExamplesScreen
 import org.droidpy.next.ui.examples.BookOpenMark
@@ -303,6 +305,7 @@ private fun WorkspaceFoundation(
     var showNewFileDialog by remember { mutableStateOf(false) }
     var showCrawlerBrowser by remember { mutableStateOf(false) }
     var showExamples by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var newFileName by remember { mutableStateOf("") }
 
     LaunchedEffect(autosaveDraft) {
@@ -467,54 +470,6 @@ private fun WorkspaceFoundation(
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    ThemePreset.entries.forEach { item ->
-                        AppearanceChoice(
-                            label = item.label,
-                            selected = preset == item,
-                            onClick = { onPresetChange(item) }
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("背景", style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onBackground)
-                    Row(
-                        modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        ScenePreset.entries.forEach { item ->
-                            AppearanceChoice(
-                                label = item.label,
-                                selected = scenePreset == item,
-                                onClick = { onSceneChange(item) }
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 1.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("紙層透明度", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onBackground)
-                    Slider(value = paneOpacity, onValueChange = onPaneOpacityChange,
-                        valueRange = 0f..100f,
-                        modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-                    Text("${paneOpacity.toInt()}%", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onBackground)
-                }
-
-                Row(
                     modifier = Modifier.fillMaxWidth()
                         .padding(top = 2.dp, bottom = 3.dp)
                         .horizontalScroll(rememberScrollState()),
@@ -562,6 +517,9 @@ private fun WorkspaceFoundation(
                         BookOpenMark(Modifier.size(18.dp))
                         Text("範例", modifier = Modifier.padding(start = 5.dp),
                             color = MaterialTheme.colorScheme.primary)
+                    }
+                    TextButton(onClick = { showSettings = true }) {
+                        Text("設定", color = MaterialTheme.colorScheme.primary)
                     }
                 }
 
@@ -711,6 +669,79 @@ private fun WorkspaceFoundation(
                     }
                 }
             },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+
+    if (showSettings) {
+        NativeSettingsHub(
+            themeOptions = ThemePreset.entries.map { it.label },
+            selectedTheme = preset.label,
+            onThemeChange = { label ->
+                ThemePreset.entries.firstOrNull { it.label == label }?.let(onPresetChange)
+            },
+            sceneOptions = ScenePreset.entries.map { it.label },
+            selectedScene = scenePreset.label,
+            onSceneChange = { label ->
+                ScenePreset.entries.firstOrNull { it.label == label }?.let(onSceneChange)
+            },
+            opacity = paneOpacity,
+            onOpacityChange = onPaneOpacityChange,
+            runtimeStatus = termuxRuntimeStatus,
+            versionName = org.droidpy.next.BuildConfig.VERSION_NAME,
+            bridgePort = org.droidpy.next.BuildConfig.BRIDGE_PORT,
+            files = workspaceState?.snapshot?.files?.map {
+                NativeSettingsFileItem(it.id, it.name, it.updatedAt)
+            } ?: emptyList(),
+            activeFileId = workspaceState?.snapshot?.activeFileId,
+            onSelectFile = { fileId ->
+                val draft = autosaveDraft
+                if (draft != null) {
+                    showSettings = false
+                    saveScope.launch {
+                        editorStatus = "切換檔案中"
+                        when (val opened = withContext(Dispatchers.IO) {
+                            workspaceSession.activateFile(fileId, draft, System.currentTimeMillis())
+                        }) {
+                            is NativeWorkspaceSession.OpenResult.Ready -> {
+                                workspaceState = opened.state
+                                source = opened.state.draft.content
+                                editorStatus = "已載入"
+                                showEditor = true
+                            }
+                            is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
+                        }
+                    }
+                }
+            },
+            onInitializePython = {
+                if (termuxBridge == null || isRunning) {
+                    terminal += "\\n[DroidPy] Termux 尚未就緒，或目前有工作正在執行。\\n"
+                } else {
+                    isRunning = true
+                    terminal += "\\n[DroidPy] 正在初始化 Python 與 pip…\\n"
+                    saveScope.launch {
+                        try {
+                            val exitCode = streamNativePython(
+                                termuxRuntimeManager.endpoint,
+                                termuxRuntimeManager.token,
+                                "",
+                                JSONArray(),
+                                path = "/initialize-python"
+                            ) { output -> terminal = (terminal + output).takeLast(120000) }
+                            terminal += if (exitCode == 0) "\\n[DroidPy] Python 初始化成功。\\n"
+                                else "\\n[DroidPy] Python 初始化未完成。Exit code: $exitCode\\n"
+                        } catch (error: Exception) {
+                            terminal += "\\n[DroidPy] Python 初始化失敗：${error.message ?: error.javaClass.simpleName}\\n"
+                        } finally { isRunning = false }
+                    }
+                }
+            },
+            onOpenTerminal = {
+                showSettings = false
+                showEditor = false
+            },
+            onClose = { showSettings = false },
             modifier = Modifier.fillMaxSize()
         )
     }
