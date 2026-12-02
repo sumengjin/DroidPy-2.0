@@ -62,6 +62,7 @@ class EmbeddedTermuxBridge(
     @Volatile private var running = false
     @Volatile private var activeProcess: Process? = null
     @Volatile private var activeTerminalSession: TerminalSession? = null
+    @Volatile private var activeTerminalStarting: Boolean = false
     @Volatile private var activeProcessStarting: Boolean = false
     private val activeProcessLock = Any()
     private val atomicFileWriteLock = Any()
@@ -73,6 +74,8 @@ class EmbeddedTermuxBridge(
         get() = File(appContext.filesDir, "droidpy_native.log")
     private val activeProcessPidFile: File
         get() = File(usrDir, "tmp/droidpy-active-process.pid")
+    private val activeTerminalPidFile: File
+        get() = File(usrDir, "tmp/droidpy-active-terminal.pid")
     private val manifestFile: File
         get() = File(appContext.filesDir, "packages_manifest.json")
 
@@ -218,11 +221,10 @@ class EmbeddedTermuxBridge(
      */
     fun createNativeTerminalSession(client: TerminalSessionClient): TerminalSession? {
         val reserved = synchronized(activeProcessLock) {
-            if (activeProcess != null || activeTerminalSession != null || activeProcessStarting) {
+            if (activeTerminalSession != null || activeTerminalStarting) {
                 false
             } else {
-                activeProcessStarting = true
-                activeProcessStopRequested = false
+                activeTerminalStarting = true
                 true
             }
         }
@@ -257,15 +259,12 @@ class EmbeddedTermuxBridge(
             )
             synchronized(activeProcessLock) {
                 activeTerminalSession = session
-                if (activeProcessStopRequested) activeProcessStarting = true
             }
             appendNativeLog("Terminal", "Native PTY session created shell=${shell.name}")
             session
         } catch (error: Exception) {
             synchronized(activeProcessLock) {
-                activeProcessStarting = false
-                activeProcessPaused = false
-                activeProcessStopRequested = false
+                activeTerminalStarting = false
             }
             appendNativeLog("Terminal", "Native PTY session creation failed: ${error.javaClass.simpleName}: ${error.message}")
             throw error
@@ -282,23 +281,21 @@ class EmbeddedTermuxBridge(
             if (activeTerminalSession !== session) {
                 false
             } else {
-                activeProcessStarting = false
-                activeProcessPaused = false
-                activeProcessPidFile.parentFile?.mkdirs()
-                activeProcessPidFile.writeText(pid.toString(), Charsets.US_ASCII)
-                activeProcessStartedAt.set(System.currentTimeMillis())
-                activeProcessStopRequested
+                activeTerminalStarting = false
+                activeTerminalPidFile.parentFile?.mkdirs()
+                activeTerminalPidFile.writeText(pid.toString(), Charsets.US_ASCII)
+                false
             }
         }
         appendNativeLog("Terminal", "Native PTY shell PID registered pid=$pid")
-        if (stopRequested) signalActiveProcess(9)
+        if (stopRequested) signalProcessTree(activeTerminalPidFile, 9)
     }
 
     fun finishNativeTerminalSession(session: TerminalSession) {
         val isCurrent = synchronized(activeProcessLock) { activeTerminalSession === session }
         if (!isCurrent) return
         if (session.getPid() > 0) {
-            if (!signalActiveProcess(9)) session.finishIfRunning()
+            if (!signalProcessTree(activeTerminalPidFile, 9)) session.finishIfRunning()
         } else {
             releaseNativeTerminalSession(session)
         }
@@ -310,15 +307,12 @@ class EmbeddedTermuxBridge(
                 false
             } else {
                 activeTerminalSession = null
-                activeProcessStarting = false
-                activeProcessPaused = false
-                activeProcessStopRequested = false
+                activeTerminalStarting = false
                 true
             }
         }
         if (released) {
-            activeProcessStartedAt.set(0L)
-            try { activeProcessPidFile.delete() } catch (_: Exception) {}
+            try { activeTerminalPidFile.delete() } catch (_: Exception) {}
             appendNativeLog("Terminal", "Native PTY session released pid=${session.getPid()}")
         }
     }
@@ -2468,66 +2462,68 @@ def clipboard_set(text):
                     var snapshot = synchronized(activeProcessLock) {
                         Triple(activeProcess, activeTerminalSession, activeProcessStarting)
                     }
-                    if (snapshot.first != null || snapshot.second != null || snapshot.third) {
-                        synchronized(activeProcessLock) { activeProcessStopRequested = true }
-                    }
-
-                    val startDeadline = System.currentTimeMillis() + 3500L
-                    while (snapshot.first == null && snapshot.second == null && snapshot.third &&
-                        System.currentTimeMillis() < startDeadline) {
-                        try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
-                        snapshot = synchronized(activeProcessLock) {
-                            Triple(activeProcess, activeTerminalSession, activeProcessStarting)
-                        }
-                    }
-
-                    val proc = snapshot.first
-                    val terminalSession = snapshot.second
+                    val stopExecution = snapshot.first != null || snapshot.third
                     var stopped = true
-                    if (terminalSession != null) {
-                        val ptyPidDeadline = System.currentTimeMillis() + 3500L
-                        while (terminalSession.getPid() <= 0 && terminalSession.isRunning() &&
-                            System.currentTimeMillis() < ptyPidDeadline) {
-                            try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
-                        }
-                        if (terminalSession.getPid() > 0) {
-                            appendNativeLog("Terminal", "Stopping native PTY session pid=${terminalSession.getPid()}")
-                            if (!signalActiveProcess(9)) terminalSession.finishIfRunning()
-                        }
-                        val cleanupDeadline = System.currentTimeMillis() + 3000L
-                        while (System.currentTimeMillis() < cleanupDeadline) {
-                            val stillActive = synchronized(activeProcessLock) {
-                                activeTerminalSession === terminalSession || activeProcessStarting
+
+                    if (stopExecution) {
+                        if (snapshot.first == null && snapshot.third) {
+                            val startDeadline = System.currentTimeMillis() + 3500L
+                            while (snapshot.first == null && snapshot.third &&
+                                System.currentTimeMillis() < startDeadline) {
+                                synchronized(activeProcessLock) { activeProcessStopRequested = true }
+                                try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
+                                snapshot = synchronized(activeProcessLock) {
+                                    Triple(activeProcess, activeTerminalSession, activeProcessStarting)
+                                }
                             }
-                            if (!stillActive) break
-                            try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
                         }
-                        stopped = synchronized(activeProcessLock) {
-                            activeTerminalSession !== terminalSession && !activeProcessStarting
-                        }
-                    } else if (proc != null) {
-                        appendNativeLog("Exec", "Stop request: force stopping process tree pid=" + processPid(proc))
-                        killProcessTree(proc)
-                        try {
-                            if (proc.isAlive) proc.waitFor(2, TimeUnit.SECONDS)
-                        } catch (_: Exception) {
-                        }
-                        val cleanupDeadline = System.currentTimeMillis() + 2500L
-                        while (System.currentTimeMillis() < cleanupDeadline) {
-                            val stillActive = synchronized(activeProcessLock) {
-                                activeProcess === proc || activeProcessStarting
+                        val proc = snapshot.first
+                        if (proc != null) {
+                            appendNativeLog("Exec", "Stop request: force stopping process tree pid=" + processPid(proc))
+                            killProcessTree(proc)
+                            try { if (proc.isAlive) proc.waitFor(2, TimeUnit.SECONDS) } catch (_: Exception) {}
+                            val cleanupDeadline = System.currentTimeMillis() + 2500L
+                            while (System.currentTimeMillis() < cleanupDeadline) {
+                                val stillActive = synchronized(activeProcessLock) {
+                                    activeProcess === proc || activeProcessStarting
+                                }
+                                if (!stillActive) break
+                                try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
                             }
-                            if (!stillActive) break
-                            try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
-                        }
-                        stopped = synchronized(activeProcessLock) {
-                            !proc.isAlive && activeProcess !== proc && !activeProcessStarting
+                            stopped = synchronized(activeProcessLock) {
+                                !proc.isAlive && activeProcess !== proc && !activeProcessStarting
+                            }
+                        } else {
+                            stopped = synchronized(activeProcessLock) {
+                                activeProcess == null && !activeProcessStarting
+                            }
                         }
                     } else {
-                        stopped = synchronized(activeProcessLock) {
-                            activeTerminalSession == null && activeProcess == null && !activeProcessStarting
+                        val terminalSession = snapshot.second
+                        if (terminalSession != null) {
+                            val ptyPidDeadline = System.currentTimeMillis() + 3500L
+                            while (terminalSession.getPid() <= 0 && terminalSession.isRunning() &&
+                                System.currentTimeMillis() < ptyPidDeadline) {
+                                try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
+                            }
+                            if (terminalSession.getPid() > 0) {
+                                appendNativeLog("Terminal", "Stopping native PTY session pid=${terminalSession.getPid()}")
+                                if (!signalProcessTree(activeTerminalPidFile, 9)) terminalSession.finishIfRunning()
+                            }
+                            val cleanupDeadline = System.currentTimeMillis() + 3000L
+                            while (System.currentTimeMillis() < cleanupDeadline) {
+                                val stillActive = synchronized(activeProcessLock) {
+                                    activeTerminalSession === terminalSession
+                                }
+                                if (!stillActive) break
+                                try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
+                            }
+                            stopped = synchronized(activeProcessLock) {
+                                activeTerminalSession !== terminalSession
+                            }
                         }
                     }
+
                     if (stopped) activeProcessPaused = false
                     writeJson(
                         out,
@@ -3283,20 +3279,19 @@ def clipboard_set(text):
     }
 
     private fun signalActiveProcess(signal: Int): Boolean {
+        val executionIsActive = activeProcess?.isAlive == true || activeProcessStarting
+        val pidFile = if (executionIsActive) activeProcessPidFile else activeTerminalPidFile
+        return signalProcessTree(pidFile, signal)
+    }
+
+    private fun signalProcessTree(pidFile: File, signal: Int): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-        val proc = activeProcess
-        val terminalSession = activeTerminalSession
         return try {
-            val processAlive = proc?.isAlive == true
-            val terminalAlive = (terminalSession?.getPid() ?: -1) > 0
-            if (!processAlive && !terminalAlive) return false
-            val rootPid = activeProcessPidFile.takeIf { it.isFile }
+            val rootPid = pidFile.takeIf { it.isFile }
                 ?.readText(Charsets.US_ASCII)?.trim()?.toIntOrNull() ?: return false
             if (rootPid <= 0) return false
 
-            // The PID file points at the shell wrapper. Python and its workers are
-            // descendants, so signal the complete process tree rather than only
-            // suspending the wrapper while Python continues to run.
+            // The PID file points at a shell root. Signal its complete process tree.
             fun collectDescendants(parentPid: Int, out: MutableList<Int>) {
                 File("/proc").listFiles()?.forEach { entry ->
                     val childPid = entry.name.toIntOrNull() ?: return@forEach
@@ -3304,7 +3299,7 @@ def clipboard_set(text):
                         val stat = File(entry, "stat").readText(Charsets.US_ASCII)
                         val closeParen = stat.lastIndexOf(')')
                         if (closeParen > 0) {
-                            val fields = stat.substring(closeParen + 2).trim().split(Regex("""\s+"""))
+                            val fields = stat.substring(closeParen + 2).trim().split(Regex("""\\s+"""))
                             val parentOfChild = fields.getOrNull(1)?.toIntOrNull()
                             if (parentOfChild == parentPid && childPid !in out) {
                                 collectDescendants(childPid, out)
@@ -3318,12 +3313,7 @@ def clipboard_set(text):
 
             val descendants = mutableListOf<Int>()
             collectDescendants(rootPid, descendants)
-            // Stop children before their parent; resume the parent before its children.
-            val targets = if (signal == 19) {
-                descendants + rootPid
-            } else {
-                listOf(rootPid) + descendants.asReversed()
-            }
+            val targets = if (signal == 19) descendants + rootPid else listOf(rootPid) + descendants.asReversed()
             var signaled = 0
             targets.forEach { targetPid ->
                 try {
@@ -3332,13 +3322,14 @@ def clipboard_set(text):
                 } catch (_: Exception) {
                 }
             }
-            appendNativeLog("Exec", "Pause/resume signal=" + signal + " rootPid=" + rootPid + " descendants=" + descendants.size + " signaled=" + signaled)
+            appendNativeLog("Exec", "Process-tree signal=$signal rootPid=$rootPid descendants=${descendants.size} signaled=$signaled")
             signaled > 0
         } catch (error: Exception) {
-            appendNativeLog("Exec", "Pause/resume process-tree signal failed: ${error.message}")
+            appendNativeLog("Exec", "Process-tree signal failed: ${error.message}")
             false
         }
     }
+
     private fun runBufferedShellCommand(command: String): JSONObject {
         val normalizedCommand = normalizeShellCommand(command)
         val t0 = System.currentTimeMillis()
@@ -3423,7 +3414,7 @@ def clipboard_set(text):
         appendNativeLog("Exec", "Stream shell start: ${normalizedCommand.take(180)}")
 
         val reserved = synchronized(activeProcessLock) {
-            if (activeProcess != null || activeTerminalSession != null || activeProcessStarting) {
+            if (activeProcess != null || activeProcessStarting) {
                 false
             } else {
                 activeProcessStopRequested = false
