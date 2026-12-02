@@ -16,11 +16,14 @@ DroidPy 2.0 is a clean, independent native Android project. It does not inherit 
 
 Open the project in Android Studio (current stable version), sync Gradle, then run the `:app` configuration.
 
-A GitHub Actions workflow builds the debug APK on pushes and pull requests to `main`.
+GitHub Actions builds a signed Release APK on pushes to `main`. The Beta APK is named `DroidPy-arm64-2.0.0-Beta.apk`; the artifact follows the versioned DroidPy ARM64 naming convention.
 
-## Initial scope
+## Restoration status
 
-1. Establish a consistent native design system.
-2. Build an adaptive phone/tablet workspace.
-3. Add editor and terminal surfaces.
-4. Integrate and validate the Python runtime as a separate milestone.
+The v1.2.42 native workspace persistence, crash-safe editor draft recovery, script backup, navigation state, gesture coordinator, and theme foundation have been ported into this clean native project. UI integration and runtime wiring remain active work; the current Run action is still a placeholder and does not execute Python yet.
+
+## Product direction
+
+1. Restore the editor/terminal workspace and adaptive phone/tablet behavior in native Compose.
+2. Restore project files, settings, logs, browser, themes, and editor tools.
+3. Integrate and validate the existing ARM64 Python/Termux runtime as a separate milestone.
