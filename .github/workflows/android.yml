@@ -76,25 +76,37 @@ jobs:
             echo "DROIDPY_KEY_PASSWORD=$CUSTOM_KEY_PASS"
           } >> "$GITHUB_ENV"
 
-      - name: Build signed APK
-        run: gradle --no-daemon :app:assembleBetaRelease
-
-      - name: Verify APK signature
+      - name: Build signed stable and Beta APKs
         run: |
           set -euo pipefail
-          APK=$(find app/build/outputs/apk/beta/release -maxdepth 1 -name '*.apk' -print -quit)
-          test -n "$APK"
-          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -type f -name apksigner -perm -u+x | sort -V | tail -n1)
-          "$APKSIGNER" verify --verbose --print-certs "$APK"
-          ACTUAL=$( "$APKSIGNER" verify --print-certs "$APK" 2>&1 | sed -nE 's/.*certificate SHA-256 digest: *([0-9A-Fa-f:]+).*/\1/ip' | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
-          test "$ACTUAL" = "353F581792A659420EAF1E8EC278E7F5F78C8B13F767EA0A9E3DDEA682AEB818"
-          mkdir -p release-apk
-          cp "$APK" release-apk/DroidPy-arm64-2.0.0-Beta.apk
+          gradle --no-daemon :app:assembleStableRelease :app:assembleBetaRelease
 
-      - name: Upload APK artifact
+      - name: Verify both APK signatures
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -type f -name apksigner -perm -u+x | sort -V | tail -n1)
+          mkdir -p release-apk
+          verify_and_copy() {
+            local variant="$1"
+            local expected_name="$2"
+            local apk
+            apk=$(find "app/build/outputs/apk/$variant/release" -maxdepth 1 -name '*.apk' -print -quit)
+            test -n "$apk"
+            "$APKSIGNER" verify --verbose --print-certs "$apk"
+            local actual
+            actual=$("$APKSIGNER" verify --print-certs "$apk" 2>&1 | sed -nE 's/.*certificate SHA-256 digest: *([0-9A-Fa-f:]+).*/\\1/ip' | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
+            test "$actual" = "353F581792A659420EAF1E8EC278E7F5F78C8B13F767EA0A9E3DDEA682AEB818"
+            cp "$apk" "release-apk/$expected_name"
+          }
+          verify_and_copy stable DroidPy-arm64-2.0.0.apk
+          verify_and_copy beta DroidPy-arm64-2.0.0-Beta.apk
+
+      - name: Upload stable and Beta APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DroidPy-arm64-apk-v2.0.0-Beta-r${{ github.run_number }}-a${{ github.run_attempt }}
-          path: release-apk/DroidPy-arm64-2.0.0-Beta.apk
+          name: DroidPy-arm64-apks-v2.0.0-r${{ github.run_number }}-a${{ github.run_attempt }}
+          path: |
+            release-apk/DroidPy-arm64-2.0.0.apk
+            release-apk/DroidPy-arm64-2.0.0-Beta.apk
           if-no-files-found: error
           retention-days: 90
