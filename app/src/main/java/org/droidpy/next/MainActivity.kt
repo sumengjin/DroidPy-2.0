@@ -1636,6 +1636,10 @@ private fun EditorPane(
     var useRegex by remember { mutableStateOf(false) }
     var wholeWord by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf("") }
+    val cursorOffset = editorValue.selection.start.coerceIn(0, editorValue.text.length)
+    val textBeforeCursor = editorValue.text.substring(0, cursorOffset)
+    val cursorLine = textBeforeCursor.count { it == '\\n' } + 1
+    val cursorColumn = textBeforeCursor.length - (textBeforeCursor.lastIndexOf('\\n') + 1) + 1
     val syntaxColors = MaterialTheme.colorScheme
     val syntaxTransformation = remember(
         syntaxColors.primary, syntaxColors.secondary, syntaxColors.tertiary,
@@ -1699,6 +1703,11 @@ private fun EditorPane(
                     focusRequester.requestFocus()
                     keyboardController?.show()
                 }) { Text("鍵盤") }
+                Text(
+                    "行 $cursorLine · 列 $cursorColumn",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall
+                )
                 if (editorSymbolBar) {
                     listOf("()", "[]", "{}", ":", "=", "==", "->", "#", "⇥").forEach { symbol ->
                         TextButton(onClick = {
