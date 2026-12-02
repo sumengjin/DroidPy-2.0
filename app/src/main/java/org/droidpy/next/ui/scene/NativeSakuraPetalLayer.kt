@@ -20,6 +20,7 @@ internal class NativeSakuraPetalLayer {
     private val segments = 32
     private val stride = 5 // clip x/y, uv x/y, lighting
     private val vertexCount = petalCount * segments * 3
+    private val frameData = FloatArray(vertexCount * stride)
     private val vertexBuffer: FloatBuffer = ByteBuffer
         .allocateDirect(vertexCount * stride * 4)
         .order(ByteOrder.nativeOrder())
@@ -75,7 +76,7 @@ internal class NativeSakuraPetalLayer {
     fun draw(timeSeconds: Float, season: Int, aspect: Float) {
         if (program == 0 || season !in 1..2) return
         val summerDensity = if (season == 2) 0.38f else 1f
-        val data = FloatArray(vertexCount * stride)
+        val data = frameData
         var offset = 0
         for (i in 0 until petalCount) {
             val seed = seeds[i]
@@ -147,7 +148,7 @@ internal class NativeSakuraPetalLayer {
         val x3 = x2 * cz - y1 * sz
         val y3 = x2 * sz + y1 * cz
         val perspective = 1f / (1f + z2 * 0.65f + depth * 0.12f)
-        val clipX = centerX + x3 * perspective
+        val clipX = centerX + x3 * perspective / maxOf(aspect, 0.5f)
         val clipY = centerY + y3 * perspective
         val light = (0.72f + 0.28f * (0.5f + z2 * 1.8f)).coerceIn(0.42f, 1.12f)
         out[start] = clipX
