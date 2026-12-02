@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -77,6 +77,7 @@ private fun WorkspaceFoundation() {
         mutableStateOf("DroidPy 原生工作空間已啟動。\nPython 執行核心正在整合，尚未提供程式執行。")
     }
     var command by remember { mutableStateOf("") }
+    var showEditor by remember { mutableStateOf(true) }
 
     BoxWithAdaptiveLayout { isWide ->
         Column(
@@ -111,54 +112,107 @@ private fun WorkspaceFoundation() {
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                WorkspacePane(
-                    title = "編輯器",
-                    modifier = Modifier.weight(if (isWide) 1.15f else 1f),
-                    content = {
-                        OutlinedTextField(
-                            value = source,
-                            onValueChange = { source = it },
-                            modifier = Modifier.fillMaxSize(),
-                            label = { Text("Python 程式碼") },
-                            textStyle = MaterialTheme.typography.bodyMedium,
-                            minLines = 8
+            if (isWide) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    EditorPane(
+                        source = source,
+                        onSourceChange = { source = it },
+                        modifier = Modifier.weight(1.15f)
+                    )
+                    TerminalPane(
+                        terminal = terminal,
+                        command = command,
+                        onCommandChange = { command = it },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(onClick = { showEditor = true }) { Text("編輯器") }
+                    Button(onClick = { showEditor = false }) { Text("終端機") }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                ) {
+                    if (showEditor) {
+                        EditorPane(
+                            source = source,
+                            onSourceChange = { source = it },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        TerminalPane(
+                            terminal = terminal,
+                            command = command,
+                            onCommandChange = { command = it },
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
-                )
-                WorkspacePane(
-                    title = "終端機",
-                    modifier = Modifier.weight(1f),
-                    content = {
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                terminal,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState()),
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            OutlinedTextField(
-                                value = command,
-                                onValueChange = { command = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Text("終端機輸入") }
-                            )
-                        }
-                    }
-                )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun EditorPane(
+    source: String,
+    onSourceChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    WorkspacePane(title = "編輯器", modifier = modifier) {
+        OutlinedTextField(
+            value = source,
+            onValueChange = onSourceChange,
+            modifier = Modifier.fillMaxSize(),
+            label = { Text("Python 程式碼") },
+            textStyle = MaterialTheme.typography.bodyMedium,
+            minLines = 8
+        )
+    }
+}
+
+@Composable
+private fun TerminalPane(
+    terminal: String,
+    command: String,
+    onCommandChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    WorkspacePane(title = "終端機", modifier = modifier) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                terminal,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            OutlinedTextField(
+                value = command,
+                onValueChange = onCommandChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("終端機輸入") }
+            )
         }
     }
 }
@@ -171,7 +225,6 @@ private fun WorkspacePane(
 ) {
     Column(
         modifier = modifier
-            .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
