@@ -39,6 +39,7 @@ data class NativeSettingsFileItem(
 
 @Composable
 fun NativeSettingsHub(
+    initialCategory: String = "外觀與背景",
     themeOptions: List<String>,
     selectedTheme: String,
     onThemeChange: (String) -> Unit,
@@ -62,7 +63,7 @@ fun NativeSettingsHub(
     modifier: Modifier = Modifier
 ) {
     val categories = listOf("外觀與背景", "Python 執行環境", "專案檔案", "關於")
-    var category by remember { mutableStateOf(categories.first()) }
+    var category by remember(initialCategory) { mutableStateOf(initialCategory.takeIf { it in categories } ?: categories.first()) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
     var deleteTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
