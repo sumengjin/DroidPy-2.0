@@ -12,7 +12,7 @@ android {
         applicationId = "org.droidpy.next"
         minSdk = 29
         targetSdk = 35
-        versionCode = 20000
+        versionCode = 20001
         versionName = "2.0.0-Beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
