@@ -43,7 +43,7 @@ jobs:
       - name: Run legacy native regression tests
         run: |
           set -euo pipefail
-          gradle --no-daemon :app:testBetaUnitTest
+          gradle --no-daemon :app:testBetaReleaseUnitTest --stacktrace
 
       - name: Restore and verify DroidPy signing key
         env:
