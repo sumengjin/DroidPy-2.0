@@ -2428,7 +2428,14 @@ def clipboard_set(text):
                     val rawData = bodyJson.optString("data", "")
                     val normalizedData = rawData.replace("\r\n", "\n").replace('\r', '\n')
                     val data = normalizedData + if (bodyJson.optBoolean("appendNewline", true)) "\n" else ""
-                    val proc = activeProcess
+                    var proc = activeProcess
+                    if (proc == null && activeProcessStarting) {
+                        val startDeadline = System.currentTimeMillis() + 2000L
+                        while (proc == null && activeProcessStarting && System.currentTimeMillis() < startDeadline) {
+                            try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
+                            proc = activeProcess
+                        }
+                    }
                     if (proc == null) {
                         writeJson(out, 409, JSONObject().put("error", "No active process"))
                     } else {
@@ -2445,6 +2452,11 @@ def clipboard_set(text):
                 method == "POST" && path == "/interrupt" -> {
                     val executionIsActive = activeProcess?.isAlive == true || activeProcessStarting
                     val interrupted = if (executionIsActive) {
+                        val pidDeadline = System.currentTimeMillis() + 1200L
+                        while (!activeProcessPidFile.isFile && activeProcessStarting &&
+                            System.currentTimeMillis() < pidDeadline) {
+                            try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
+                        }
                         signalProcessTree(activeProcessPidFile, 2)
                     } else {
                         val terminalSession = activeTerminalSession
