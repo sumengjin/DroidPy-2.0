@@ -337,10 +337,10 @@ fun NativeTerminalScreen(
         val delta = if (packageOutput.startsWith(previous)) {
             packageOutput.removePrefix(previous)
         } else {
-            "\\r\\n[DroidPy 套件管理]\\r\\n" + packageOutput
+            "\r\n[DroidPy 套件管理]\r\n" + packageOutput
         }
         if (delta.isNotEmpty()) {
-            val rendered = "\\r\\n[DroidPy 套件管理] " + delta.replace("\\n", "\\r\\n") + "\\r\\n"
+            val rendered = "\r\n[DroidPy 套件管理] " + delta.replace("\n", "\r\n") + "\r\n"
             val bytes = rendered.toByteArray(Charsets.UTF_8)
             activeSession.getEmulator().append(bytes, bytes.size)
             terminalViewRef.value?.onScreenUpdated()
