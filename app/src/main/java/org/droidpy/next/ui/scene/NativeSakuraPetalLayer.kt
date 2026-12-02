@@ -21,7 +21,8 @@ internal class NativeSakuraPetalLayer {
     private val segments = 32
     private val stride = 5 // clip x/y, uv x/y, lighting
     private val branchVertexCount = 6 * 12 * 6
-    private val vertexCount = (petalCount + blossomPetalCount) * segments * 3 + branchVertexCount
+    private val stamenVertexCount = 7 * 6 * 3
+    private val vertexCount = (petalCount + blossomPetalCount) * segments * 3 + branchVertexCount + stamenVertexCount
     private val frameData = FloatArray(vertexCount * stride)
     private val vertexBuffer: FloatBuffer = ByteBuffer
         .allocateDirect(vertexCount * stride * 4)
@@ -172,6 +173,21 @@ internal class NativeSakuraPetalLayer {
                             0f, 1f, 0f, 1f, sz, cz, aspect, 0.25f)
                     }
                 }
+                // Fine golden stamens give each five-petal cluster a visible center.
+                for (stamen in 0 until 6) {
+                    val angle = stamen * 1.047198f + cluster * 0.29f
+                    val dx = cos(angle)
+                    val dy = sin(angle)
+                    val px = -dy * 0.0022f
+                    val py = dx * 0.0022f
+                    val baseX = anchor[0] + sway
+                    val baseY = anchor[1]
+                    val tipX = baseX + dx * 0.043f
+                    val tipY = baseY + dy * 0.043f
+                    offset = putStamenVertex(data, offset, baseX + px, baseY + py, aspect)
+                    offset = putStamenVertex(data, offset, baseX - px, baseY - py, aspect)
+                    offset = putStamenVertex(data, offset, tipX, tipY, aspect)
+                }
             }
         }
         vertexBuffer.clear()
@@ -224,6 +240,15 @@ internal class NativeSakuraPetalLayer {
         out[start + 2] = (x + 0.2f) / 0.4f
         out[start + 3] = (y + 0.23f) / 0.48f
         out[start + 4] = light
+        return start + stride
+    }
+
+    private fun putStamenVertex(out: FloatArray, start: Int, x: Float, y: Float, aspect: Float): Int {
+        out[start] = x / maxOf(aspect, 0.5f)
+        out[start + 1] = y
+        out[start + 2] = -2f // shader sentinel: golden blossom stamen
+        out[start + 3] = -2f
+        out[start + 4] = 1f
         return start + stride
     }
 
@@ -296,6 +321,10 @@ internal class NativeSakuraPetalLayer {
             uniform float uTime;
             uniform float uDensity;
             void main() {
+                if (vUv.x < -1.5) {
+                    gl_FragColor = vec4(1.0, 0.78, 0.28, 0.98);
+                    return;
+                }
                 if (vUv.x < 0.0) {
                     vec3 bark = mix(vec3(0.16, 0.075, 0.055), vec3(0.42, 0.23, 0.15), vLight);
                     gl_FragColor = vec4(bark, 0.96);
