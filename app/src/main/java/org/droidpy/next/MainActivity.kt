@@ -36,6 +36,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.droidpy.next.data.files.NativeWorkspaceSession
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -162,8 +173,53 @@ private fun WorkspaceFoundation(
     paneOpacity: Float,
     onPaneOpacityChange: (Float) -> Unit
 ) {
+    val defaultSource = "# 歡迎使用 DroidPy 2.0-Beta\n\nprint(\"Hello, DroidPy!\")"
+    val appContext = LocalContext.current
+    val workspaceSession = remember(appContext) { NativeWorkspaceSession(appContext) }
+    val initialWorkspaceOpen = remember(workspaceSession) {
+        workspaceSession.open(defaultSource)
+    }
+    val initialWorkspaceState =
+        (initialWorkspaceOpen as? NativeWorkspaceSession.OpenResult.Ready)?.state
+    var workspaceState by remember { mutableStateOf(initialWorkspaceState) }
     var source by remember {
-        mutableStateOf("# 歡迎使用 DroidPy 2.0\n\nprint(\"Hello, DroidPy!\")")
+        mutableStateOf(initialWorkspaceState?.draft?.content ?: defaultSource)
+    }
+    var editorStatus by remember {
+        mutableStateOf(
+            when (initialWorkspaceOpen) {
+                is NativeWorkspaceSession.OpenResult.Ready -> when {
+                    initialWorkspaceOpen.state.recoveredUnsavedDraft -> "已復原草稿"
+                    initialWorkspaceOpen.state.recoveryConflict -> "草稿已保留，待確認"
+                    else -> "已載入"
+                }
+                is NativeWorkspaceSession.OpenResult.Failed -> "本機保存初始化失敗"
+            }
+        )
+    }
+    val saveScope = rememberCoroutineScope()
+    val autosaveDraft = workspaceState?.draft?.withContent(source)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestAutosaveDraft = rememberUpdatedState(autosaveDraft)
+
+    LaunchedEffect(autosaveDraft) {
+        val draft = autosaveDraft ?: return@LaunchedEffect
+        if (!draft.isDirty) return@LaunchedEffect
+        delay(350)
+        val persisted = withContext(Dispatchers.IO) {
+            workspaceSession.persistDraft(draft)
+        }
+        editorStatus = if (persisted) "草稿已暫存" else "草稿暫存失敗"
+    }
+
+    DisposableEffect(lifecycleOwner, workspaceSession) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                latestAutosaveDraft.value?.let(workspaceSession::persistDraft)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     var terminal by remember {
         mutableStateOf("DroidPy 原生工作空間已啟動。\nPython 執行核心正在整合，尚未提供程式執行。")
@@ -195,10 +251,43 @@ private fun WorkspaceFoundation(
                         Text("原生 Python 工作空間 · 2.0.0-Beta",
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f),
                             style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            "${workspaceState?.draft?.fileName ?: "main.py"} · $editorStatus",
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
-                    TextButton(onClick = { terminal += "\n尚未執行：Python runtime 尚未接入。" }) {
-                        Text("▶  執行", color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(
+                            enabled = workspaceState != null,
+                            onClick = {
+                                val draft = autosaveDraft ?: return@TextButton
+                                saveScope.launch {
+                                    when (val result = withContext(Dispatchers.IO) {
+                                        workspaceSession.saveDraft(draft, System.currentTimeMillis())
+                                    }) {
+                                        is NativeWorkspaceSession.SaveResult.Saved -> {
+                                            workspaceState = result.state
+                                            source = result.state.draft.content
+                                            editorStatus = "已儲存"
+                                        }
+                                        NativeWorkspaceSession.SaveResult.Conflict -> {
+                                            editorStatus = "檔案版本衝突，草稿已保留"
+                                        }
+                                        is NativeWorkspaceSession.SaveResult.Failed -> {
+                                            editorStatus = result.reason
+                                        }
+                                    }
+                                }
+                            }
+                        ) {
+                            Text("儲存", color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                        TextButton(onClick = { terminal += "\n尚未執行：Python runtime 尚未接入。" }) {
+                            Text("▶  執行", color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
 
