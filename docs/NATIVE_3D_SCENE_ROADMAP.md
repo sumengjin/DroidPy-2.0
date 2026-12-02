@@ -27,7 +27,10 @@ DroidPy's background is a reusable native 3D scene system, not a fixed wallpaper
    - Build near/mid/far depth layers and avoid flat circular particle substitutes for foreground botanical assets.
 
 3. **Weather and water**
-   - Rain streaks with varied depth, wind direction, surface ripples, and wet reflections.
+   - Rain streaks with varied depth and wind direction.
+   - Native water layer with multiple ripple widths, continuous drift, subtle specular shimmer, and a low fixed vertex-buffer cost.
+   - Separate soft mist ribbons with slow movement and feathered shader edges; keep mist independent from water and weather so scenes can enable them separately.
+   - Continue toward rain-driven surface response, wet reflections, and scene-specific water bodies.
    - Snowflakes with varied sizes and drift, mist/fog volumes or layered approximations.
    - Ocean, lake, stream, and waterfall scene modules.
 
