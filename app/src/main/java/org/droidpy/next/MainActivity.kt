@@ -102,9 +102,10 @@ private suspend fun postNativeBridge(endpoint: String, token: String, path: Stri
     }
 
 private suspend fun streamNativePython(
-    endpoint: String, token: String, entry: String, files: JSONArray, onOutput: (String) -> Unit
+    endpoint: String, token: String, entry: String, files: JSONArray,
+    path: String = "/run-stream", onOutput: (String) -> Unit
 ): Int = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + "/run-stream").openConnection() as HttpURLConnection).apply {
+    val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         connectTimeout = 10000
         readTimeout = 0
@@ -376,6 +377,29 @@ private fun WorkspaceFoundation(
                         ) {
                             Text("儲存", color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold)
+                        }
+                        TextButton(
+                            enabled = termuxBridge != null && !isRunning,
+                            onClick = {
+                                isRunning = true
+                                terminal += "\n[DroidPy] 正在初始化 Termux Python 與 pip…\n"
+                                saveScope.launch {
+                                    try {
+                                        val exitCode = streamNativePython(
+                                            termuxRuntimeManager.endpoint,
+                                            termuxRuntimeManager.token,
+                                            "",
+                                            JSONArray(),
+                                            path = "/initialize-python"
+                                        ) { output -> terminal = (terminal + output).takeLast(120000) }
+                                        terminal += "\n[DroidPy] Python 初始化完成，Exit code: $exitCode\n"
+                                    } catch (error: Exception) {
+                                        terminal += "\n[DroidPy] Python 初始化失敗：${error.message ?: error.javaClass.simpleName}\n"
+                                    } finally { isRunning = false }
+                                }
+                            }
+                        ) {
+                            Text("初始化 Python", color = MaterialTheme.colorScheme.primary)
                         }
                         TextButton(
                             enabled = isRunning || (termuxBridge != null && workspaceState != null),
