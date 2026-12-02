@@ -88,6 +88,9 @@ class DroidPyTerminalInputHost(
 
             override fun sendKeyEvent(event: KeyEvent): Boolean {
                 if (event.action != KeyEvent.ACTION_DOWN) return true
+                if (event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_C) {
+                    return writeToPty("\u0003", "Ctrl+C")
+                }
                 val text = when (event.keyCode) {
                     KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "\r"
                     KeyEvent.KEYCODE_DEL -> "\u007f"
