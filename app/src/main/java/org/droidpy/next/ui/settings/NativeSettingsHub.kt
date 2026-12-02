@@ -61,6 +61,7 @@ fun NativeSettingsHub(
     onOpenTerminal: () -> Unit,
     onOpenPackageManager: () -> Unit,
     onOpenPythonEnvironment: () -> Unit,
+    onOpenStorageManager: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -168,6 +169,9 @@ fun NativeSettingsHub(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        OutlinedButton(onClick = onOpenStorageManager, modifier = Modifier.fillMaxWidth()) {
+                            Text("外部儲存與資料夾管理")
+                        }
                         Button(
                             onClick = { fileNameInput = ""; showCreateDialog = true },
                             modifier = Modifier.fillMaxWidth()
