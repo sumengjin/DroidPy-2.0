@@ -412,6 +412,11 @@ private fun WorkspaceFoundation(
     var source by remember {
         mutableStateOf(initialWorkspaceState?.draft?.content ?: defaultSource)
     }
+    val editorPreferences = remember(appContext) { appContext.getSharedPreferences("droidpy_editor", android.content.Context.MODE_PRIVATE) }
+    var editorFontSize by remember { mutableStateOf(editorPreferences.getInt("font_size", 14)) }
+    var editorTabSize by remember { mutableStateOf(editorPreferences.getInt("tab_size", 4)) }
+    var editorWordWrap by remember { mutableStateOf(editorPreferences.getBoolean("word_wrap", true)) }
+    var editorSymbolBar by remember { mutableStateOf(editorPreferences.getBoolean("symbol_bar", true)) }
     var editorStatus by remember {
         mutableStateOf(
             when (initialWorkspaceOpen) {
@@ -729,7 +734,7 @@ private fun WorkspaceFoundation(
                 } else if (isWide) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
                         if (showEditor) {
-                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize())
+                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorWordWrap, editorSymbolBar)
                         } else {
                             RuntimeTerminalPane(
                                 bridge = termuxBridge,
@@ -989,6 +994,14 @@ private fun WorkspaceFoundation(
             },
             opacity = paneOpacity,
             onOpacityChange = onPaneOpacityChange,
+            editorFontSize = editorFontSize,
+            onEditorFontSizeChange = { editorFontSize = it; editorPreferences.edit().putInt("font_size", it).apply() },
+            editorTabSize = editorTabSize,
+            onEditorTabSizeChange = { editorTabSize = it; editorPreferences.edit().putInt("tab_size", it).apply() },
+            editorWordWrap = editorWordWrap,
+            onEditorWordWrapChange = { editorWordWrap = it; editorPreferences.edit().putBoolean("word_wrap", it).apply() },
+            editorSymbolBar = editorSymbolBar,
+            onEditorSymbolBarChange = { editorSymbolBar = it; editorPreferences.edit().putBoolean("symbol_bar", it).apply() },
             runtimeStatus = termuxRuntimeStatus,
             versionName = org.droidpy.next.BuildConfig.VERSION_NAME,
             bridgePort = org.droidpy.next.BuildConfig.BRIDGE_PORT,
@@ -1485,7 +1498,11 @@ private fun EditorPane(
     source: String,
     onSourceChange: (String) -> Unit,
     opacity: Float,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    editorFontSize: Int = 14,
+    editorTabSize: Int = 4,
+    editorWordWrap: Boolean = true,
+    editorSymbolBar: Boolean = true
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -1518,13 +1535,24 @@ private fun EditorPane(
                     focusRequester.requestFocus()
                     keyboardController?.show()
                 }) { Text("鍵盤") }
+                if (editorSymbolBar) {
+                    listOf("()", "[]", "{}", ":", "=", "==", "->", "#", "\\t").forEach { symbol ->
+                        TextButton(onClick = {
+                            val insertion = if (symbol == "\\t") " ".repeat(editorTabSize) else symbol
+                            onSourceChange(source + insertion)
+                            focusRequester.requestFocus()
+                        }) { Text(symbol) }
+                    }
+                }
             }
             BasicTextField(
                 value = source,
                 onValueChange = onSourceChange,
                 modifier = Modifier.fillMaxSize().focusRequester(focusRequester),
+                softWrap = editorWordWrap,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = editorFontSize.sp
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 decorationBox = { innerTextField ->
