@@ -1,69 +1,78 @@
-# Network Egress and IP Reputation Architecture
+# Network Entry, Routing, Egress and IP Reputation
 
 ## Product requirement
 
-Proton VPN is the user's preferred upstream/entry tunnel. DroidPy must not silently disconnect it or route around it. When the current Proton VPN exit is unsuitable, DroidPy may recommend or use a separately configured downstream proxy/relay whose connection itself travels through Proton VPN.
+DroidPy is entry-provider agnostic. Possible entry paths include:
+- ordinary Wi-Fi or mobile data;
+- a system VPN such as Proton VPN or another provider;
+- a user-configured upstream proxy or gateway;
+- an explicitly configured managed relay.
 
-DroidPy cannot make a provider-owned Proton VPN exit IP become clean. Reputation is assigned by external sites and reputation providers. The product can measure signals, select a better available egress, and improve request behavior; it cannot guarantee acceptance by every website.
+The user may keep an existing system VPN as the entry tunnel and optionally route DroidPy traffic through a second, downstream proxy/relay. Proton VPN is an example, not a hard-coded dependency.
 
 ## Traffic model
 
-`Android app -> Proton VPN system tunnel -> optional downstream egress proxy -> destination`
+`Android network (Wi-Fi/mobile) -> optional system VPN entry -> optional DroidPy downstream proxy/relay -> destination`
 
-- The Proton VPN Android app remains responsible for the system VPN tunnel.
-- A downstream HTTP(S)/SOCKS proxy is an additional hop, not a modification of Proton's server-side exit.
-- A downstream proxy must be explicitly configured and tested. Never silently fall back to direct traffic if the proxy fails.
-- A second hop can change the destination-visible IP, but it may add latency, reduce reliability, and introduce another party able to observe traffic metadata.
-- Android VPN lockdown / always-on settings and provider routing policies may affect whether a downstream connection is possible.
+The actual path depends on Android's active VPN, per-app routing, provider policy, and the selected proxy. DroidPy must inspect and verify the observed path rather than assume that every connection follows the same route.
 
-## Egress profiles
+- Do not attempt to take over or silently disconnect another VPN provider.
+- Android normally allows one active system VPN service per user/profile. DroidPy should use the existing system VPN as transport and add an app-level proxy hop where compatible, not attempt to run a competing VPN service.
+- A downstream proxy is a distinct hop, not a way to rewrite the upstream VPN provider's exit IP.
+- A downstream connection must itself travel through the selected entry path. Verify this with destination-visible IP checks.
+- Never silently fall back to a direct route when a required proxy fails. Fail closed and explain the failure.
+- A second hop can improve destination-facing IP choice but adds latency, cost, trust and failure points.
 
-Each profile should record:
-- display name and type (direct-through-system-VPN, HTTP CONNECT, HTTPS proxy, SOCKS5, or managed relay);
-- endpoint and port, authentication reference (never plaintext in logs);
-- whether it is intended to be used only while Proton VPN is active;
+## Entry and egress profiles
+
+An entry profile describes the observed/selected base transport (system default, Wi-Fi, cellular, or externally managed VPN). DroidPy does not store another VPN provider's private credentials or claim control over its server selection.
+
+An egress profile records:
+- display name and type (system route, HTTP CONNECT, HTTPS proxy, SOCKS5, or managed relay);
+- endpoint and port, credential reference (never plaintext in logs);
+- optional requirement that a named entry transport/VPN be active;
 - browser and Python adapter support;
-- last verified exit IP, ASN, country, provider classification, timestamp, and test result.
+- last verified destination-visible IP, ASN, country, provider classification, timestamp, and test result.
 
-Credentials must use Android Keystore-backed encrypted storage. Never store credentials, cookies, Authorization headers, or full proxy URLs containing secrets in logs.
+Credentials must use Android Keystore-backed encrypted storage. Never store credentials, cookies, Authorization headers, or full proxy URLs containing secrets in logs. Do not automatically select unknown free proxies.
 
 ## IP health signals
 
 Present evidence, not a false promise of a single definitive cleanliness score:
 - observed public exit IP and timestamp;
-- country/region, ASN, network operator, and hosting/VPN/proxy classification where available;
+- available country/region, ASN, network operator, and hosting/VPN/proxy classification;
 - public abuse/reputation feeds, their source and last-updated time;
 - DNS resolver and leak checks, clearly distinguishing what the app can and cannot observe;
 - latency, connection errors, TLS failures, and per-origin response outcomes;
-- whether a site returned 403, 429, CAPTCHA, or another challenge (these are observations, not proof that the IP is dirty).
+- whether a site returned 403, 429, CAPTCHA, or another challenge (observations, not proof that an IP is dirty).
 
-Reputation results must include source, freshness, confidence, and false-positive caveats. A VPN/datacenter label alone is not a blacklist verdict.
+Reputation results must include source, freshness, confidence, and false-positive caveats. A VPN/datacenter label alone is not a blacklist verdict. A provider-owned exit IP cannot be made intrinsically clean by a client app; DroidPy can measure it, choose another available route, or use an explicitly configured downstream egress.
 
 ## Safe selection policy
 
-1. Verify Proton VPN is the active system route before testing a Proton-dependent profile.
-2. Test candidate egress endpoints through the current system route.
-3. Verify the observed destination-facing IP after the candidate hop is active.
-4. Prefer the best available combination of reputation evidence, stability, latency, and site compatibility.
+1. Detect the current base transport and whether a system VPN is active.
+2. Test the selected egress using the same routing path the browser/Python adapter will use.
+3. Verify the destination-visible IP after the egress is active.
+4. Prefer the best available combination of reputation evidence, stability, latency, and legitimate site compatibility.
 5. If a candidate fails, do not silently bypass it or leak traffic directly; report the failure.
 6. Avoid rapid IP rotation or identity cycling to defeat site controls. Respect robots.txt, site terms, Retry-After, rate limits, and authentication requirements.
 7. If a site blocks or challenges traffic, reduce request rate and request human review where appropriate rather than attempting to evade the control.
 
 ## Browser and Python parity
 
-A single profile model is shared, but adapters are explicit:
+A shared profile model does not imply all Android and Python sockets share a proxy automatically:
 - Python HTTP libraries need per-library proxy configuration or adapters.
 - Android WebView needs its own supported proxy integration and must be verified separately.
-- Do not claim that changing one setting transparently routes every socket or every Python package.
+- Native libraries and packages may ignore app-level proxy settings; report unsupported adapters rather than claiming full coverage.
 - Browser login cookies are shared with Python only through a deliberate, origin-scoped session bridge.
 
 ## Delivery phases
 
 1. Define profile model, diagnostics, secret handling, and explicit no-leak fallback behavior.
-2. Implement diagnostics for system-VPN observed egress and network health.
-3. Add optional downstream proxy profiles and verify the actual exit IP.
+2. Implement diagnostics for active transport and observed system-route egress.
+3. Add optional downstream proxy profiles and verify actual destination-visible IP.
 4. Add per-library Python adapters and a WebView adapter, each with parity tests.
-5. Add a UI for health evidence, candidate comparison, and user-approved switching.
+5. Add reputation sources, UI comparison, and user-approved switching.
 
 ## Non-goals
 
