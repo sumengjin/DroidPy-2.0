@@ -1638,8 +1638,8 @@ private fun EditorPane(
     var searchError by remember { mutableStateOf("") }
     val cursorOffset = editorValue.selection.start.coerceIn(0, editorValue.text.length)
     val textBeforeCursor = editorValue.text.substring(0, cursorOffset)
-    val cursorLine = textBeforeCursor.count { it == '\\n' } + 1
-    val cursorColumn = textBeforeCursor.length - (textBeforeCursor.lastIndexOf('\\n') + 1) + 1
+    val cursorLine = textBeforeCursor.count { it == '\n' } + 1
+    val cursorColumn = textBeforeCursor.length - (textBeforeCursor.lastIndexOf('\n') + 1) + 1
     val syntaxColors = MaterialTheme.colorScheme
     val syntaxTransformation = remember(
         syntaxColors.primary, syntaxColors.secondary, syntaxColors.tertiary,
