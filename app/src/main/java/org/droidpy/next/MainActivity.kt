@@ -564,6 +564,7 @@ private fun WorkspaceFoundation(
                                 bridge = termuxBridge,
                                 runtimeManager = termuxRuntimeManager,
                                 runtimeStatus = termuxRuntimeStatus,
+                                externalOutput = terminal,
                                 transparency = paneOpacity,
                                 modifier = Modifier.weight(1f - splitRatio).fillMaxSize()
                             )
@@ -994,6 +995,7 @@ private fun RuntimeTerminalPane(
     bridge: EmbeddedTermuxBridge?,
     runtimeManager: TermuxRuntimeManager,
     runtimeStatus: String,
+    externalOutput: String,
     transparency: Float,
     modifier: Modifier = Modifier,
     onClose: () -> Unit = {}
@@ -1018,6 +1020,7 @@ private fun RuntimeTerminalPane(
             bridge = bridge,
             endpoint = runtimeManager.endpoint,
             token = runtimeManager.token,
+            externalOutput = externalOutput,
             locale = "zh-TW",
             onClose = onClose,
             modifier = modifier,
