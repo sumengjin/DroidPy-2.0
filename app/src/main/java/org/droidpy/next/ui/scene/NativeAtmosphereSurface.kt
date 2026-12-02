@@ -79,6 +79,9 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     private var seasonHandle = 0
     private var solarHourHandle = 0
     private var startedAt = 0L
+    private var lastClockSecond = -1L
+    private var cachedSolarHour = 12f
+    private var cachedActiveSeason = initialSeason.coerceIn(0, 4)
     private lateinit var vertices: FloatBuffer
 
     fun setSeason(value: Int) {
@@ -134,16 +137,20 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
         GLES20.glUniform2f(resolutionHandle, viewport[2].toFloat(), viewport[3].toFloat())
         GLES20.glUniform1f(timeHandle, (System.nanoTime() - startedAt) / 1_000_000_000f)
-        val localNow = java.time.LocalDateTime.now()
-        val activeSeason = if (season == 0) when (localNow.monthValue) {
-            in 3..5 -> 1
-            in 6..8 -> 2
-            in 9..11 -> 3
-            else -> 4
-        } else season
-        val localHour = localNow.hour + localNow.minute / 60f + localNow.second / 3600f
-        GLES20.glUniform1f(seasonHandle, activeSeason.toFloat())
-        GLES20.glUniform1f(solarHourHandle, localHour)
+        val clockSecond = System.currentTimeMillis() / 1_000L
+        if (clockSecond != lastClockSecond) {
+            val localNow = java.time.LocalDateTime.now()
+            cachedActiveSeason = if (season == 0) when (localNow.monthValue) {
+                in 3..5 -> 1
+                in 6..8 -> 2
+                in 9..11 -> 3
+                else -> 4
+            } else season
+            cachedSolarHour = localNow.hour + localNow.minute / 60f + localNow.second / 3600f
+            lastClockSecond = clockSecond
+        }
+        GLES20.glUniform1f(seasonHandle, cachedActiveSeason.toFloat())
+        GLES20.glUniform1f(solarHourHandle, cachedSolarHour)
         val position = GLES20.glGetAttribLocation(program, "aPosition")
         GLES20.glEnableVertexAttribArray(position)
         GLES20.glVertexAttribPointer(position, 2, GLES20.GL_FLOAT, false, 8, vertices)
