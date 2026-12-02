@@ -189,8 +189,10 @@ fun NativeTerminalScreen(
     val terminalViewRef = remember { mutableStateOf<TerminalView?>(null) }
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
     val terminalInputQueue = remember(bridge) { Channel<Pair<String, String>>(Channel.UNLIMITED) }
-    var lastExternalOutput by remember(bridge) { mutableStateOf("") }
-    var lastPackageOutput by remember(bridge) { mutableStateOf("") }
+    // A recreated PTY session has a fresh scrollback; reset both append cursors
+    // with the session so the visible transcript is restored into that one terminal.
+    var lastExternalOutput by remember(bridge, session) { mutableStateOf("") }
+    var lastPackageOutput by remember(bridge, session) { mutableStateOf("") }
     val controlKeyState = remember { mutableStateOf(false) }
     val altKeyState = remember { mutableStateOf(false) }
     val shiftKeyState = remember { mutableStateOf(false) }
