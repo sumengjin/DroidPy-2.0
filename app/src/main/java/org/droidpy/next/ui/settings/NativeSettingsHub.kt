@@ -20,7 +20,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,8 +52,6 @@ fun NativeSettingsHub(
     onEditorFontSizeChange: (Int) -> Unit,
     editorTabSize: Int,
     onEditorTabSizeChange: (Int) -> Unit,
-    editorWordWrap: Boolean,
-    onEditorWordWrapChange: (Boolean) -> Unit,
     editorSymbolBar: Boolean,
     onEditorSymbolBarChange: (Boolean) -> Unit,
     runtimeStatus: String,
@@ -159,10 +156,6 @@ fun NativeSettingsHub(
                             listOf(2, 4).forEach { size ->
                                 FilterChip(selected = editorTabSize == size, onClick = { onEditorTabSizeChange(size) }, label = { Text("$size 格") })
                             }
-                        }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) { Text("自動換行"); Text("依照編輯區寬度顯示長行", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            Switch(checked = editorWordWrap, onCheckedChange = onEditorWordWrapChange)
                         }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) { Text("符號快捷列"); Text("顯示常用 Python 符號輸入列", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
