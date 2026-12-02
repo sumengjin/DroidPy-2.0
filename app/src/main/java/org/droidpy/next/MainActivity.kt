@@ -714,6 +714,66 @@ private fun WorkspaceFoundation(
                     }
                 }
             },
+            onCreateFile = { requestedName ->
+                val draft = autosaveDraft
+                if (draft == null) {
+                    editorStatus = "工作區尚未就緒"
+                } else {
+                    saveScope.launch {
+                        editorStatus = "建立檔案中"
+                        when (val opened = withContext(Dispatchers.IO) {
+                            workspaceSession.createFile(requestedName, draft, System.currentTimeMillis())
+                        }) {
+                            is NativeWorkspaceSession.OpenResult.Ready -> {
+                                workspaceState = opened.state
+                                source = opened.state.draft.content
+                                editorStatus = "已建立"
+                            }
+                            is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
+                        }
+                    }
+                }
+            },
+            onRenameFile = { fileId, requestedName ->
+                val draft = autosaveDraft
+                if (draft == null) {
+                    editorStatus = "工作區尚未就緒"
+                } else {
+                    saveScope.launch {
+                        editorStatus = "重新命名中"
+                        when (val opened = withContext(Dispatchers.IO) {
+                            workspaceSession.renameFile(fileId, requestedName, draft, System.currentTimeMillis())
+                        }) {
+                            is NativeWorkspaceSession.OpenResult.Ready -> {
+                                workspaceState = opened.state
+                                source = opened.state.draft.content
+                                editorStatus = "已重新命名"
+                            }
+                            is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
+                        }
+                    }
+                }
+            },
+            onDeleteFile = { fileId ->
+                val draft = autosaveDraft
+                if (draft == null) {
+                    editorStatus = "工作區尚未就緒"
+                } else {
+                    saveScope.launch {
+                        editorStatus = "刪除檔案中"
+                        when (val opened = withContext(Dispatchers.IO) {
+                            workspaceSession.deleteFile(fileId, draft, System.currentTimeMillis())
+                        }) {
+                            is NativeWorkspaceSession.OpenResult.Ready -> {
+                                workspaceState = opened.state
+                                source = opened.state.draft.content
+                                editorStatus = "已刪除"
+                            }
+                            is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
+                        }
+                    }
+                }
+            },
             onInitializePython = {
                 if (termuxBridge == null || isRunning) {
                     terminal += "\n[DroidPy] Termux 尚未就緒，或目前有工作正在執行。\n"
