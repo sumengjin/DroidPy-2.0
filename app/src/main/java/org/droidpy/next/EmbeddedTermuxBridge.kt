@@ -2769,7 +2769,931 @@ def clipboard_set(text):
                 method == "POST" && (path == "/run-stream" || path == "/initialize-python" || path == "/install-stream" || path == "/shell-stream") -> {
                     var runFiles: JSONArray? = null
                     val shellCmd = when (path) {
-                        "/initialize-python" -> "pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && mkdir -p \"$PREFIX/var/lib/droidpy\" && touch \"$PREFIX/var/lib/droidpy/python-initialized\""
+                        "/initialize-python" -> "pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && mkdir -p \"${'/var/lib/droidpy\" && touch \"$PREFIX/var/lib/droidpy/python-initialized\""
+                        "/run-stream" -> {
+                            val arr = bodyJson.optJSONArray("files") ?: JSONArray()
+                            runFiles = arr
+                            val entry = File(bodyJson.optString("entry", "main.py")).name.ifBlank { "main.py" }
+                            appendNativeLog("Exec", "Run script requested: $entry")
+                            val safeEntrySh = entry.replace("'", "'\\''")
+                            val pyPath = File(usrDir, "bin/python").absolutePath
+                            val py3Path = File(usrDir, "bin/python3").absolutePath
+                            val binDirPath = File(usrDir, "bin").absolutePath
+                            "PY_BIN=\"$pyPath\"; [ -x \"${'$'}PY_BIN\" ] || PY_BIN=\"$py3Path\"; if [ ! -x \"${'$'}PY_BIN\" ]; then for c in \"$binDirPath/python3.\"*; do [ -f \"${'$'}c\" ] || continue; case \"${'$'}c\" in *-config) continue ;; esac; chmod 755 \"${'$'}c\" 2>/dev/null || true; PY_BIN=\"${'$'}c\"; break; done; fi; if [ ! -x \"${'$'}PY_BIN\" ]; then echo \"[DroidPy] 尚未安裝 Termux 原生 Python！請至「Termux 橋接」點擊「一鍵初始化 Python + 爬蟲環境」，或先將終端機切換為「沙盒」執行。\"; exit 127; fi; exec \"${'$'}PY_BIN\" -u '$safeEntrySh'"
+                        }
+                        "/install-stream" -> {
+                            val mode = bodyJson.optString("mode", "pip")
+                            val target = bodyJson.optString("target", "").trim()
+                            val trustedHost = bodyJson.optBoolean("trustedHost", false)
+                            val validTarget = Regex("[A-Za-z0-9][A-Za-z0-9_.+:-]{0,127}").matches(target)
+                            if (!validTarget) {
+                                "echo 'DroidPy: invalid package name' >&2; exit 2"
+                            } else if (mode == "pkg") {
+                                "pkg install -y '$target'"
+                            } else if (mode == "pkg-upgrade") {
+                                // The embedded pkg wrapper's upgrade subcommand updates all packages.
+                                // Use APT's package-scoped only-upgrade mode for this single target.
+                                "pkg install --only-upgrade -y '$target'"
+                            } else if (mode == "pip" || mode == "pip-upgrade") {
+                                val compatibilityCommand = resolvePackageCompatibilityCommand(
+                                    target,
+                                    trustedHost,
+                                    upgrade = mode == "pip-upgrade"
+                                )
+                                if (compatibilityCommand != null) {
+                                    compatibilityCommand
+                                } else {
+                                    val pythonCmd = File(usrDir, "bin/python3").absolutePath
+                                    val upgradeArg = if (mode == "pip-upgrade") "--upgrade " else ""
+                                    if (trustedHost) {
+                                        "$pythonCmd -m pip install --no-cache-dir $upgradeArg--trusted-host pypi.org --trusted-host files.pythonhosted.org '$target'"
+                                    } else {
+                                        "$pythonCmd -m pip install --no-cache-dir $upgradeArg'$target'"
+                                    }
+                                }
+                            } else {
+                                "echo 'DroidPy: unsupported package operation' >&2; exit 2"
+                            }
+                        }
+                        else -> bodyJson.optString("command", "")
+                    }
+                    val stageWorkspaceFiles: (() -> Unit)? = if (path == "/run-stream") {
+                        {
+                            val filesToStage = runFiles ?: JSONArray()
+                            for (i in 0 until filesToStage.length()) {
+                                val f = filesToStage.getJSONObject(i)
+                                val name = File(f.optString("name", "")).name
+                                if (name.isBlank()) continue
+                                val target = File(workspaceDir, name)
+                                val bytes = f.optString("content", "").toByteArray(Charsets.UTF_8)
+                                val committedBytes = writeFileAtomically(target, bytes)
+                                appendNativeLog("Exec", "Workspace file committed name=$name ${fileWriteDiagnostic(committedBytes)}")
+                            }
+                        }
+                    } else null
+                    streamShellCommand(out, shellCmd, stageWorkspaceFiles)
+                }
+
+                method == "GET" && path == "/files" -> {
+                    val allowed = listOf(".py", ".json", ".csv", ".txt", ".md", ".html", ".xml", ".yaml", ".yml", ".ini", ".cfg", ".log", ".sh", ".toml")
+                    val arr = JSONArray()
+                    workspaceDir.listFiles()?.sortedBy { it.name }?.forEach { f ->
+                        if (f.isFile && !f.name.startsWith(".") && f.length() <= 180 * 1024) {
+                            val lower = f.name.lowercase()
+                            if (allowed.any { lower.endsWith(it) } || f.name == "requirements.txt") {
+                                try {
+                                    arr.put(
+                                        JSONObject()
+                                            .put("name", f.name)
+                                            .put("content", f.readText(Charsets.UTF_8))
+                                            .put("updatedAt", f.lastModified())
+                                    )
+                                } catch (_: Exception) {
+                                }
+                            }
+                        }
+                    }
+                    writeJson(out, 200, JSONObject().put("files", arr))
+                }
+
+                method == "POST" && path == "/probe-url" -> {
+                    try {
+                        writeJson(out, 200, probeUrlSafely(bodyJson.optString("url", "").trim(), bodyJson))
+                    } catch (e: IllegalArgumentException) {
+                        writeJson(out, 400, JSONObject().put("error", e.message ?: "Invalid probe URL"))
+                    } catch (_: Exception) {
+                        writeJson(out, 502, JSONObject().put("error", "Unable to safely probe target URL"))
+                    }
+                }
+
+                else -> writeJson(out, 404, JSONObject().put("error", "Not found"))
+            }
+            }
+        } catch (_: java.io.IOException) {
+            // A WebView or terminal client may disconnect while a response is being written.
+            // Treat the broken pipe as a normal request teardown, not a fatal worker-thread crash.
+        }
+    }
+
+    private data class SafeProbeResponse(
+        val statusCode: Int,
+        val headers: Map<String, List<String>>,
+        val body: ByteArray
+    )
+
+    private fun isPublicProbeAddress(address: InetAddress): Boolean {
+        if (address.isAnyLocalAddress || address.isLoopbackAddress ||
+            address.isLinkLocalAddress || address.isSiteLocalAddress ||
+            address.isMulticastAddress) return false
+        val b = address.address.map { it.toInt() and 0xff }
+        if (address is Inet4Address) {
+            val a0 = b[0]
+            val a1 = b[1]
+            val a2 = b[2]
+            if (a0 == 0 || a0 == 10 || a0 == 127 || a0 >= 224) return false
+            if (a0 == 100 && a1 in 64..127) return false
+            if (a0 == 169 && a1 == 254) return false
+            if (a0 == 172 && a1 in 16..31) return false
+            if (a0 == 192 && (a1 == 0 || a1 == 2 || a1 == 168)) return false
+            if (a0 == 192 && a1 == 88 && a2 == 99) return false
+            if (a0 == 192 && a1 == 31 && a2 == 196) return false
+            if (a0 == 192 && a1 == 52 && a2 == 193) return false
+            if (a0 == 192 && a1 == 175 && a2 == 48) return false
+            if (a0 == 198 && a1 in 18..19) return false
+            if (a0 == 198 && a1 == 51 && a2 == 100) return false
+            if (a0 == 203 && a1 == 0 && a2 == 113) return false
+            return true
+        }
+        if (address is Inet6Address) {
+            if ((b[0] and 0xe0) != 0x20) return false
+            if (b[0] == 0x20 && b[1] == 0x01) {
+                if (b[2] == 0x0d && b[3] == 0xb8) return false
+                if (b[2] == 0x00 && b[3] <= 0x01) return false
+                if (b[2] == 0x00 && b[3] == 0x02) return false
+                if (b[2] == 0x00 && b[3] == 0x10) return false
+                if (b[2] == 0x00 && b[3] == 0x20) return false
+            }
+            if (b[0] == 0x20 && b[1] == 0x02) return false
+            if (b[0] == 0x3f && b[1] == 0xff) return false
+            return true
+        }
+        return false
+    }
+
+    private fun validateProbeUrl(url: URL): String {
+        val scheme = url.protocol.lowercase()
+        if (scheme != "http" && scheme != "https") {
+            throw IllegalArgumentException("Only HTTP and HTTPS URLs are allowed")
+        }
+        if (URI(url.toString()).rawUserInfo != null) {
+            throw IllegalArgumentException("URLs containing credentials are not allowed")
+        }
+        val rawHost = url.host.removePrefix("[").removeSuffix("]").trimEnd('.').lowercase()
+        if (rawHost.isBlank() || rawHost == "localhost" ||
+            rawHost.endsWith(".localhost") || rawHost.endsWith(".local") ||
+            rawHost.endsWith(".internal") || rawHost.endsWith(".test") ||
+            rawHost.contains("%")) {
+            throw IllegalArgumentException("Local hostnames and scoped IP addresses are not allowed")
+        }
+        return if (rawHost.contains(":")) rawHost else IDN.toASCII(rawHost)
+    }
+
+    private fun readProbeLine(input: BufferedInputStream, maxBytes: Int = 8192): String {
+        val output = ByteArrayOutputStream()
+        while (true) {
+            val value = input.read()
+            if (value < 0) {
+                if (output.size() == 0) return ""
+                break
+            }
+            if (value == 10) break
+            if (value != 13) output.write(value)
+            if (output.size() > maxBytes) throw IllegalArgumentException("HTTP response header line too large")
+        }
+        return output.toString("ISO-8859-1")
+    }
+
+    private fun readProbeExact(input: BufferedInputStream, output: ByteArrayOutputStream, count: Int) {
+        var remaining = count
+        val buffer = ByteArray(4096)
+        while (remaining > 0) {
+            val n = input.read(buffer, 0, minOf(buffer.size, remaining))
+            if (n < 0) throw java.io.EOFException("Incomplete HTTP response body")
+            output.write(buffer, 0, n)
+            remaining -= n
+        }
+    }
+
+    private fun readProbeBody(input: BufferedInputStream, headers: Map<String, List<String>>): ByteArray {
+        val maxBytes = 24000
+        val output = ByteArrayOutputStream()
+        val transferEncoding = headers["transfer-encoding"]?.joinToString(",")?.lowercase().orEmpty()
+        if (transferEncoding.isNotBlank() && headers.containsKey("content-length")) {
+            throw IllegalArgumentException("Ambiguous HTTP response framing")
+        }
+        if (transferEncoding.isNotBlank() && transferEncoding.trim() != "chunked") {
+            throw IllegalArgumentException("Unsupported HTTP transfer encoding")
+        }
+        if (transferEncoding.contains("chunked")) {
+            while (output.size() < maxBytes) {
+                val sizeLine = readProbeLine(input).substringBefore(';').trim()
+                val chunkSize = sizeLine.toLongOrNull(16)
+                    ?: throw IllegalArgumentException("Invalid chunked response")
+                if (chunkSize < 0L) throw IllegalArgumentException("Invalid chunk size")
+                if (chunkSize == 0L) {
+                    while (readProbeLine(input).isNotEmpty()) { }
+                    break
+                }
+                val remaining = maxBytes - output.size()
+                val toRead = minOf(chunkSize, remaining.toLong()).toInt()
+                readProbeExact(input, output, toRead)
+                if (toRead.toLong() < chunkSize) break
+                if (input.read() != 13 || input.read() != 10) {
+                    throw IllegalArgumentException("Invalid chunk delimiter")
+                }
+            }
+            return output.toByteArray()
+        }
+        val contentLengths = headers["content-length"]
+        if (contentLengths != null && contentLengths.size != 1) {
+            throw IllegalArgumentException("Ambiguous Content-Length")
+        }
+        val lengthHeader = contentLengths?.firstOrNull()
+        if (lengthHeader != null) {
+            val length = lengthHeader.toLongOrNull()
+                ?: throw IllegalArgumentException("Invalid Content-Length")
+            if (length < 0) throw IllegalArgumentException("Invalid Content-Length")
+            readProbeExact(input, output, minOf(length, maxBytes.toLong()).toInt())
+            return output.toByteArray()
+        }
+        val buffer = ByteArray(4096)
+        while (output.size() < maxBytes) {
+            val n = input.read(buffer, 0, minOf(buffer.size, maxBytes - output.size()))
+            if (n < 0) break
+            if (n > 0) output.write(buffer, 0, n)
+        }
+        return output.toByteArray()
+    }
+
+    private fun performPinnedProbeRequest(url: URL, requestHeaders: Map<String, String>): SafeProbeResponse {
+        val host = validateProbeUrl(url)
+        val port = if (url.port > 0) url.port else if (url.protocol.equals("https", true)) 443 else 80
+        val addresses = InetAddress.getAllByName(host)
+        if (addresses.isEmpty() || addresses.any { !isPublicProbeAddress(it) }) {
+            throw IllegalArgumentException("Target resolves to a non-public IP address")
+        }
+        var lastError: Exception? = null
+        for (pinnedAddress in addresses) {
+            try {
+                val rawSocket = Socket()
+                try {
+                    rawSocket.connect(InetSocketAddress(pinnedAddress, port), 15000)
+                    rawSocket.soTimeout = 18000
+                } catch (error: Exception) {
+                    try { rawSocket.close() } catch (_: Exception) {}
+                    throw error
+                }
+                val activeSocket: Socket = if (url.protocol.equals("https", true)) {
+                    try {
+                        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+                        val ssl = factory.createSocket(rawSocket, host, port, true) as SSLSocket
+                        val parameters = ssl.sslParameters
+                        parameters.endpointIdentificationAlgorithm = "HTTPS"
+                        if (!host.contains(":") && !host.matches(Regex("^[0-9.]+$"))) {
+                            parameters.serverNames = listOf(SNIHostName(host))
+                        }
+                        ssl.sslParameters = parameters
+                        ssl.startHandshake()
+                        ssl
+                    } catch (error: Exception) {
+                        try { rawSocket.close() } catch (_: Exception) {}
+                        throw error
+                    }
+                } else {
+                    rawSocket
+                }
+
+                activeSocket.use { socket ->
+                    val hostHeader = if (host.contains(":")) "[$host]" else host
+                    val authority = if ((url.protocol.equals("https", true) && port == 443) ||
+                        (url.protocol.equals("http", true) && port == 80)) hostHeader else "$hostHeader:$port"
+                    val requestTarget = (url.path.ifBlank { "/" }) + (url.query?.let { "?" + it } ?: "")
+                    if (requestTarget.contains("\r") || requestTarget.contains("\n")) {
+                        throw IllegalArgumentException("Invalid request path")
+                    }
+                    val request = StringBuilder()
+                        .append("GET ").append(requestTarget).append(" HTTP/1.1\r\n")
+                        .append("Host: ").append(authority).append("\r\n")
+                        .append("Connection: close\r\n")
+                        .append("Accept-Encoding: identity\r\n")
+                    for ((name, value) in requestHeaders) {
+                        request.append(name).append(": ").append(value).append("\r\n")
+                    }
+                    request.append("\r\n")
+                    socket.getOutputStream().write(request.toString().toByteArray(Charsets.ISO_8859_1))
+                    socket.getOutputStream().flush()
+
+                    val input = BufferedInputStream(socket.getInputStream())
+                    val statusLine = readProbeLine(input)
+                    val statusParts = statusLine.split(" ", limit = 3)
+                    val statusCode = statusParts.getOrNull(1)?.toIntOrNull()
+                        ?: throw IllegalArgumentException("Invalid HTTP status line")
+                    val responseHeaders = linkedMapOf<String, MutableList<String>>()
+                    var totalHeaderBytes = statusLine.length
+                    var headerCount = 0
+                    while (true) {
+                        val line = readProbeLine(input)
+                        if (line.isEmpty()) break
+                        totalHeaderBytes += line.length
+                        headerCount++
+                        if (totalHeaderBytes > 32768 || headerCount > 100) {
+                            throw IllegalArgumentException("HTTP response headers too large")
+                        }
+                        val separator = line.indexOf(':')
+                        if (separator <= 0) throw IllegalArgumentException("Invalid HTTP response header")
+                        val name = line.substring(0, separator).trim().lowercase()
+                        val value = line.substring(separator + 1).trim()
+                        responseHeaders.getOrPut(name) { mutableListOf() }.add(value)
+                    }
+                    val body = readProbeBody(input, responseHeaders)
+                    return SafeProbeResponse(statusCode, responseHeaders, body)
+                }
+            } catch (error: Exception) {
+                lastError = error
+            }
+        }
+        throw lastError ?: java.io.IOException("No reachable public address for target")
+    }
+
+    private fun probeOrigin(url: URL): String {
+        val host = url.host.lowercase()
+        val port = if (url.port > 0) url.port else if (url.protocol.equals("https", true)) 443 else 80
+        return url.protocol.lowercase() + "://" + host + ":" + port
+    }
+
+    private fun buildProbeHeaders(bodyJson: JSONObject): MutableMap<String, String> {
+        val userAgent = bodyJson.optString("userAgent", "").ifBlank {
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36"
+        }
+        if (userAgent.length > 512 || userAgent.any { it.code < 32 && it.code != 9 } || userAgent.contains(127.toChar())) {
+            throw IllegalArgumentException("Invalid User-Agent header")
+        }
+        val headers = linkedMapOf(
+            "User-Agent" to userAgent,
+            "Accept" to "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8"
+        )
+        val cookie = bodyJson.optString("cookieHeader", "").trim()
+        if (cookie.isNotEmpty()) {
+            if (cookie.length > 8192 || cookie.any { it.code < 32 && it.code != 9 } || cookie.contains(127.toChar())) {
+                throw IllegalArgumentException("Invalid Cookie header")
+            }
+            headers["Cookie"] = cookie
+        }
+        val forbidden = setOf(
+            "host", "connection", "content-length", "transfer-encoding",
+            "proxy-authorization", "proxy-connection", "keep-alive",
+            "upgrade", "te", "trailer", "cookie", "accept-encoding"
+        )
+        val extra = bodyJson.optJSONObject("extraHeaders")
+        if (extra != null) {
+            if (extra.length() > 32) throw IllegalArgumentException("Too many custom headers")
+            val keys = extra.keys()
+            while (keys.hasNext()) {
+                val name = keys.next().trim()
+                val value = extra.optString(name, "")
+                if (name.isBlank() || name.length > 128 || value.length > 4096 ||
+                    !Regex("^[A-Za-z0-9!#$%&'*+.^_|~-]+$").matches(name) ||
+                    value.any { it.code < 32 && it.code != 9 } || value.contains(127.toChar()) ||
+                    name.lowercase() in forbidden) {
+                    throw IllegalArgumentException("Invalid or restricted custom header")
+                }
+                val existingName = headers.keys.firstOrNull { it.equals(name, ignoreCase = true) }
+                headers[existingName ?: name] = value
+            }
+        }
+        return headers
+    }
+
+    private fun probeUrlSafely(targetUrl: String, bodyJson: JSONObject): JSONObject {
+        if (targetUrl.isBlank() || targetUrl.length > 4096 || targetUrl.any { it.isWhitespace() }) {
+            throw IllegalArgumentException("Invalid or oversized URL")
+        }
+        var current = URL(targetUrl)
+        val headers = buildProbeHeaders(bodyJson)
+        for (redirectCount in 0..5) {
+            val response = performPinnedProbeRequest(current, headers)
+            val location = response.headers["location"]?.firstOrNull()
+            if (response.statusCode in setOf(301, 302, 303, 307, 308) &&
+                !location.isNullOrBlank() && redirectCount < 5) {
+                val next = URL(current, location)
+                if (probeOrigin(current) != probeOrigin(next)) {
+                    headers.keys.removeAll { it.lowercase() in setOf("cookie", "authorization", "proxy-authorization", "referer") }
+                }
+                current = next
+                continue
+            }
+            val bodyText = String(response.body, Charsets.UTF_8)
+            val setCookies = JSONArray()
+            val responseHeaders = JSONObject()
+            response.headers.forEach { (name, values) ->
+                if (name.equals("set-cookie", true)) {
+                    values.forEach { setCookies.put(it.take(4096)) }
+                } else {
+                    responseHeaders.put(name, values.joinToString(", ").take(2048))
+                }
+            }
+            val titleMatch = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(bodyText)
+            val title = titleMatch?.groupValues?.getOrNull(1)?.replace(Regex("\\s+"), " ")?.trim() ?: ""
+            return JSONObject()
+                .put("ok", response.statusCode in 200..399)
+                .put("url", targetUrl)
+                .put("finalUrl", current.toString())
+                .put("statusCode", response.statusCode)
+                .put("title", title)
+                .put("setCookies", setCookies)
+                .put("headers", responseHeaders)
+                .put("bodyPreview", bodyText.take(8000))
+        }
+        throw IllegalArgumentException("Too many redirects")
+    }
+
+    private fun resolvePackageCompatibilityCommand(target: String, trustedHost: Boolean = false, upgrade: Boolean = false): String? {
+        val packageName = target.trim().lowercase().replace('_', '-')
+        val pythonCmd = File(usrDir, "bin/python3").absolutePath
+        return when (packageName) {
+            "parsel" -> {
+                val upgradeArg = if (upgrade) "--upgrade " else ""
+                val pipArgs = if (trustedHost) {
+                    "--no-cache-dir ${upgradeArg}--trusted-host pypi.org --trusted-host files.pythonhosted.org"
+                } else {
+                    "--no-cache-dir $upgradeArg"
+                }
+                "pkg install -y python-lxml && $pythonCmd -m pip install $pipArgs 'w3lib>=2.6' parsel"
+            }
+            "scipy" -> "pkg install -y python-scipy"
+            "polars" -> "pkg install -y tur-repo && pkg update -y && pkg install -y python-polars"
+            "scikit-learn", "sklearn" -> "echo 'DroidPy: no verified Termux ARM64 / Python 3.14 prebuilt scikit-learn package is available; on-device source builds are disabled.' >&2; exit 1"
+            else -> nativeTermuxPackageForPip(packageName)?.let { "pkg install -y $it" }
+        }
+    }
+
+    private fun normalizeShellCommand(command: String): String {
+        // Only rewrite a single, unambiguous pip install; preserve custom shell commands.
+        // Match both short Python commands and DroidPy's absolute app-private interpreter path.
+        val pipPrefix = """(?:(?:[^\s;&|]*/)?python(?:3(?:\.\d+)?)?\s+-m\s+)?"""
+        val pipInstall = Regex(
+            """^\s*""" + pipPrefix + """pip3?\s+install\s+([A-Za-z0-9_.-]+)\s*$""",
+            RegexOption.IGNORE_CASE
+        )
+        val packageMatch = pipInstall.find(command)
+        if (packageMatch != null) {
+            resolvePackageCompatibilityCommand(packageMatch.groupValues[1])?.let { return it }
+        }
+        val installPrefix = Regex("""^\s*pkg\s+install\b""", RegexOption.IGNORE_CASE)
+        val match = installPrefix.find(command) ?: return command
+        val tailStart = match.range.last + 1
+        val tail = command.substring(tailStart)
+        val tokens = tail.trim().split(Regex("""s+""")).filter { it.isNotBlank() }
+        val safeTokens = tokens.isNotEmpty() && tokens.all {
+            it.matches(Regex("""(?:--?[A-Za-z][A-Za-z0-9-]*|[A-Za-z0-9][A-Za-z0-9+_.-]*)"""))
+        }
+        val rewritten = if (safeTokens) {
+            tokens.map { token ->
+                if (token.startsWith("-")) token
+                else nativeTermuxPackageForPip(token) ?: token
+            }
+        } else {
+            emptyList()
+        }
+        val hasAssumeYes = Regex("""(?:^|\s)(?:-y|--assume-yes)(?:\s|$)""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(tail)
+        val prefix = match.value + if (hasAssumeYes) "" else " -y"
+        return if (safeTokens) prefix + " " + rewritten.joinToString(" ") else {
+            command.replaceRange(match.range, prefix)
+        }
+    }
+
+    private fun signalActiveProcess(signal: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val proc = activeProcess
+        val terminalSession = activeTerminalSession
+        return try {
+            val processAlive = proc?.isAlive == true
+            val terminalAlive = (terminalSession?.getPid() ?: -1) > 0
+            if (!processAlive && !terminalAlive) return false
+            val rootPid = activeProcessPidFile.takeIf { it.isFile }
+                ?.readText(Charsets.US_ASCII)?.trim()?.toIntOrNull() ?: return false
+            if (rootPid <= 0) return false
+
+            // The PID file points at the shell wrapper. Python and its workers are
+            // descendants, so signal the complete process tree rather than only
+            // suspending the wrapper while Python continues to run.
+            fun collectDescendants(parentPid: Int, out: MutableList<Int>) {
+                File("/proc").listFiles()?.forEach { entry ->
+                    val childPid = entry.name.toIntOrNull() ?: return@forEach
+                    try {
+                        val stat = File(entry, "stat").readText(Charsets.US_ASCII)
+                        val closeParen = stat.lastIndexOf(')')
+                        if (closeParen > 0) {
+                            val fields = stat.substring(closeParen + 2).trim().split(Regex("""\s+"""))
+                            val parentOfChild = fields.getOrNull(1)?.toIntOrNull()
+                            if (parentOfChild == parentPid && childPid !in out) {
+                                collectDescendants(childPid, out)
+                                out.add(childPid)
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            val descendants = mutableListOf<Int>()
+            collectDescendants(rootPid, descendants)
+            // Stop children before their parent; resume the parent before its children.
+            val targets = if (signal == 19) {
+                descendants + rootPid
+            } else {
+                listOf(rootPid) + descendants.asReversed()
+            }
+            var signaled = 0
+            targets.forEach { targetPid ->
+                try {
+                    android.os.Process.sendSignal(targetPid, signal)
+                    signaled++
+                } catch (_: Exception) {
+                }
+            }
+            appendNativeLog("Exec", "Pause/resume signal=" + signal + " rootPid=" + rootPid + " descendants=" + descendants.size + " signaled=" + signaled)
+            signaled > 0
+        } catch (error: Exception) {
+            appendNativeLog("Exec", "Pause/resume process-tree signal failed: ${error.message}")
+            false
+        }
+    }
+    private fun runBufferedShellCommand(command: String): JSONObject {
+        val normalizedCommand = normalizeShellCommand(command)
+        val t0 = System.currentTimeMillis()
+        val shFile = File(usrDir, "bin/sh")
+        var code = 1
+        var stdoutText = ""
+        var stderrText = ""
+        val isPkgOrPip = Regex("""(^|[;&|]s*)(?:pkg|apt|apt-get|pip|python(?:3)?s+-ms+pip)""")
+            .containsMatchIn(normalizedCommand)
+        val logDir = File(usrDir, "tmp").apply { mkdirs() }
+        var logFile: File? = null
+        var proc: Process? = null
+        try {
+            if (!shFile.isFile || !shFile.canExecute()) {
+                stderrText = "[DroidPy] Bootstrap shell 尚未就緒：${shFile.absolutePath}"
+            } else {
+                logFile = File.createTempFile("droidpy-shell-", ".log", logDir)
+                val pb = ProcessBuilder(shFile.absolutePath, "-c", normalizedCommand)
+                pb.directory(workspaceDir)
+                pb.redirectErrorStream(true)
+                pb.redirectOutput(logFile)
+                pb.environment().putAll(buildEnv())
+                proc = pb.start()
+                val done = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    proc.waitFor(120, java.util.concurrent.TimeUnit.SECONDS)
+                } else {
+                    proc.waitFor()
+                    true
+                }
+                if (!done) {
+                    proc.destroy()
+                    val stopped = proc.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
+                    if (!stopped) proc.destroyForcibly()
+                    code = 124
+                    stderrText = "命令執行逾時（120 秒），已終止程序"
+                } else {
+                    code = proc.exitValue()
+                }
+                val output = logFile.takeIf { it.isFile }?.let { file ->
+                    java.io.RandomAccessFile(file, "r").use { input ->
+                        val maxBytes = 2L * 1024L * 1024L
+                        val start = (input.length() - maxBytes).coerceAtLeast(0L)
+                        input.seek(start)
+                        ByteArray((input.length() - start).toInt()).also(input::readFully)
+                            .toString(Charsets.UTF_8)
+                    }
+                }.orEmpty()
+                stdoutText = if ((logFile?.length() ?: 0L) > 2L * 1024L * 1024L) {
+                    "[DroidPy] 輸出過長，僅保留最後 2 MiB。\n" + output
+                } else output
+            }
+        } catch (e: Exception) {
+            stderrText = e.message ?: "Shell execution error"
+            code = 1
+        } finally {
+            try { proc?.inputStream?.close() } catch (_: Exception) {}
+            try { proc?.errorStream?.close() } catch (_: Exception) {}
+            try { proc?.outputStream?.close() } catch (_: Exception) {}
+            try { proc?.destroyForcibly() } catch (_: Exception) {}
+            try { logFile?.delete() } catch (_: Exception) {}
+            if (isPkgOrPip) {
+                pruneStaleCacheAndTemp(clearAptLists = false)
+            }
+        }
+        if (code == 0 && isPkgOrPip) {
+            val isUninstall = Regex("""(uninstall|remove|purge)""", RegexOption.IGNORE_CASE).containsMatchIn(normalizedCommand)
+            savePackageBackupSnapshot(forceShrink = isUninstall)
+        }
+        return JSONObject()
+            .put("exitCode", code)
+            .put("stdout", stripAnsiForLog(stdoutText))
+            .put("stderr", stripAnsiForLog(stderrText))
+            .put("durationMs", System.currentTimeMillis() - t0)
+    }
+
+    private fun streamShellCommand(out: OutputStream, command: String, beforeStart: (() -> Unit)? = null) {
+        val t0 = System.currentTimeMillis()
+        val normalizedCommand = normalizeShellCommand(command)
+        val shFile = File(usrDir, "bin/sh")
+        val isPkgOrPip = Regex("""(^|[;&|]\s*)(?:pkg|apt|apt-get|pip|python(?:3)?\s+-m\s+pip)\b""")
+            .containsMatchIn(normalizedCommand)
+        appendNativeLog("Exec", "Stream shell start: ${normalizedCommand.take(180)}")
+
+        val reserved = synchronized(activeProcessLock) {
+            if (activeProcess != null || activeTerminalSession != null || activeProcessStarting) {
+                false
+            } else {
+                activeProcessStopRequested = false
+                activeProcessStarting = true
+                true
+            }
+        }
+        if (!reserved) {
+            appendNativeLog("Exec", "Rejected overlapping streamed operation; active process is still reserved")
+            val headers = "HTTP/1.1 200 OK\r\n" +
+                corsHeaders() +
+                "Content-Type: application/x-ndjson; charset=utf-8\r\n" +
+                "Connection: close\r\n\r\n"
+            val output = JSONObject().put("type", "stdout")
+                .put("data", "[DroidPy] 另一個 Termux 工作仍在執行，已拒絕這次操作，避免覆寫正在使用的檔案。\n")
+                .toString() + "\n"
+            val done = JSONObject().put("type", "done").put("exitCode", 1).put("durationMs", 0).toString() + "\n"
+            try {
+                out.write(headers.toByteArray())
+                out.write(output.toByteArray(Charsets.UTF_8))
+                out.write(done.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } catch (_: Exception) {
+            }
+            return
+        }
+        try {
+            out.write((
+                "HTTP/1.1 200 OK\r\n" +
+                corsHeaders() +
+                "Content-Type: application/x-ndjson; charset=utf-8\r\n" +
+                "Connection: close\r\n\r\n"
+            ).toByteArray())
+            out.flush()
+        } catch (error: Exception) {
+            synchronized(activeProcessLock) {
+                activeProcessStarting = false
+                activeProcessStopRequested = false
+            }
+            throw error
+        }
+
+        fun sendStdout(text: String) {
+            val line = JSONObject().put("type", "stdout").put("data", text).toString() + "\n"
+            out.write(line.toByteArray(Charsets.UTF_8))
+            out.flush()
+        }
+
+        try {
+            beforeStart?.invoke()
+        } catch (error: Exception) {
+            appendNativeLog("Exec", "Workspace staging failed: ${error.javaClass.simpleName}: ${error.message}")
+            try {
+                sendStdout("[DroidPy] 無法安全寫入工作區檔案；原有檔案未被部分覆寫。\n")
+                val done = JSONObject().put("type", "done").put("exitCode", 1).put("durationMs", System.currentTimeMillis() - t0).toString() + "\n"
+                out.write(done.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } catch (_: Exception) {
+            }
+            synchronized(activeProcessLock) {
+                activeProcessStarting = false
+                activeProcessStopRequested = false
+            }
+            return
+        }
+
+        if (!shFile.exists()) {
+            try {
+                sendStdout("[DroidPy] Waiting for Termux bootstrap extraction...\n")
+            } catch (_: Exception) {
+                synchronized(activeProcessLock) {
+                    activeProcessStarting = false
+                    activeProcessStopRequested = false
+                }
+                return
+            }
+            var waited = 0
+            while (!shFile.exists() && waited < 45000 && !activeProcessStopRequested) {
+                try { Thread.sleep(250) } catch (_: InterruptedException) { break }
+                waited += 250
+            }
+        }
+
+        var code = 1
+        val outputTail = StringBuilder()
+        fun recordTail(chunk: String) {
+            val cleaned = stripAnsiForLog(chunk)
+            if (cleaned.isNotEmpty()) {
+                outputTail.append(cleaned)
+                if (outputTail.length > 2400) {
+                    outputTail.delete(0, outputTail.length - 1600)
+                }
+            }
+        }
+        if (activeProcessStopRequested) {
+            code = -1
+            appendNativeLog("Exec", "Run request canceled before native process launch")
+        } else if (!shFile.exists()) {
+            appendNativeLog("Exec", "Bootstrap missing sh at ${shFile.absolutePath}")
+            try {
+                sendStdout("[DroidPy] Bootstrap not ready at ${shFile.absolutePath}\n")
+            } catch (_: Exception) {
+            }
+        } else {
+            var proc: Process? = null
+            try {
+                activeProcessPidFile.parentFile?.mkdirs()
+                activeProcessPidFile.delete()
+                val wrappedCommand = "echo \$\$ > '${activeProcessPidFile.absolutePath}'; $normalizedCommand"
+                val pb = ProcessBuilder(shFile.absolutePath, "-c", wrappedCommand)
+                pb.directory(workspaceDir)
+                pb.redirectErrorStream(true)
+                pb.environment().putAll(buildEnv())
+
+                val startedProcess = pb.start()
+                proc = startedProcess
+                val stopImmediately = synchronized(activeProcessLock) {
+                    activeProcess = startedProcess
+                    activeProcessStarting = false
+                    activeProcessPaused = false
+                    activeProcessStopRequested
+                }
+                if (stopImmediately) {
+                    appendNativeLog("Exec", "Stop arrived during process launch; terminating pid=" + processPid(startedProcess))
+                    killProcessTree(startedProcess)
+                }
+                activeProcessStartedAt.set(System.currentTimeMillis())
+                appendNativeLog("Exec", "Process started pid=${processPid(startedProcess)} command=${normalizedCommand.take(120)}")
+                var clientDisconnected = false
+                val charBuf = CharArray(1024)
+                val inpReader = InputStreamReader(startedProcess.inputStream, Charsets.UTF_8)
+                while (true) {
+                    val n = inpReader.read(charBuf)
+                    if (n < 0) break
+                    if (n > 0) {
+                        val s = String(charBuf, 0, n)
+                        recordTail(s)
+                        if (!clientDisconnected) {
+                            try {
+                                sendStdout(s)
+                            } catch (e: Exception) {
+                                clientDisconnected = true
+                                appendNativeLog("Exec", "Stream client disconnected; continuing process pid=${processPid(startedProcess)} (${e.javaClass.simpleName}: ${e.message})")
+                            }
+                        }
+                    }
+                }
+                code = startedProcess.waitFor()
+                if (activeProcessStopRequested) code = -1
+                appendNativeLog("Exec", "Process exited pid=${processPid(startedProcess)} exitCode=$code")
+            } catch (e: Exception) {
+                if (activeProcessStopRequested) {
+                    code = -1
+                    appendNativeLog("Exec", "Process output read ended after explicit Stop pid=${proc?.let { processPid(it) } ?: -1} (${e.javaClass.simpleName}: ${e.message})")
+                } else {
+                    appendNativeLog("Exec", "Exec exception: ${e.javaClass.simpleName}: ${e.message}")
+                    recordTail("[DroidPy] Exec error: ${e.message}\n")
+                    try {
+                        sendStdout("[DroidPy] Exec error: ${e.message}\n")
+                    } catch (_: Exception) {
+                    }
+                }
+            } finally {
+                try { proc?.inputStream?.close() } catch (_: Exception) {}
+                try { proc?.errorStream?.close() } catch (_: Exception) {}
+                try { proc?.outputStream?.close() } catch (_: Exception) {}
+                synchronized(activeProcessLock) {
+                    activeProcess = null
+                    activeProcessStarting = false
+                    activeProcessPaused = false
+                    activeProcessStopRequested = false
+                }
+                activeProcessStartedAt.set(0L)
+                try { activeProcessPidFile.delete() } catch (_: Exception) {}
+                if (isPkgOrPip) {
+                    pruneStaleCacheAndTemp(clearAptLists = false)
+                }
+            }
+        }
+
+        synchronized(activeProcessLock) {
+            if (activeProcess == null) {
+                activeProcessStarting = false
+                activeProcessPaused = false
+                activeProcessStopRequested = false
+            }
+        }
+        val elapsed = System.currentTimeMillis() - t0
+        appendNativeLog("Exec", "Stream shell finished: exitCode=$code, durationMs=$elapsed")
+        if (code == 0 && isPkgOrPip) {
+            val isUninstall = command.contains("uninstall") || command.contains("remove") || command.contains("purge")
+            savePackageBackupSnapshot(forceShrink = isUninstall)
+        }
+        if (code != 0 && code != -1 && outputTail.isNotBlank()) {
+            val tailCompact = stripAnsiForLog(outputTail.toString()).trim().takeLast(1200)
+            appendNativeLog("Exec", "Non-zero exit ($code) output tail:\n$tailCompact")
+        }
+
+        val doneLine = JSONObject()
+            .put("type", "done")
+            .put("exitCode", code)
+            .put("durationMs", elapsed)
+            .toString() + "\n"
+        try {
+            out.write(doneLine.toByteArray(Charsets.UTF_8))
+            out.flush()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun corsHeaders(allowPrivateNetwork: Boolean = false): String {
+        val pnaHeader = if (allowPrivateNetwork) "Access-Control-Allow-Private-Network: true\r\n" else ""
+        return "Access-Control-Allow-Origin: $allowedOrigin\r\n" +
+            "Vary: Origin\r\n" +
+            pnaHeader +
+            "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
+            "Access-Control-Allow-Headers: Content-Type, X-DroidPy-Token\r\n"
+    }
+
+    private fun serveBundledWebAsset(out: OutputStream, requestPath: String): Boolean {
+        val mgr = assetManager ?: return false
+        val rel = requestPath.trimStart('/').trimEnd('/')
+        if (rel.contains("..")) return false
+        val candidate = rel.ifEmpty { "index.html" }
+
+        fun readAssetBytes(assetRel: String): ByteArray? = try {
+            mgr.open("www/$assetRel").use { it.readBytes() }
+        } catch (_: Exception) {
+            null
+        }
+
+        var resolvedPath = candidate
+        var bytes = readAssetBytes(resolvedPath)
+        if (bytes == null && !candidate.substringAfterLast('/', "").contains('.')) {
+            resolvedPath = "index.html"
+            bytes = readAssetBytes(resolvedPath)
+        }
+        if (bytes == null) return false
+
+        writeHeaders(out, 200, mimeTypeForPath(resolvedPath), bytes.size)
+        out.write(bytes)
+        out.flush()
+        return true
+    }
+
+    private fun mimeTypeForPath(path: String): String {
+        val lower = path.lowercase()
+        return when {
+            lower.endsWith(".html") -> "text/html; charset=utf-8"
+            lower.endsWith(".js") || lower.endsWith(".mjs") -> "application/javascript; charset=utf-8"
+            lower.endsWith(".css") -> "text/css; charset=utf-8"
+            lower.endsWith(".json") || lower.endsWith(".webmanifest") -> "application/json; charset=utf-8"
+            lower.endsWith(".svg") -> "image/svg+xml"
+            lower.endsWith(".png") -> "image/png"
+            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+            lower.endsWith(".ico") -> "image/x-icon"
+            lower.endsWith(".wasm") -> "application/wasm"
+            lower.endsWith(".woff2") -> "font/woff2"
+            lower.endsWith(".txt") -> "text/plain; charset=utf-8"
+            else -> "application/octet-stream"
+        }
+    }
+
+    private fun statusReason(status: Int): String = when (status) {
+        200 -> "OK"
+        204 -> "No Content"
+        400 -> "Bad Request"
+        401 -> "Unauthorized"
+        404 -> "Not Found"
+        409 -> "Conflict"
+        502 -> "Bad Gateway"
+        else -> "OK"
+    }
+
+    private fun writeHeaders(
+        out: OutputStream,
+        status: Int,
+        contentType: String,
+        length: Int,
+        allowPrivateNetwork: Boolean = false
+    ) {
+        out.write((
+            "HTTP/1.1 $status ${statusReason(status)}\r\n" +
+            corsHeaders(allowPrivateNetwork) +
+            "Content-Type: $contentType\r\n" +
+            "Content-Length: $length\r\n" +
+            "Connection: close\r\n\r\n"
+        ).toByteArray())
+        out.flush()
+    }
+
+    private fun writeJson(out: OutputStream, status: Int, json: JSONObject) {
+        val bytes = json.toString().toByteArray(Charsets.UTF_8)
+        writeHeaders(out, status, "application/json; charset=utf-8", bytes.size)
+        out.write(bytes)
+        out.flush()
+    }
+}
+}PREFIX/var/lib/droidpy\" && touch \"$PREFIX/var/lib/droidpy/python-initialized\""
                         "/run-stream" -> {
                             val arr = bodyJson.optJSONArray("files") ?: JSONArray()
                             runFiles = arr
