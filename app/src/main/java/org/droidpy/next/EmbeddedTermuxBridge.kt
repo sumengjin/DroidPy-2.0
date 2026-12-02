@@ -2113,6 +2113,7 @@ def clipboard_set(text):
                 "/resume",
                 "/shell",
                 "/run-stream",
+                "/initialize-python",
                 "/install-stream",
                 "/shell-stream",
                 "/files",
@@ -2765,9 +2766,10 @@ def clipboard_set(text):
                     }
                 }
 
-                method == "POST" && (path == "/run-stream" || path == "/install-stream" || path == "/shell-stream") -> {
+                method == "POST" && (path == "/run-stream" || path == "/initialize-python" || path == "/install-stream" || path == "/shell-stream") -> {
                     var runFiles: JSONArray? = null
                     val shellCmd = when (path) {
+                        "/initialize-python" -> "pkg update -y && pkg install -y python python-pip && mkdir -p \"$PREFIX/var/lib/droidpy\" && touch \"$PREFIX/var/lib/droidpy/python-initialized\" && python --version && python -m pip --version"
                         "/run-stream" -> {
                             val arr = bodyJson.optJSONArray("files") ?: JSONArray()
                             runFiles = arr
