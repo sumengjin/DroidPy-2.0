@@ -1494,6 +1494,7 @@ private fun EditorPane(
     var replaceText by remember { mutableStateOf("") }
     var matchCase by remember { mutableStateOf(false) }
     var useRegex by remember { mutableStateOf(false) }
+    var wholeWord by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf("") }
 
     WorkspacePane(title = "編輯器", opacity = opacity, modifier = modifier) {
@@ -1539,10 +1540,12 @@ private fun EditorPane(
     }
 
     if (showSearchReplace) {
-        val matchCount = remember(source, searchText, matchCase, useRegex) {
+        val matchCount = remember(source, searchText, matchCase, useRegex, wholeWord) {
             if (searchText.isBlank()) 0 else try {
                 val options = if (matchCase) emptySet() else setOf(RegexOption.IGNORE_CASE)
-                Regex(if (useRegex) searchText else Regex.escape(searchText), options).findAll(source).count()
+                val expression = if (useRegex) searchText else Regex.escape(searchText)
+                val boundedExpression = if (wholeWord) "(?<![\\p{L}\\p{N}_])(?:$expression)(?![\\p{L}\\p{N}_])" else expression
+                Regex(boundedExpression, options).findAll(source).count()
             } catch (_: Exception) { -1 }
         }
         AlertDialog(
@@ -1567,9 +1570,12 @@ private fun EditorPane(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = matchCase, onCheckedChange = { matchCase = it })
                         Text("區分大小寫")
-                        Spacer(Modifier.width(8.dp))
                         Checkbox(checked = useRegex, onCheckedChange = { useRegex = it })
                         Text("正規表示式")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = wholeWord, onCheckedChange = { wholeWord = it })
+                        Text("整字匹配")
                     }
                     Text(
                         if (matchCount < 0) "正規表示式格式錯誤"
@@ -1588,7 +1594,9 @@ private fun EditorPane(
                     onClick = {
                         try {
                             val options = if (matchCase) emptySet() else setOf(RegexOption.IGNORE_CASE)
-                            val pattern = Regex(if (useRegex) searchText else Regex.escape(searchText), options)
+                            val expression = if (useRegex) searchText else Regex.escape(searchText)
+                            val boundedExpression = if (wholeWord) "(?<![\\p{L}\\p{N}_])(?:$expression)(?![\\p{L}\\p{N}_])" else expression
+                            val pattern = Regex(boundedExpression, options)
                             onSourceChange(pattern.replace(source, replaceText))
                             searchError = "已全部取代"
                         } catch (error: Exception) {
