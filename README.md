@@ -4,7 +4,7 @@ A native Android Python development environment.
 
 - **App name:** DroidPy
 - **Version:** 2.0.0-Beta (development preview)
-- **Application ID:** `org.droidpy.next`
+- **Stable application ID:** `org.droidpy.next`\n- **Beta application ID:** `org.droidpy.next.beta`
 - **Platform:** Android 10+ (API 29+)
 - **UI:** Kotlin + Jetpack Compose + Material 3
 
@@ -16,7 +16,7 @@ DroidPy 2.0 is a clean, independent native Android project. It does not inherit 
 
 Open the project in Android Studio (current stable version), sync Gradle, then run the `:app` configuration.
 
-GitHub Actions builds a signed Release APK on pushes to `main`. The Beta APK is named `DroidPy-arm64-2.0.0-Beta.apk`; the artifact follows the versioned DroidPy ARM64 naming convention.
+GitHub Actions builds the signed Beta variant on pushes to `main`. Stable and Beta are separate product flavors: Stable uses version `2.0.0`, application ID `org.droidpy.next`, and loopback bridge port `8765`; Beta uses version `2.0.0-Beta`, application ID `org.droidpy.next.beta`, and loopback bridge port `8767`. The Beta APK is named `DroidPy-arm64-2.0.0-Beta.apk`.
 
 ## Restoration status
 
