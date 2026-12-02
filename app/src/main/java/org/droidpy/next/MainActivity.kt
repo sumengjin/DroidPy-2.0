@@ -1536,9 +1536,9 @@ private fun EditorPane(
                     keyboardController?.show()
                 }) { Text("鍵盤") }
                 if (editorSymbolBar) {
-                    listOf("()", "[]", "{}", ":", "=", "==", "->", "#", "\\t").forEach { symbol ->
+                    listOf("()", "[]", "{}", ":", "=", "==", "->", "#", "⇥").forEach { symbol ->
                         TextButton(onClick = {
-                            val insertion = if (symbol == "\\t") " ".repeat(editorTabSize) else symbol
+                            val insertion = if (symbol == "⇥") " ".repeat(editorTabSize) else symbol
                             onSourceChange(source + insertion)
                             focusRequester.requestFocus()
                         }) { Text(symbol) }
