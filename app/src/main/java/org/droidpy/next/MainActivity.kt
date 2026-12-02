@@ -500,6 +500,30 @@ private fun DynamicSceneBackground(scene: ScenePreset) {
                 }
             }
         }
+        // Spring's sakura layer is independent of rain/starlight, so blossoms remain
+        // part of the landscape throughout the day and gently reappear at night.
+        if (season == ScenePreset.SPRING) {
+            for (i in 0..17) {
+                val petalX = ((i * 83f + kotlin.math.sin(elapsed * 0.34f + i * 1.7f) * w * 0.04f + w) % w)
+                val petalY = ((i * 71f + elapsed * (17f + (i % 4) * 5f)) % h)
+                val sway = kotlin.math.sin(elapsed * 0.9f + i * 1.31f) * 4.5f
+                val petal = Path().apply {
+                    moveTo(petalX, petalY - 5f)
+                    quadraticTo(petalX + 6f + sway, petalY - 2f, petalX + 2f, petalY + 5f)
+                    quadraticTo(petalX - 5f - sway, petalY + 3f, petalX, petalY - 5f)
+                    close()
+                }
+                val blush = if (i % 3 == 0) Color(0xFFFFE5EF) else Color(0xFFFFBFD7)
+                drawPath(petal, blush.copy(alpha = 0.38f + (i % 4) * 0.09f))
+            }
+            // Defocused blossom glints create a soft, elegant foreground bokeh.
+            for (i in 0..6) {
+                val bx = (w * (0.08f + i * 0.14f) + kotlin.math.sin(elapsed * 0.18f + i) * 12f)
+                val by = h * (0.32f + (i % 3) * 0.16f)
+                val pulse = 0.10f + (0.5f + 0.5f * kotlin.math.sin(elapsed * 0.7f + i * 1.4f)) * 0.12f
+                drawCircle(Color(0xFFFFD9E8).copy(alpha = pulse), 5f + (i % 3) * 2f, Offset(bx, by))
+            }
+        }
         // Autumn maple leaves remain visible independently of the time-of-day effect.
         if (season == ScenePreset.AUTUMN) {
             for (i in 0..22) {
@@ -515,6 +539,16 @@ private fun DynamicSceneBackground(scene: ScenePreset) {
                 }
                 val leafColor = if (i % 3 == 0) Color(0xFFE7A05A) else if (i % 3 == 1) Color(0xFFC96B45) else Color(0xFFFFC477)
                 drawPath(leaf, leafColor.copy(alpha = 0.68f))
+            }
+        }
+        // Warm summer fireflies drift near the shoreline at dusk and night.
+        if (season == ScenePreset.SUMMER && phase >= 2) {
+            for (i in 0..9) {
+                val fx = (w * (0.07f + i * 0.091f) + kotlin.math.sin(elapsed * 0.31f + i * 1.8f) * 13f)
+                val fy = h * (0.64f + (i % 4) * 0.065f) + kotlin.math.cos(elapsed * 0.42f + i) * 7f
+                val glow = 0.22f + (0.5f + 0.5f * kotlin.math.sin(elapsed * 2.1f + i * 1.6f)) * 0.58f
+                drawCircle(Color(0xFFFFE6A8).copy(alpha = glow * 0.22f), 6f, Offset(fx, fy))
+                drawCircle(Color(0xFFFFF1C2).copy(alpha = glow), 1.2f, Offset(fx, fy))
             }
         }
         if (phase >= 3) {
