@@ -79,6 +79,7 @@ import org.droidpy.next.ui.settings.NativeSettingsFileItem
 import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
 import org.droidpy.next.ui.examples.NativeExamplesScreen
 import org.droidpy.next.ui.examples.BookOpenMark
+import org.droidpy.next.ui.scene.NativeAtmosphereSurface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -476,7 +477,7 @@ private fun WorkspaceFoundation(
 
     BoxWithAdaptiveLayout { isWide ->
         Box(modifier = Modifier.fillMaxSize()) {
-            DynamicSceneBackground(scenePreset)
+            NativeAtmosphereSurface(scenePreset.ordinal, Modifier.fillMaxSize())
             // One adjustable translucent paper sheet spans the entire workspace.
             Box(Modifier.fillMaxSize().background(preset.surface.copy(alpha = (paneOpacity / 100f).coerceIn(0f, 1f))))
             Column(
