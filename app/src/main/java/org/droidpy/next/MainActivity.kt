@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -201,6 +202,8 @@ private fun WorkspaceFoundation(
     val autosaveDraft = workspaceState?.draft?.withContent(source)
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestAutosaveDraft = rememberUpdatedState(autosaveDraft)
+    var showNewFileDialog by remember { mutableStateOf(false) }
+    var newFileName by remember { mutableStateOf("") }
 
     LaunchedEffect(autosaveDraft) {
         val draft = autosaveDraft ?: return@LaunchedEffect
@@ -339,6 +342,49 @@ private fun WorkspaceFoundation(
                         color = MaterialTheme.colorScheme.onBackground)
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 3.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    workspaceState?.snapshot?.files?.forEach { file ->
+                        AppearanceChoice(
+                            label = file.name,
+                            selected = file.id == workspaceState?.draft?.fileId,
+                            onClick = {
+                                val draft = autosaveDraft
+                                if (draft != null && file.id != draft.fileId) {
+                                    saveScope.launch {
+                                        editorStatus = "切換檔案中"
+                                        when (val opened = withContext(Dispatchers.IO) {
+                                            workspaceSession.activateFile(
+                                                file.id, draft, System.currentTimeMillis()
+                                            )
+                                        }) {
+                                            is NativeWorkspaceSession.OpenResult.Ready -> {
+                                                workspaceState = opened.state
+                                                source = opened.state.draft.content
+                                                editorStatus = "已載入"
+                                            }
+                                            is NativeWorkspaceSession.OpenResult.Failed -> {
+                                                editorStatus = opened.reason
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    TextButton(onClick = {
+                        newFileName = ""
+                        showNewFileDialog = true
+                    }) {
+                        Text("+ 新增 .py", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+
                 if (isWide) {
                     BoxWithConstraints(
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)
@@ -399,6 +445,59 @@ private fun WorkspaceFoundation(
             }
         }
     }
+    if (showNewFileDialog) {
+        AlertDialog(
+            onDismissRequest = { showNewFileDialog = false },
+            title = { Text("新增 Python 檔案") },
+            text = {
+                OutlinedTextField(
+                    value = newFileName,
+                    onValueChange = { newFileName = it },
+                    singleLine = true,
+                    label = { Text("檔案名稱") },
+                    placeholder = { Text("例如：tools") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val draft = autosaveDraft
+                    val requestedName = newFileName.trim()
+                    if (draft == null) {
+                        editorStatus = "工作區尚未就緒"
+                    } else if (requestedName.isBlank()) {
+                        editorStatus = "請輸入檔案名稱"
+                    } else {
+                        showNewFileDialog = false
+                        saveScope.launch {
+                            editorStatus = "建立檔案中"
+                            when (val opened = withContext(Dispatchers.IO) {
+                                workspaceSession.createFile(
+                                    requestedName, draft, System.currentTimeMillis()
+                                )
+                            }) {
+                                is NativeWorkspaceSession.OpenResult.Ready -> {
+                                    workspaceState = opened.state
+                                    source = opened.state.draft.content
+                                    editorStatus = "已建立"
+                                }
+                                is NativeWorkspaceSession.OpenResult.Failed -> {
+                                    editorStatus = opened.reason
+                                }
+                            }
+                        }
+                    }
+                }) {
+                    Text("建立")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewFileDialog = false }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
 }
 
 @Composable

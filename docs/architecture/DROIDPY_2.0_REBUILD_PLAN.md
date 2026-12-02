@@ -13,7 +13,7 @@
 
 - Workspace snapshot data contract and validation.
 - Atomic workspace snapshot persistence and snapshot reader/writer.
-- Editor draft journal, save contract, and crash-recovery decision logic.
+- Editor draft journal, save contract, crash-recovery decision logic, and native editor integration with autosaved recovery drafts plus explicit snapshot commits.
 - Script backup repository and legacy workspace snapshot reader.
 - Workspace navigation state/reducer.
 - Gesture ownership coordinator.
@@ -23,8 +23,8 @@ These modules have been copied from the v1.2.42 native Android source and packag
 
 ## Remaining restoration sequence
 
-1. Integrate the persistence/recovery layer into the native editor and project-file repository.
-2. Restore the editor and interactive terminal surfaces, including adaptive phone/tablet layout and split-pane behavior.
+1. Extend the native editor with project-file switching, new `.py` files, and safe save-before-switch behavior.
+2. Restore the interactive terminal surfaces and connect the already-ported adaptive phone/tablet layout to the live workspace.
 3. Restore project files, examples, settings, logs, and editor tools.
 4. Restore the separate browser WebView and crawler hand-off/session behavior.
 5. Integrate the ARM64 Python/Termux runtime, PTY/stdin, package management, and long-task lifecycle.

@@ -146,6 +146,32 @@ class NativeWorkspaceRepository(
             }
         }
 
+    /** Makes an existing project file active and records bounded editor history. */
+    fun activateFile(fileId: String, sourceJson: String? = null): MutationResult =
+        mutateSnapshot(sourceJson) { root, files ->
+            val exists = (0 until files.length()).any {
+                files.optJSONObject(it)?.optString("id") == fileId
+            }
+            if (!exists) return@mutateSnapshot MutationResult.Rejected(MutationRejection.MISSING_FILE)
+
+            root.put("activeFileId", fileId)
+            val previous = root.optJSONArray("editorHistoryIds") ?: org.json.JSONArray()
+            val historyIds = mutableListOf<String>()
+            for (index in 0 until previous.length()) {
+                val id = previous.optString(index)
+                if (id != fileId && (0 until files.length()).any {
+                        files.optJSONObject(it)?.optString("id") == id
+                    }) {
+                    historyIds += id
+                }
+            }
+            val history = org.json.JSONArray()
+            historyIds.takeLast(11).forEach(history::put)
+            history.put(fileId)
+            root.put("editorHistoryIds", history)
+            null
+        }
+
     /** Creates a project file in the native-owned snapshot and makes it active. */
     fun createFile(name: String, content: String = "", updatedAtMillis: Long, sourceJson: String? = null): MutationResult =
         mutateSnapshot(sourceJson) { root, files ->

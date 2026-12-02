@@ -109,7 +109,72 @@ class NativeWorkspaceSession(context: Context) {
     }
 
     /** Persist an unsaved editor journal without modifying the committed snapshot. */
-    fun persistDraft(draft: NativeEditorDraft): Boolean = draftStore.save(draft)
+    fun persistDraft(draft: NativeEditorDraft): Boolean {
+        val active = (repository.load() as? NativeWorkspaceRepository.LoadResult.Ready)
+            ?.snapshot?.activeFileId ?: return false
+        if (active != draft.fileId) return false
+        return draftStore.save(draft)
+    }
+
+    /** Commit the current file before switching to another file in the project. */
+    fun activateFile(
+        fileId: String,
+        currentDraft: NativeEditorDraft,
+        savedAtMillis: Long
+    ): OpenResult {
+        when (val saved = saveDraft(currentDraft, savedAtMillis)) {
+            is SaveResult.Saved -> Unit
+            SaveResult.Conflict -> return OpenResult.Failed("目前檔案版本衝突，草稿已保留")
+            is SaveResult.Failed -> return OpenResult.Failed(saved.reason)
+        }
+        return when (val changed = repository.activateFile(fileId)) {
+            is NativeWorkspaceRepository.MutationResult.Updated -> {
+                draftStore.delete()
+                open("")
+            }
+            is NativeWorkspaceRepository.MutationResult.Rejected ->
+                OpenResult.Failed("找不到指定的 Python 檔案")
+            is NativeWorkspaceRepository.MutationResult.InvalidSnapshot ->
+                OpenResult.Failed("工作區資料驗證失敗")
+            is NativeWorkspaceRepository.MutationResult.Unavailable ->
+                OpenResult.Failed("無法切換 Python 檔案")
+        }
+    }
+
+    /** Create a .py file after safely committing the file currently being edited. */
+    fun createFile(
+        requestedName: String,
+        currentDraft: NativeEditorDraft,
+        savedAtMillis: Long
+    ): OpenResult {
+        when (val saved = saveDraft(currentDraft, savedAtMillis)) {
+            is SaveResult.Saved -> Unit
+            SaveResult.Conflict -> return OpenResult.Failed("目前檔案版本衝突，草稿已保留")
+            is SaveResult.Failed -> return OpenResult.Failed(saved.reason)
+        }
+        val trimmed = requestedName.trim()
+        val safeName = if (trimmed.endsWith(".py", ignoreCase = true)) trimmed else "$trimmed.py"
+        return when (val created = repository.createFile(safeName, "", savedAtMillis)) {
+            is NativeWorkspaceRepository.MutationResult.Updated -> {
+                draftStore.delete()
+                open("")
+            }
+            is NativeWorkspaceRepository.MutationResult.Rejected -> when (created.reason) {
+                NativeWorkspaceRepository.MutationRejection.INVALID_NAME ->
+                    OpenResult.Failed("檔案名稱無效")
+                NativeWorkspaceRepository.MutationRejection.DUPLICATE_NAME ->
+                    OpenResult.Failed("檔案名稱已存在")
+                NativeWorkspaceRepository.MutationRejection.MISSING_FILE ->
+                    OpenResult.Failed("找不到來源檔案")
+                NativeWorkspaceRepository.MutationRejection.LAST_FILE ->
+                    OpenResult.Failed("至少需要保留一個檔案")
+            }
+            is NativeWorkspaceRepository.MutationResult.InvalidSnapshot ->
+                OpenResult.Failed("工作區資料驗證失敗")
+            is NativeWorkspaceRepository.MutationResult.Unavailable ->
+                OpenResult.Failed("無法建立 Python 檔案")
+        }
+    }
 
     /** Commit only when the editor's original file revision still matches. */
     fun saveDraft(draft: NativeEditorDraft, savedAtMillis: Long): SaveResult {
