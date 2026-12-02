@@ -220,7 +220,7 @@ class MainActivity : ComponentActivity() {
                         paneOpacity = paneOpacity,
                         onPaneOpacityChange = {
                             paneOpacity = it
-                            preferences.edit().putFloat("paper_opacity", it).apply()
+                            preferences.edit().putFloat("paper_opacity_percent", it).apply()
                         },
                         termuxBridge = termuxBridge,
                         termuxRuntimeManager = termuxRuntimeManager,
