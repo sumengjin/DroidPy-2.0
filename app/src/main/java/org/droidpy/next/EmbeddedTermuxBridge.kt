@@ -66,6 +66,8 @@ class EmbeddedTermuxBridge(
     @Volatile private var activeProcessStarting: Boolean = false
     private val activeProcessLock = Any()
     private val atomicFileWriteLock = Any()
+    private val activeProcessInputLock = Any()
+    @Volatile private var activeProcessUsesPty: Boolean = false
     @Volatile private var activeProcessPaused: Boolean = false
     @Volatile private var activeProcessStopRequested: Boolean = false
     private val activeProcessStartedAt = AtomicLong(0L)
@@ -2440,8 +2442,15 @@ def clipboard_set(text):
                         writeJson(out, 409, JSONObject().put("error", "No active process"))
                     } else {
                         try {
-                            proc.outputStream.write(data.toByteArray())
-                            proc.outputStream.flush()
+                            synchronized(activeProcessInputLock) {
+                                if (activeProcessUsesPty) {
+                                    val control = JSONObject().put("data", data).toString() + "\n"
+                                    proc.outputStream.write(control.toByteArray(Charsets.UTF_8))
+                                } else {
+                                    proc.outputStream.write(data.toByteArray(Charsets.UTF_8))
+                                }
+                                proc.outputStream.flush()
+                            }
                             writeJson(out, 200, JSONObject().put("ok", true))
                         } catch (e: Exception) {
                             writeJson(out, 500, JSONObject().put("error", e.message ?: "Write failed"))
@@ -2452,12 +2461,29 @@ def clipboard_set(text):
                 method == "POST" && path == "/interrupt" -> {
                     val executionIsActive = activeProcess?.isAlive == true || activeProcessStarting
                     val interrupted = if (executionIsActive) {
-                        val pidDeadline = System.currentTimeMillis() + 1200L
-                        while (!activeProcessPidFile.isFile && activeProcess?.isAlive == true &&
-                            System.currentTimeMillis() < pidDeadline) {
+                        val processDeadline = System.currentTimeMillis() + 1200L
+                        var process = activeProcess
+                        while (process == null && activeProcessStarting && System.currentTimeMillis() < processDeadline) {
                             try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
+                            process = activeProcess
                         }
-                        signalProcessTree(activeProcessPidFile, 2)
+                        if (activeProcessUsesPty && process != null) {
+                            try {
+                                synchronized(activeProcessInputLock) {
+                                    val control = JSONObject().put("data", "\u0003").toString() + "\n"
+                                    process.outputStream.write(control.toByteArray(Charsets.UTF_8))
+                                    process.outputStream.flush()
+                                }
+                                true
+                            } catch (_: Exception) { false }
+                        } else {
+                            val pidDeadline = System.currentTimeMillis() + 1200L
+                            while (!activeProcessPidFile.isFile && activeProcess?.isAlive == true &&
+                                System.currentTimeMillis() < pidDeadline) {
+                                try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
+                            }
+                            signalProcessTree(activeProcessPidFile, 2)
+                        }
                     } else {
                         val terminalSession = activeTerminalSession
                         if (terminalSession != null && terminalSession.getPid() > 0) {
@@ -2896,7 +2922,12 @@ def clipboard_set(text):
                             }
                         }
                     } else null
-                    streamShellCommand(out, shellCmd, stageWorkspaceFiles)
+                    if (path == "/run-stream") {
+                        val entry = File(bodyJson.optString("entry", "main.py")).name.ifBlank { "main.py" }
+                        streamPythonPtyCommand(out, entry, runFiles ?: JSONArray())
+                    } else {
+                        streamShellCommand(out, shellCmd, stageWorkspaceFiles)
+                    }
                 }
 
                 method == "GET" && path == "/files" -> {
@@ -3321,6 +3352,12 @@ def clipboard_set(text):
     private fun signalActiveProcess(signal: Int): Boolean {
         val executionIsActive = activeProcess?.isAlive == true || activeProcessStarting
         val pidFile = if (executionIsActive) activeProcessPidFile else activeTerminalPidFile
+        if (executionIsActive && activeProcessUsesPty && activeProcess?.isAlive == true) {
+            val deadline = System.currentTimeMillis() + 1200L
+            while (!pidFile.isFile && activeProcess?.isAlive == true && System.currentTimeMillis() < deadline) {
+                try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
+            }
+        }
         return signalProcessTree(pidFile, signal)
     }
 
@@ -3445,6 +3482,291 @@ def clipboard_set(text):
             .put("durationMs", System.currentTimeMillis() - t0)
     }
 
+
+    private fun streamPythonPtyCommand(out: OutputStream, entry: String, files: JSONArray) {
+        val startedAt = System.currentTimeMillis()
+        val reserved = synchronized(activeProcessLock) {
+            if (activeProcess != null || activeProcessStarting) {
+                false
+            } else {
+                activeProcessStopRequested = false
+                activeProcessStarting = true
+                activeProcessUsesPty = true
+                true
+            }
+        }
+
+        fun sendHeaders() {
+            out.write((
+                "HTTP/1.1 200 OK\r\n" +
+                    corsHeaders() +
+                    "Content-Type: application/x-ndjson; charset=utf-8\r\n" +
+                    "Connection: close\r\n\r\n"
+                ).toByteArray())
+            out.flush()
+        }
+        fun sendEvent(type: String, data: String) {
+            val line = JSONObject().put("type", type).put("data", data).toString() + "\n"
+            out.write(line.toByteArray(Charsets.UTF_8))
+            out.flush()
+        }
+        fun sendDone(exitCode: Int) {
+            val line = JSONObject()
+                .put("type", "done")
+                .put("exitCode", exitCode)
+                .put("durationMs", System.currentTimeMillis() - startedAt)
+                .toString() + "\n"
+            try {
+                out.write(line.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } catch (_: Exception) {
+            }
+        }
+
+        if (!reserved) {
+            try {
+                sendHeaders()
+                sendEvent("stdout", "[DroidPy] 另一個 Termux 工作仍在執行，已拒絕這次操作。\n")
+            } catch (_: Exception) {
+            }
+            sendDone(1)
+            return
+        }
+
+        var process: Process? = null
+        var exitCode = 1
+        var clientDisconnected = false
+        val outputTail = StringBuilder()
+        fun emitOutput(text: String) {
+            if (text.isEmpty()) return
+            val cleaned = stripAnsiForLog(text)
+            if (cleaned.isNotEmpty()) {
+                outputTail.append(cleaned)
+                if (outputTail.length > 2400) outputTail.delete(0, outputTail.length - 1600)
+            }
+            if (!clientDisconnected) {
+                try {
+                    sendEvent("stdout", text)
+                } catch (error: Exception) {
+                    clientDisconnected = true
+                    appendNativeLog("Exec", "PTY stream client disconnected; process will continue (" + error.javaClass.simpleName + ")")
+                }
+            }
+        }
+
+        try {
+            sendHeaders()
+            for (i in 0 until files.length()) {
+                val item = files.optJSONObject(i) ?: continue
+                val name = File(item.optString("name", "")).name
+                if (name.isBlank() || name == "." || name == "..") continue
+                val bytes = item.optString("content", "").toByteArray(Charsets.UTF_8)
+                val written = writeFileAtomically(File(workspaceDir, name), bytes)
+                appendNativeLog("Exec", "PTY workspace file committed name=" + name + " " + fileWriteDiagnostic(written))
+            }
+
+            val python = listOf(File(usrDir, "bin/python"), File(usrDir, "bin/python3"))
+                .firstOrNull { it.isFile && it.canExecute() }
+            if (python == null) {
+                emitOutput("[DroidPy] 尚未安裝 Termux 原生 Python，請先初始化 Python 執行環境。\n")
+                exitCode = 127
+            } else if (activeProcessStopRequested) {
+                emitOutput("[DroidPy] 執行工作在啟動前已取消。\n")
+                exitCode = -1
+            } else {
+                val runner = File(usrDir, "tmp/droidpy-pty-runner.py")
+                runner.parentFile?.mkdirs()
+                runner.writeText(
+                    """
+                    import codecs
+                    import errno
+                    import json
+                    import os
+                    import pty
+                    import select
+                    import signal
+                    import sys
+                    import traceback
+
+                    python_bin, entry, pid_file, work_dir = sys.argv[1:5]
+                    child_pid = None
+                    master_fd = None
+                    child_status = None
+                    input_open = True
+                    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+
+                    def emit(kind, **payload):
+                        event = {"type": kind}
+                        event.update(payload)
+                        sys.stdout.write(json.dumps(event, ensure_ascii=False) + "\\n")
+                        sys.stdout.flush()
+
+                    try:
+                        child_pid, master_fd = pty.fork()
+                        if child_pid == 0:
+                            try:
+                                os.chdir(work_dir)
+                                child_env = os.environ.copy()
+                                child_env["TERM"] = "xterm-256color"
+                                child_env["COLORTERM"] = "truecolor"
+                                os.execve(python_bin, [python_bin, "-u", entry], child_env)
+                            except BaseException:
+                                traceback.print_exc()
+                                os._exit(127)
+
+                        os.makedirs(os.path.dirname(pid_file), exist_ok=True)
+                        temp_pid = pid_file + ".tmp"
+                        with open(temp_pid, "w", encoding="ascii") as fp:
+                            fp.write(str(child_pid))
+                            fp.flush()
+                            os.fsync(fp.fileno())
+                        os.replace(temp_pid, pid_file)
+
+                        while True:
+                            readers = [master_fd]
+                            if input_open and child_status is None:
+                                readers.append(sys.stdin)
+                            ready, _, _ = select.select(readers, [], [], 0.1)
+
+                            if master_fd in ready:
+                                try:
+                                    chunk = os.read(master_fd, 4096)
+                                except OSError as error:
+                                    if error.errno in (errno.EIO, errno.EBADF):
+                                        chunk = b""
+                                    else:
+                                        raise
+                                if chunk:
+                                    emit("output", data=decoder.decode(chunk, False))
+
+                            if input_open and child_status is None and sys.stdin in ready:
+                                line = sys.stdin.readline()
+                                if not line:
+                                    input_open = False
+                                else:
+                                    try:
+                                        request = json.loads(line)
+                                        data = request.get("data", "")
+                                        if isinstance(data, str) and data:
+                                            os.write(master_fd, data.encode("utf-8"))
+                                    except Exception as error:
+                                        emit("error", data="PTY input error: " + str(error))
+
+                            if child_status is None:
+                                waited_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                                if waited_pid == child_pid:
+                                    child_status = status
+
+                            if child_status is not None:
+                                ready_tail, _, _ = select.select([master_fd], [], [], 0.025)
+                                if master_fd not in ready_tail:
+                                    break
+
+                        tail = decoder.decode(b"", True)
+                        if tail:
+                            emit("output", data=tail)
+                        exit_code = os.waitstatus_to_exitcode(child_status) if child_status is not None else 1
+                        emit("done", exitCode=exit_code)
+                    except BaseException:
+                        emit("error", data=traceback.format_exc())
+                        emit("done", exitCode=1)
+                    finally:
+                        if child_pid is not None and child_status is None:
+                            try:
+                                os.killpg(child_pid, signal.SIGKILL)
+                            except OSError:
+                                pass
+                            try:
+                                os.waitpid(child_pid, 0)
+                            except OSError:
+                                pass
+                        if master_fd is not None:
+                            try:
+                                os.close(master_fd)
+                            except OSError:
+                                pass
+                        try:
+                            os.unlink(pid_file)
+                        except OSError:
+                            pass
+                    """.trimIndent(),
+                    Charsets.UTF_8
+                )
+                activeProcessPidFile.delete()
+                val builder = ProcessBuilder(
+                    python.absolutePath,
+                    "-u",
+                    runner.absolutePath,
+                    python.absolutePath,
+                    entry,
+                    activeProcessPidFile.absolutePath,
+                    workspaceDir.absolutePath
+                )
+                builder.directory(workspaceDir)
+                builder.redirectErrorStream(true)
+                builder.environment().putAll(buildEnv())
+                val started = builder.start()
+                process = started
+                val stopImmediately = synchronized(activeProcessLock) {
+                    activeProcess = started
+                    activeProcessStarting = false
+                    activeProcessPaused = false
+                    activeProcessUsesPty = true
+                    activeProcessStopRequested
+                }
+                if (stopImmediately) killProcessTree(started)
+                activeProcessStartedAt.set(System.currentTimeMillis())
+                appendNativeLog("Exec", "PTY Python process started helperPid=" + processPid(started) + " entry=" + entry)
+
+                val reader = InputStreamReader(started.inputStream, Charsets.UTF_8).buffered()
+                var doneEventReceived = false
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    try {
+                        val event = JSONObject(line)
+                        when (event.optString("type")) {
+                            "output" -> emitOutput(event.optString("data", ""))
+                            "error" -> emitOutput("[DroidPy PTY] " + event.optString("data", "") + "\n")
+                            "done" -> {
+                                exitCode = event.optInt("exitCode", 1)
+                                doneEventReceived = true
+                            }
+                        }
+                    } catch (_: Exception) {
+                        emitOutput(line + "\n")
+                    }
+                }
+                exitCode = if (activeProcessStopRequested) -1
+                    else if (doneEventReceived) exitCode
+                    else if (started.isAlive) started.waitFor()
+                    else started.exitValue()
+                appendNativeLog("Exec", "PTY Python process finished exitCode=" + exitCode)
+            }
+        } catch (error: Exception) {
+            appendNativeLog("Exec", "PTY Python launch failed: " + error.javaClass.simpleName + ": " + error.message)
+            emitOutput("[DroidPy] PTY 執行失敗：" + (error.message ?: error.javaClass.simpleName) + "\n")
+            exitCode = 1
+        } finally {
+            try { process?.outputStream?.close() } catch (_: Exception) {}
+            try { process?.inputStream?.close() } catch (_: Exception) {}
+            synchronized(activeProcessLock) {
+                activeProcess = null
+                activeProcessStarting = false
+                activeProcessPaused = false
+                activeProcessStopRequested = false
+                activeProcessUsesPty = false
+            }
+            activeProcessStartedAt.set(0L)
+            try { activeProcessPidFile.delete() } catch (_: Exception) {}
+        }
+
+        if (exitCode != 0 && exitCode != -1 && outputTail.isNotBlank()) {
+            appendNativeLog("Exec", "PTY non-zero exit (" + exitCode + ") output tail:\n" + outputTail.toString().trim().takeLast(1200))
+        }
+        appendNativeLog("Exec", "PTY stream completed exitCode=" + exitCode + " durationMs=" + (System.currentTimeMillis() - startedAt))
+        sendDone(exitCode)
+    }
+
     private fun streamShellCommand(out: OutputStream, command: String, beforeStart: (() -> Unit)? = null) {
         val t0 = System.currentTimeMillis()
         val normalizedCommand = normalizeShellCommand(command)
@@ -3459,6 +3781,7 @@ def clipboard_set(text):
             } else {
                 activeProcessStopRequested = false
                 activeProcessStarting = true
+                activeProcessUsesPty = false
                 true
             }
         }
@@ -3626,6 +3949,7 @@ def clipboard_set(text):
                     activeProcessStarting = false
                     activeProcessPaused = false
                     activeProcessStopRequested = false
+                    activeProcessUsesPty = false
                 }
                 activeProcessStartedAt.set(0L)
                 try { activeProcessPidFile.delete() } catch (_: Exception) {}
