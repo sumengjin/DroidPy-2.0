@@ -176,6 +176,69 @@ class NativeWorkspaceSession(context: Context) {
         }
     }
 
+
+    /** Rename a project file after committing the active editor draft. */
+    fun renameFile(
+        fileId: String,
+        requestedName: String,
+        currentDraft: NativeEditorDraft,
+        savedAtMillis: Long
+    ): OpenResult {
+        when (val saved = saveDraft(currentDraft, savedAtMillis)) {
+            is SaveResult.Saved -> Unit
+            SaveResult.Conflict -> return OpenResult.Failed("目前檔案版本衝突，草稿已保留")
+            is SaveResult.Failed -> return OpenResult.Failed(saved.reason)
+        }
+        val trimmed = requestedName.trim()
+        val safeName = if (trimmed.endsWith(".py", ignoreCase = true)) trimmed else "$trimmed.py"
+        return when (val renamed = repository.renameFile(fileId, safeName, savedAtMillis)) {
+            is NativeWorkspaceRepository.MutationResult.Updated -> {
+                draftStore.delete()
+                open("")
+            }
+            is NativeWorkspaceRepository.MutationResult.Rejected -> when (renamed.reason) {
+                NativeWorkspaceRepository.MutationRejection.INVALID_NAME -> OpenResult.Failed("檔案名稱無效")
+                NativeWorkspaceRepository.MutationRejection.DUPLICATE_NAME -> OpenResult.Failed("檔案名稱已存在")
+                NativeWorkspaceRepository.MutationRejection.MISSING_FILE -> OpenResult.Failed("找不到指定的 Python 檔案")
+                NativeWorkspaceRepository.MutationRejection.LAST_FILE -> OpenResult.Failed("至少需要保留一個檔案")
+            }
+            is NativeWorkspaceRepository.MutationResult.InvalidSnapshot ->
+                OpenResult.Failed("工作區資料驗證失敗")
+            is NativeWorkspaceRepository.MutationResult.Unavailable ->
+                OpenResult.Failed("無法重新命名 Python 檔案")
+        }
+    }
+
+    /** Delete a project file only after the current editor draft is safely committed. */
+    fun deleteFile(
+        fileId: String,
+        currentDraft: NativeEditorDraft,
+        savedAtMillis: Long
+    ): OpenResult {
+        when (val saved = saveDraft(currentDraft, savedAtMillis)) {
+            is SaveResult.Saved -> Unit
+            SaveResult.Conflict -> return OpenResult.Failed("目前檔案版本衝突，草稿已保留")
+            is SaveResult.Failed -> return OpenResult.Failed(saved.reason)
+        }
+        return when (val deleted = repository.deleteFile(fileId)) {
+            is NativeWorkspaceRepository.MutationResult.Updated -> {
+                draftStore.delete()
+                open("")
+            }
+            is NativeWorkspaceRepository.MutationResult.Rejected -> when (deleted.reason) {
+                NativeWorkspaceRepository.MutationRejection.LAST_FILE ->
+                    OpenResult.Failed("至少需要保留一個檔案，無法刪除最後一個檔案")
+                NativeWorkspaceRepository.MutationRejection.MISSING_FILE ->
+                    OpenResult.Failed("找不到指定的 Python 檔案")
+                else -> OpenResult.Failed("無法刪除 Python 檔案")
+            }
+            is NativeWorkspaceRepository.MutationResult.InvalidSnapshot ->
+                OpenResult.Failed("工作區資料驗證失敗")
+            is NativeWorkspaceRepository.MutationResult.Unavailable ->
+                OpenResult.Failed("無法刪除 Python 檔案")
+        }
+    }
+
     /** Commit only when the editor's original file revision still matches. */
     fun saveDraft(draft: NativeEditorDraft, savedAtMillis: Long): SaveResult {
         if (!draftStore.save(draft)) {
