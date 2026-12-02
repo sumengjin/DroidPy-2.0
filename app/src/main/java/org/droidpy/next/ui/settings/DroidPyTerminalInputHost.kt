@@ -23,13 +23,15 @@ import com.termux.view.TerminalView
 class DroidPyTerminalInputHost(
     context: Context,
     val terminalView: TerminalView,
-    private val sessionProvider: () -> TerminalSession?
+    private val sessionProvider: () -> TerminalSession?,
+    private val inputDispatcher: ((String, String) -> Boolean)? = null
 ) : FrameLayout(context) {
 
     init {
         isFocusable = true
         isFocusableInTouchMode = true
         isClickable = true
+        setBackgroundColor(android.graphics.Color.TRANSPARENT)
         terminalView.isFocusable = false
         terminalView.isFocusableInTouchMode = false
         addView(
@@ -39,6 +41,7 @@ class DroidPyTerminalInputHost(
     }
 
     private fun writeToPty(text: String, source: String): Boolean {
+        if (inputDispatcher?.invoke(text, source) == true) return true
         val session = sessionProvider()
         if (session == null) {
             Log.w(TAG, "input dropped: no attached terminal session source=$source")
