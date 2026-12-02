@@ -38,6 +38,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
+import com.termux.terminal.TextStyle
+import kotlinx.coroutines.channels.Channel
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +101,28 @@ private suspend fun saveBridgeBackup(endpoint: String, token: String): String = 
         val result = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
         if (!result.optBoolean("ok")) error("無法寫入套件備份清單")
         "套件備份已同步：PyPI ${result.optInt("pipPackageCount")} 項，Termux ${result.optInt("pkgPackageCount")} 項。"
+    } finally { connection.disconnect() }
+}
+
+private suspend fun sendTerminalInput(endpoint: String, token: String, text: String): Boolean = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/stdin").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 5000
+        readTimeout = 8000
+        setRequestProperty("X-DroidPy-Token", token)
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        doOutput = true
+    }
+    try {
+        val payload = JSONObject().put("data", text).put("appendNewline", false)
+        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        if (code == 409) return@withContext false
+        if (code !in 200..299) {
+            val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            error("Terminal input failed (HTTP $code): $detail")
+        }
+        true
     } finally { connection.disconnect() }
 }
 
@@ -164,6 +188,8 @@ fun NativeTerminalScreen(
     var loadingLogs by remember { mutableStateOf(false) }
     val terminalViewRef = remember { mutableStateOf<TerminalView?>(null) }
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
+    val terminalInputQueue = remember(bridge) { Channel<Pair<String, String>>(Channel.UNLIMITED) }
+    var lastExternalOutput by remember(bridge) { mutableStateOf("") }
     val controlKeyState = remember { mutableStateOf(false) }
     val altKeyState = remember { mutableStateOf(false) }
     val shiftKeyState = remember { mutableStateOf(false) }
@@ -196,7 +222,10 @@ fun NativeTerminalScreen(
                 if (text.isNotEmpty()) session?.getEmulator()?.paste(text)
             }
             override fun onBell(session: TerminalSession) {}
-            override fun onColorsChanged(session: TerminalSession) { terminalViewRef.value?.postInvalidate() }
+            override fun onColorsChanged(session: TerminalSession) {
+                session.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = android.graphics.Color.TRANSPARENT
+                terminalViewRef.value?.postInvalidate()
+            }
             override fun onTerminalCursorStateChange(state: Boolean) { terminalViewRef.value?.postInvalidate() }
             override fun getTerminalCursorStyle(): Int = TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK
             override fun logError(tag: String, message: String) {}
@@ -264,6 +293,43 @@ fun NativeTerminalScreen(
         onDispose { session?.let(bridge::finishNativeTerminalSession) }
     }
 
+    LaunchedEffect(session, endpoint, token) {
+        val activeSession = session ?: return@LaunchedEffect
+        for ((input, source) in terminalInputQueue) {
+            try {
+                val deliveredToRunningScript = sendTerminalInput(endpoint, token, input)
+                if (deliveredToRunningScript) {
+                    val emulator = activeSession.getEmulator()
+                    val echo = input.replace("\r\n", "\n").replace('\r', '\n').toByteArray(Charsets.UTF_8)
+                    if (echo.isNotEmpty()) emulator.append(echo, echo.size)
+                    terminalViewRef.value?.onScreenUpdated()
+                } else {
+                    val normalized = input.replace("\r\n", "\n").replace('\n', '\r')
+                    val bytes = normalized.toByteArray(Charsets.UTF_8)
+                    if (bytes.isNotEmpty() && activeSession.getPid() > 0) activeSession.write(bytes, 0, bytes.size)
+                }
+            } catch (error: Exception) {
+                errorText = "輸入傳送失敗（$source）：${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+    }
+
+    LaunchedEffect(session, externalOutput) {
+        val activeSession = session ?: return@LaunchedEffect
+        val previous = lastExternalOutput
+        val delta = if (externalOutput.startsWith(previous)) {
+            externalOutput.removePrefix(previous)
+        } else {
+            "\r\n[DroidPy] 輸出記錄已更新\r\n" + externalOutput
+        }
+        if (delta.isNotEmpty()) {
+            val bytes = delta.toByteArray(Charsets.UTF_8)
+            activeSession.getEmulator().append(bytes, bytes.size)
+            terminalViewRef.value?.onScreenUpdated()
+        }
+        lastExternalOutput = externalOutput
+    }
+
     LaunchedEffect(session) {
         val activeSession = session ?: return@LaunchedEffect
         while (true) {
@@ -288,6 +354,9 @@ fun NativeTerminalScreen(
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleLarge)
                     Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (packageOutput.isNotBlank()) {
+                        Text(packageOutput, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -349,26 +418,19 @@ fun NativeTerminalScreen(
                 TextButton(onClick = { session?.let { val b = byteArrayOf(27, 91, 68); it.write(b, 0, b.size) } }) { Text("←") }
                 TextButton(onClick = { session?.let { val b = byteArrayOf(27, 91, 67); it.write(b, 0, b.size) } }) { Text("→") }
             }
-            if (externalOutput.isNotBlank() || packageOutput.isNotBlank()) {
-                Text(
-                    listOf(externalOutput, packageOutput).filter { it.isNotBlank() }.joinToString("\n"),
-
-                    modifier = Modifier.fillMaxWidth().weight(0.32f)
-                        .verticalScroll(rememberScrollState()),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            AndroidView(
+AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 factory = { viewContext ->
                     val terminalView = TerminalView(viewContext, null).apply {
                         setTerminalViewClient(viewClient)
                         setTextSize(14)
                         setTypeface(Typeface.MONOSPACE)
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         isClickable = true
                     }
-                    val host = DroidPyTerminalInputHost(viewContext, terminalView) { session }
+                    val host = DroidPyTerminalInputHost(viewContext, terminalView, { session }) { text, source ->
+                        terminalInputQueue.trySend(text to source).isSuccess
+                    }.apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
                     terminalViewRef.value = terminalView
                     terminalInputHostRef.value = host
                     try {
@@ -377,6 +439,7 @@ fun NativeTerminalScreen(
                             errorText = busyLabel
                         } else {
                             session = created
+                            created.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = android.graphics.Color.TRANSPARENT
                             terminalView.attachSession(created)
                         }
                     } catch (error: Exception) {
