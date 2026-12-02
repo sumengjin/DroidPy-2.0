@@ -217,7 +217,7 @@ class EmbeddedTermuxBridge(
 
     /**
      * Create a real Termux PTY-backed shell session. The TerminalView owns rendering and
-     * keyboard/IME input; this bridge owns the shared process reservation and lifecycle.
+     * keyboard/IME input; this bridge owns the terminal session lifecycle independently from streamed Python execution.
      */
     fun createNativeTerminalSession(client: TerminalSessionClient): TerminalSession? {
         val reserved = synchronized(activeProcessLock) {
@@ -277,18 +277,14 @@ class EmbeddedTermuxBridge(
      */
     fun registerNativeTerminalPid(session: TerminalSession, pid: Int) {
         if (pid <= 0) return
-        val stopRequested = synchronized(activeProcessLock) {
-            if (activeTerminalSession !== session) {
-                false
-            } else {
+        synchronized(activeProcessLock) {
+            if (activeTerminalSession === session) {
                 activeTerminalStarting = false
                 activeTerminalPidFile.parentFile?.mkdirs()
                 activeTerminalPidFile.writeText(pid.toString(), Charsets.US_ASCII)
-                false
             }
         }
         appendNativeLog("Terminal", "Native PTY shell PID registered pid=$pid")
-        if (stopRequested) signalProcessTree(activeTerminalPidFile, 9)
     }
 
     fun finishNativeTerminalSession(session: TerminalSession) {
@@ -1331,7 +1327,7 @@ def clipboard_set(text):
                             val stat = File(entry, "stat").readText()
                             val rp = stat.lastIndexOf(')')
                             if (rp > 0) {
-                                val fields = stat.substring(rp + 2).split(' ')
+                            val fields = stat.substring(closeParen + 2).trim().split(Regex("""\s+"""))
                                 val ppid = fields.getOrNull(1)?.toIntOrNull()
                                 if (ppid == parentPid && childPid !in out) {
                                     collectDescendants(childPid, out)
