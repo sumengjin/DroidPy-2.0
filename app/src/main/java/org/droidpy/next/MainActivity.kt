@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
@@ -275,10 +276,19 @@ private fun DynamicSceneBackground(scene: ScenePreset) {
             currentTime = java.time.LocalDateTime.now()
         }
     }
+    // Drive the atmosphere from the display frame clock instead of a 50 ms timer.
+    // This avoids timer drift and keeps wind, rain, water and particles moving continuously.
+    // The effect is cancelled automatically when this background leaves composition.
     LaunchedEffect(Unit) {
+        var previousFrame = 0L
         while (true) {
-            delay(50)
-            elapsed += 0.05f
+            val frameNanos = withFrameNanos { it }
+            if (previousFrame != 0L) {
+                val deltaSeconds = ((frameNanos - previousFrame) / 1_000_000_000f)
+                    .coerceIn(0f, 0.05f)
+                elapsed += deltaSeconds
+            }
+            previousFrame = frameNanos
         }
     }
 
