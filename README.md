@@ -20,7 +20,7 @@ GitHub Actions builds a signed Release APK on pushes to `main`. The Beta APK is 
 
 ## Restoration status
 
-The v1.2.42 native workspace persistence, crash-safe editor draft recovery, script backup, navigation state, gesture coordinator, and theme foundation have been ported into this clean native project. UI integration and runtime wiring remain active work; the current Run action is still a placeholder and does not execute Python yet.
+The v1.2.42 native workspace persistence, crash-safe editor draft recovery, script backup, navigation state, gesture coordinator, and theme foundation have been ported into this clean native project. UI integration and runtime wiring remain active work; the native PTY terminal and Termux bootstrap are now being restored; the Run action still needs its run-stream wiring and first-run Python initialization.
 
 ## Product direction
 
