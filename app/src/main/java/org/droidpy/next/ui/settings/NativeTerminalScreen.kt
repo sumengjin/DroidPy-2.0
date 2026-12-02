@@ -358,7 +358,7 @@ fun NativeTerminalScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = packageTarget.isNotBlank() && session != null,
+                    enabled = Regex("[A-Za-z0-9][A-Za-z0-9_.+:-]{0,127}").matches(packageTarget.trim()) && session?.getPid()?.let { it > 0 } == true,
                     onClick = {
                         val target = packageTarget.trim()
                         val active = session
