@@ -2442,6 +2442,32 @@ def clipboard_set(text):
                     }
                 }
 
+                method == "POST" && path == "/interrupt" -> {
+                    val executionIsActive = activeProcess?.isAlive == true || activeProcessStarting
+                    val interrupted = if (executionIsActive) {
+                        signalProcessTree(activeProcessPidFile, 2)
+                    } else {
+                        val terminalSession = activeTerminalSession
+                        if (terminalSession != null && terminalSession.getPid() > 0) {
+                            try {
+                                val interruptByte = byteArrayOf(3)
+                                terminalSession.write(interruptByte, 0, interruptByte.size)
+                                true
+                            } catch (_: Exception) {
+                                false
+                            }
+                        } else false
+                    }
+                    appendNativeLog("Exec", "Interrupt request delivered=$interrupted target=${if (executionIsActive) "script" else "pty"}")
+                    writeJson(
+                        out,
+                        if (interrupted) 200 else 409,
+                        JSONObject()
+                            .put("ok", interrupted)
+                            .put("error", if (interrupted) "" else "目前沒有可中斷的執行程序或終端機工作階段")
+                    )
+                }
+
                 method == "POST" && (path == "/pause" || path == "/resume") -> {
                     val shouldPause = path == "/pause"
                     val changed = signalActiveProcess(if (shouldPause) 19 else 18)
