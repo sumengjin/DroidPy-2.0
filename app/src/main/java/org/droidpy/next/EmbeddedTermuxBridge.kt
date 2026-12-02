@@ -2165,11 +2165,15 @@ def clipboard_set(text):
                     // A runnable binary alone is not proof that DroidPy's Python
                     // environment has been initialized. Require both a registered,
                     // fully-installed Termux package and a successful interpreter probe.
+                    // The embedded Termux prefix and workspace live in app-private storage.
+                    // Android 11+ all-files access is NOT required to execute Python there.
+                    // Keep external-storage permission as a separate capability; never let
+                    // its absence make an otherwise healthy private Python runtime unusable.
                     val storageAccessGranted = hasRequiredStorageAccess()
                     val pythonInitialized = isPythonEnvironmentInitialized()
-                    val pythonPackageInstalled = storageAccessGranted && pythonInitialized && isPythonPackageInstalled()
+                    val pythonPackageInstalled = pythonInitialized && isPythonPackageInstalled()
                     val pythonVersion = if (pythonPackageInstalled) probePythonVersion() else null
-                    val hasPython = storageAccessGranted && pythonInitialized && pythonPackageInstalled && pythonVersion != null
+                    val hasPython = pythonInitialized && pythonPackageInstalled && pythonVersion != null
 
                     val pipInventory = collectInstalledPipInventory()
                     val pipList = pipInventory.names
