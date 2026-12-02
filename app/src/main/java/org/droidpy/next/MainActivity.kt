@@ -1490,6 +1490,45 @@ private fun DynamicSceneBackground(scene: ScenePreset) {
     }
 }
 
+private class PythonSyntaxTransformation(
+    private val keywordColor: Color,
+    private val stringColor: Color,
+    private val numberColor: Color,
+    private val commentColor: Color,
+    private val builtinColor: Color
+) : androidx.compose.ui.text.input.VisualTransformation {
+    private val tokens = Regex(
+        "(?s)(\\\"\\\"\\\".*?\\\"\\\"\\\"|''' .*? '''|\\\"(?:\\\\\\\\.|[^\\\"\\\\\\\\])*\\\"|'(?:\\\\\\\\.|[^'\\\\\\\\])*')|(#.*)|\\\\b(?:False|True|None)\\\\b|\\\\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\\\\b|\\\\b\\\\d+(?:\\\\.\\\\d+)?\\\\b|\\\\b(?:print|len|range|str|int|float|list|dict|set|tuple|bool|open|enumerate|zip|map|filter|sum|min|max|abs|super|self)\\\\b"
+    )
+
+    override fun filter(text: androidx.compose.ui.text.AnnotatedString): androidx.compose.ui.text.input.TransformedText {
+        val output = androidx.compose.ui.text.buildAnnotatedString {
+            var cursor = 0
+            tokens.findAll(text.text).forEach { match ->
+                if (match.range.first > cursor) append(text.text.substring(cursor, match.range.first))
+                val token = match.value
+                val color = when {
+                    match.groups[1] != null -> stringColor
+                    match.groups[2] != null -> commentColor
+                    token == "True" || token == "False" || token == "None" -> numberColor
+                    token.firstOrNull()?.isDigit() == true -> numberColor
+                    token in setOf("print", "len", "range", "str", "int", "float", "list", "dict", "set", "tuple", "bool", "open", "enumerate", "zip", "map", "filter", "sum", "min", "max", "abs", "super", "self") -> builtinColor
+                    else -> keywordColor
+                }
+                pushStyle(androidx.compose.ui.text.SpanStyle(color = color))
+                append(token)
+                pop()
+                cursor = match.range.last + 1
+            }
+            if (cursor < text.length) append(text.text.substring(cursor))
+        }
+        return androidx.compose.ui.text.input.TransformedText(
+            output,
+            androidx.compose.ui.text.input.OffsetMapping.Identity
+        )
+    }
+}
+
 @Composable
 private fun EditorPane(
     source: String,
@@ -1525,6 +1564,19 @@ private fun EditorPane(
     var useRegex by remember { mutableStateOf(false) }
     var wholeWord by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf("") }
+    val syntaxColors = MaterialTheme.colorScheme
+    val syntaxTransformation = remember(
+        syntaxColors.primary, syntaxColors.secondary, syntaxColors.tertiary,
+        syntaxColors.onSurfaceVariant, syntaxColors.onSurface
+    ) {
+        PythonSyntaxTransformation(
+            keywordColor = syntaxColors.primary,
+            stringColor = syntaxColors.secondary,
+            numberColor = syntaxColors.tertiary,
+            commentColor = syntaxColors.onSurfaceVariant,
+            builtinColor = syntaxColors.onSurface
+        )
+    }
 
     WorkspacePane(title = "編輯器", opacity = opacity, modifier = modifier) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1578,6 +1630,7 @@ private fun EditorPane(
                     fontSize = editorFontSize.sp
                 ),
                 placeholder = { Text("Python 程式碼") },
+                visualTransformation = syntaxTransformation,
                 singleLine = false,
                 colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Color.Transparent,
