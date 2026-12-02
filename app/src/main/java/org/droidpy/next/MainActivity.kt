@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -175,8 +177,9 @@ private fun WorkspaceFoundation(
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f),
                             style = MaterialTheme.typography.labelMedium)
                     }
-                    Button(onClick = { terminal += "\n尚未執行：Python runtime 尚未接入。" }) {
-                        Text("執行")
+                    TextButton(onClick = { terminal += "\n尚未執行：Python runtime 尚未接入。" }) {
+                        Text("▶  執行", color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -186,8 +189,11 @@ private fun WorkspaceFoundation(
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     ThemePreset.entries.forEach { item ->
-                        FilterChip(selected = preset == item, onClick = { onPresetChange(item) },
-                            label = { Text(item.label) })
+                        AppearanceChoice(
+                            label = item.label,
+                            selected = preset == item,
+                            onClick = { onPresetChange(item) }
+                        )
                     }
                 }
 
@@ -203,8 +209,11 @@ private fun WorkspaceFoundation(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         ScenePreset.entries.forEach { item ->
-                            FilterChip(selected = scenePreset == item, onClick = { onSceneChange(item) },
-                                label = { Text(item.label) })
+                            AppearanceChoice(
+                                label = item.label,
+                                selected = scenePreset == item,
+                                onClick = { onSceneChange(item) }
+                            )
                         }
                     }
                 }
@@ -235,8 +244,8 @@ private fun WorkspaceFoundation(
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        FilterChip(selected = showEditor, onClick = { showEditor = true }, label = { Text("編輯器") })
-                        FilterChip(selected = !showEditor, onClick = { showEditor = false }, label = { Text("終端機") })
+                        AppearanceChoice("編輯器", showEditor) { showEditor = true }
+                        AppearanceChoice("終端機", !showEditor) { showEditor = false }
                     }
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
                         if (showEditor) {
@@ -522,6 +531,27 @@ private fun TerminalPane(
 }
 
 @Composable
+private fun AppearanceChoice(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val textColor = MaterialTheme.colorScheme.onBackground
+    Text(
+        text = label,
+        color = if (selected) accent else textColor.copy(alpha = 0.82f),
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+            .background(if (selected) accent.copy(alpha = 0.17f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 8.dp)
+    )
+}
+
+@Composable
 private fun WorkspacePane(
     title: String,
     opacity: Float,
@@ -529,12 +559,16 @@ private fun WorkspacePane(
     content: @Composable () -> Unit
 ) {
     Column(
-        modifier = modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = opacity))
+        modifier = modifier
+            .background(
+                MaterialTheme.colorScheme.surface.copy(alpha = opacity.coerceIn(0f, 1f)),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+            )
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(title, color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Box(modifier = Modifier.weight(1f)) { content() }
     }
 }
