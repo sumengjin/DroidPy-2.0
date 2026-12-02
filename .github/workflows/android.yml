@@ -77,12 +77,12 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build signed APK
-        run: gradle --no-daemon :app:assembleRelease
+        run: gradle --no-daemon :app:assembleBetaRelease
 
       - name: Verify APK signature
         run: |
           set -euo pipefail
-          APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
+          APK=$(find app/build/outputs/apk/beta/release -maxdepth 1 -name '*.apk' -print -quit)
           test -n "$APK"
           APKSIGNER=$(find "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -type f -name apksigner -perm -u+x | sort -V | tail -n1)
           "$APKSIGNER" verify --verbose --print-certs "$APK"
