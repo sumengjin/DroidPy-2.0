@@ -458,6 +458,7 @@ private fun WorkspaceFoundation(
         mutableStateOf("DroidPy 原生工作空間已啟動。\n${org.droidpy.next.BuildConfig.VERSION_NAME} · Termux Python")
     }
     var isRunning by remember { mutableStateOf(false) }
+    var isPaused by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
     var showEditor by remember { mutableStateOf(true) }
     var tabletSplitEnabled by remember { mutableStateOf(true) }
@@ -556,6 +557,26 @@ private fun WorkspaceFoundation(
                             }
                         }
                     ) { Text("儲存", color = MaterialTheme.colorScheme.onBackground) }
+                    if (isRunning) {
+                        TextButton(
+                            onClick = {
+                                saveScope.launch {
+                                    try {
+                                        val nextPaused = !isPaused
+                                        postNativeBridge(
+                                            termuxRuntimeManager.endpoint,
+                                            termuxRuntimeManager.token,
+                                            if (nextPaused) "/pause" else "/resume"
+                                        )
+                                        isPaused = nextPaused
+                                        terminal += if (nextPaused) "\n[DroidPy] 已暫停執行。\n" else "\n[DroidPy] 已繼續執行。\n"
+                                    } catch (error: Exception) {
+                                        terminal += "\n[DroidPy] 暫停／繼續失敗：${error.message}\n"
+                                    }
+                                }
+                            }
+                        ) { Text(if (isPaused) "▶ 繼續" else "Ⅱ 暫停", color = MaterialTheme.colorScheme.onBackground) }
+                    }
                     TextButton(
                         enabled = isRunning || (termuxBridge != null && workspaceState != null),
                         onClick = {
@@ -574,6 +595,7 @@ private fun WorkspaceFoundation(
                                     terminal += "\n[DroidPy] Termux 尚未就緒，無法執行。\n"
                                 } else {
                                     isRunning = true
+                                    isPaused = false
                                     terminal += "\n[DroidPy] 正在執行 ${draft.fileName}…\n"
                                     saveScope.launch {
                                         try {
@@ -598,7 +620,7 @@ private fun WorkspaceFoundation(
                                             terminal += "\n[DroidPy] 程式結束，Exit code: $exitCode\n"
                                         } catch (error: Exception) {
                                             terminal += "\n[DroidPy] 執行失敗：${error.message ?: error.javaClass.simpleName}\n"
-                                        } finally { isRunning = false }
+                                        } finally { isRunning = false; isPaused = false }
                                     }
                                 }
                             }
