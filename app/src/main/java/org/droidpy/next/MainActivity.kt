@@ -1502,6 +1502,14 @@ private fun EditorPane(
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    var editorValue by remember(source) {
+        mutableStateOf(
+            androidx.compose.ui.text.input.TextFieldValue(
+                text = source,
+                selection = androidx.compose.ui.text.TextRange(source.length)
+            )
+        )
+    }
     var showSearchReplace by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
     var replaceText by remember { mutableStateOf("") }
@@ -1535,15 +1543,27 @@ private fun EditorPane(
                     listOf("()", "[]", "{}", ":", "=", "==", "->", "#", "⇥").forEach { symbol ->
                         TextButton(onClick = {
                             val insertion = if (symbol == "⇥") " ".repeat(editorTabSize) else symbol
-                            onSourceChange(source + insertion)
+                            val current = editorValue
+                            val start = current.selection.min.coerceIn(0, current.text.length)
+                            val end = current.selection.max.coerceIn(start, current.text.length)
+                            val updatedText = current.text.replaceRange(start, end, insertion)
+                            val cursor = start + insertion.length
+                            editorValue = androidx.compose.ui.text.input.TextFieldValue(
+                                text = updatedText,
+                                selection = androidx.compose.ui.text.TextRange(cursor)
+                            )
+                            onSourceChange(updatedText)
                             focusRequester.requestFocus()
                         }) { Text(symbol) }
                     }
                 }
             }
             OutlinedTextField(
-                value = source,
-                onValueChange = onSourceChange,
+                value = editorValue,
+                onValueChange = {
+                    editorValue = it
+                    onSourceChange(it.text)
+                },
                 modifier = Modifier.fillMaxSize().focusRequester(focusRequester),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onBackground,
