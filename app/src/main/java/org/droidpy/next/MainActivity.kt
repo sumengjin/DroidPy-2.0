@@ -314,7 +314,7 @@ private fun WorkspaceFoundation(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     var terminal by remember {
-        mutableStateOf("DroidPy 原生工作空間已啟動。\\n${org.droidpy.next.BuildConfig.VERSION_NAME} · Termux Python")
+        mutableStateOf("DroidPy 原生工作空間已啟動。\n${org.droidpy.next.BuildConfig.VERSION_NAME} · Termux Python")
     }
     var isRunning by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
