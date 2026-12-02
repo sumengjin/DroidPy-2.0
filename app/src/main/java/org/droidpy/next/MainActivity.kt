@@ -799,11 +799,11 @@ private fun WorkspaceFoundation(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         val intent = Intent(
                             Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                            Uri.parse("package:$packageName")
+                            Uri.parse("package:${appContext.packageName}")
                         )
-                        try { startActivity(intent) }
+                        try { appContext.startActivity(intent) }
                         catch (_: Exception) {
-                            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                            appContext.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
                         }
                     }
                 },
