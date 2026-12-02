@@ -122,10 +122,12 @@ private suspend fun streamNativePython(
             error("Python 執行請求失敗（HTTP $code）：$detail")
         }
         var exitCode = -1
-        connection.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
-            lines.forEach { line ->
-                if (line.isBlank()) return@forEach
-                val event = try { JSONObject(line) } catch (_: Exception) { return@forEach }
+        val reader = connection.inputStream.bufferedReader(Charsets.UTF_8)
+        try {
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isBlank()) continue
+                val event = try { JSONObject(line) } catch (_: Exception) { continue }
                 when (event.optString("type")) {
                     "stdout" -> {
                         val output = event.optString("data")
@@ -134,6 +136,8 @@ private suspend fun streamNativePython(
                     "done" -> exitCode = event.optInt("exitCode", -1)
                 }
             }
+        } finally {
+            reader.close()
         }
         exitCode
     } finally { connection.disconnect() }
@@ -392,7 +396,7 @@ private fun WorkspaceFoundation(
                                             JSONArray(),
                                             path = "/initialize-python"
                                         ) { output -> terminal = (terminal + output).takeLast(120000) }
-                                        terminal += "\n[DroidPy] Python 初始化完成，Exit code: $exitCode\n"
+                                        terminal += if (exitCode == 0) "\n[DroidPy] Python 初始化成功。Exit code: 0\n" else "\n[DroidPy] Python 初始化未完成。Exit code: $exitCode\n"
                                     } catch (error: Exception) {
                                         terminal += "\n[DroidPy] Python 初始化失敗：${error.message ?: error.javaClass.simpleName}\n"
                                     } finally { isRunning = false }
