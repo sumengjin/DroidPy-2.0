@@ -366,6 +366,7 @@ private fun WorkspaceFoundation(
     var isRunning by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
     var showEditor by remember { mutableStateOf(true) }
+    var tabletSplitEnabled by remember { mutableStateOf(true) }
     var splitRatio by remember { mutableStateOf(0.54f) }
     val dividerLineColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f)
     val dividerHandleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.46f)
@@ -396,22 +397,51 @@ private fun WorkspaceFoundation(
                     ) {
                         Text("⚙", color = MaterialTheme.colorScheme.onBackground, fontSize = 23.sp)
                     }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
-                    ) {
-                        Text(
-                            if (isWide) "DroidPy" else if (showEditor) "編輯器" else "終端機",
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            "${workspaceState?.draft?.fileName ?: "main.py"} · $editorStatus",
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1
-                        )
+                    if (!isWide) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                if (showEditor) "編輯器" else "終端機",
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "${workspaceState?.draft?.fileName ?: "main.py"} · $editorStatus",
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
+                                TextButton(onClick = {
+                                    when (index) {
+                                        0 -> showEditor = true
+                                        1 -> showEditor = false
+                                        2 -> {
+                                            settingsInitialCategory = "專案檔案"
+                                            showSettings = true
+                                        }
+                                        3 -> showCrawlerBrowser = true
+                                    }
+                                }) {
+                                    Text(label, color = if ((index == 0 && showEditor) || (index == 1 && !showEditor))
+                                        MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground)
+                                }
+                            }
+                            TextButton(onClick = { tabletSplitEnabled = !tabletSplitEnabled }) {
+                                Text(if (tabletSplitEnabled) "單窗" else "分割",
+                                    color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                     }
                     TextButton(
                         enabled = workspaceState != null,
@@ -529,7 +559,7 @@ private fun WorkspaceFoundation(
                     }
                 }
 
-                if (isWide) {
+                if (isWide && tabletSplitEnabled) {
                     BoxWithConstraints(
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)
                     ) {
@@ -576,14 +606,22 @@ private fun WorkspaceFoundation(
                             )
                         }
                     }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AppearanceChoice("編輯器", showEditor) { showEditor = true }
-                        AppearanceChoice("終端機", !showEditor) { showEditor = false }
+                } else if (isWide) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
+                        if (showEditor) {
+                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize())
+                        } else {
+                            RuntimeTerminalPane(
+                                bridge = termuxBridge,
+                                runtimeManager = termuxRuntimeManager,
+                                runtimeStatus = termuxRuntimeStatus,
+                                externalOutput = terminal,
+                                transparency = paneOpacity,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
+                } else {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
                         if (showEditor) {
                             EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize())
