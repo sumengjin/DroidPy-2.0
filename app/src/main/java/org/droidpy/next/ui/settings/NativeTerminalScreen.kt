@@ -77,6 +77,7 @@ fun NativeTerminalScreen(
     bridge: EmbeddedTermuxBridge,
     endpoint: String,
     token: String,
+    externalOutput: String = "",
     locale: String,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -269,6 +270,15 @@ fun NativeTerminalScreen(
                 TextButton(onClick = { session?.let { val b = byteArrayOf(27, 91, 66); it.write(b, 0, b.size) } }) { Text("↓") }
                 TextButton(onClick = { session?.let { val b = byteArrayOf(27, 91, 68); it.write(b, 0, b.size) } }) { Text("←") }
                 TextButton(onClick = { session?.let { val b = byteArrayOf(27, 91, 67); it.write(b, 0, b.size) } }) { Text("→") }
+            }
+            if (externalOutput.isNotBlank()) {
+                Text(
+                    externalOutput,
+                    modifier = Modifier.fillMaxWidth().weight(0.32f)
+                        .verticalScroll(rememberScrollState()),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
             AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
