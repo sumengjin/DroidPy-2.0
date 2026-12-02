@@ -16,7 +16,7 @@ internal class NativeMapleLeafLayer {
     private val leafCount = 22
     private val segments = 60
     private val stride = 5
-    private val vertexCount = leafCount * segments * 3
+    private val vertexCount = leafCount * (segments * 3 + 6)
     private val frameData = FloatArray(vertexCount * stride)
     private val buffer: FloatBuffer = ByteBuffer.allocateDirect(vertexCount * stride * 4)
         .order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -87,6 +87,15 @@ internal class NativeMapleLeafLayer {
                 offset = putVertex(offset, cx, cy, cos(a0) * r0, sin(a0) * r0, size, c, s, tilt, aspect, tone)
                 offset = putVertex(offset, cx, cy, cos(a1) * r1, sin(a1) * r1, size, c, s, tilt, aspect, tone)
             }
+            // Short tapered petiole, aligned with the leaf's lower axis.
+            val stemHalfWidth = 0.008f * size
+            val stemLength = 0.30f * size
+            offset = putStemVertex(offset, cx, cy, -stemHalfWidth, -stemLength, c, s, aspect)
+            offset = putStemVertex(offset, cx, cy, stemHalfWidth, -stemLength, c, s, aspect)
+            offset = putStemVertex(offset, cx, cy, -stemHalfWidth * 0.55f, 0.015f * size, c, s, aspect)
+            offset = putStemVertex(offset, cx, cy, stemHalfWidth, -stemLength, c, s, aspect)
+            offset = putStemVertex(offset, cx, cy, stemHalfWidth * 0.55f, 0.015f * size, c, s, aspect)
+            offset = putStemVertex(offset, cx, cy, -stemHalfWidth * 0.55f, 0.015f * size, c, s, aspect)
         }
         buffer.clear()
         buffer.put(frameData, 0, offset)
@@ -134,6 +143,20 @@ internal class NativeMapleLeafLayer {
         return start + stride
     }
 
+    private fun putStemVertex(
+        start: Int, cx: Float, cy: Float, x: Float, y: Float,
+        c: Float, s: Float, aspect: Float
+    ): Int {
+        val px = cx + (x * c - y * s) / maxOf(aspect, 0.5f)
+        val py = cy + x * s + y * c
+        frameData[start] = px
+        frameData[start + 1] = py
+        frameData[start + 2] = 0f
+        frameData[start + 3] = 0f
+        frameData[start + 4] = -1f
+        return start + stride
+    }
+
     private fun compile(type: Int, source: String): Int {
         val shader = GLES20.glCreateShader(type)
         GLES20.glShaderSource(shader, source)
@@ -169,6 +192,10 @@ internal class NativeMapleLeafLayer {
             varying float vTone;
             uniform float uTime;
             void main() {
+                if (vTone < -0.5) {
+                    gl_FragColor = vec4(0.24, 0.095, 0.035, 0.96);
+                    return;
+                }
                 float edge = smoothstep(0.0, 0.08, vUv.x) *
                              (1.0 - smoothstep(0.92, 1.0, vUv.x)) *
                              smoothstep(0.0, 0.08, vUv.y) *
