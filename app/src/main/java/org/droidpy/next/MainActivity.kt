@@ -1550,7 +1550,16 @@ private fun EditorPane(
                     fontSize = editorFontSize.sp
                 ),
                 placeholder = { Text("Python 程式碼") },
-                singleLine = false
+                singleLine = false,
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                    disabledBorderColor = Color.Transparent,
+                    errorBorderColor = Color.Transparent,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent
+                )
             )
         }
     }
