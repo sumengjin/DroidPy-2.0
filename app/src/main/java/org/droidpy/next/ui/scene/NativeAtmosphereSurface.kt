@@ -77,6 +77,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     private var resolutionHandle = 0
     private var timeHandle = 0
     private var seasonHandle = 0
+    private var solarHourHandle = 0
     private var startedAt = 0L
     private lateinit var vertices: FloatBuffer
 
@@ -90,6 +91,12 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         val vertex = compileShader(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
         val fragment = compileShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SHADER)
+        if (vertex == 0 || fragment == 0) {
+            if (vertex != 0) GLES20.glDeleteShader(vertex)
+            if (fragment != 0) GLES20.glDeleteShader(fragment)
+            android.util.Log.e("DroidPyAtmosphere", "Atmosphere shaders unavailable; keeping the app usable without the animated backdrop.")
+            return
+        }
         program = GLES20.glCreateProgram().also {
             GLES20.glAttachShader(it, vertex)
             GLES20.glAttachShader(it, fragment)
@@ -108,6 +115,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         resolutionHandle = GLES20.glGetUniformLocation(program, "uResolution")
         timeHandle = GLES20.glGetUniformLocation(program, "uTime")
         seasonHandle = GLES20.glGetUniformLocation(program, "uSeason")
+        solarHourHandle = GLES20.glGetUniformLocation(program, "uSolarHour")
         val data = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
         vertices = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().apply { put(data); position(0) }
@@ -126,7 +134,16 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
         GLES20.glUniform2f(resolutionHandle, viewport[2].toFloat(), viewport[3].toFloat())
         GLES20.glUniform1f(timeHandle, (System.nanoTime() - startedAt) / 1_000_000_000f)
-        GLES20.glUniform1f(seasonHandle, season.toFloat())
+        val localNow = java.time.LocalDateTime.now()
+        val activeSeason = if (season == 0) when (localNow.monthValue) {
+            in 3..5 -> 1
+            in 6..8 -> 2
+            in 9..11 -> 3
+            else -> 4
+        } else season
+        val localHour = localNow.hour + localNow.minute / 60f + localNow.second / 3600f
+        GLES20.glUniform1f(seasonHandle, activeSeason.toFloat())
+        GLES20.glUniform1f(solarHourHandle, localHour)
         val position = GLES20.glGetAttribLocation(program, "aPosition")
         GLES20.glEnableVertexAttribArray(position)
         GLES20.glVertexAttribPointer(position, 2, GLES20.GL_FLOAT, false, 8, vertices)
@@ -143,7 +160,8 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         if (status[0] == 0) {
             val error = GLES20.glGetShaderInfoLog(shader)
             GLES20.glDeleteShader(shader)
-            throw IllegalStateException("OpenGL shader compilation failed: $error")
+            android.util.Log.e("DroidPyAtmosphere", "OpenGL shader compilation failed: $error")
+            return 0
         }
         return shader
     }
@@ -164,6 +182,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
             uniform vec2 uResolution;
             uniform float uTime;
             uniform float uSeason;
+            uniform float uSolarHour;
 
             float hash(vec2 p) {
                 p = fract(p * vec2(123.34, 456.21));
@@ -188,7 +207,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
             void main() {
                 vec2 uv = vUv;
                 float aspect = uResolution.x / max(uResolution.y, 1.0);
-                float hour = mod(uTime / 180.0 + 13.0, 24.0);
+                float hour = uSolarHour;
                 float daylight = smoothstep(4.5, 8.0, hour) * (1.0 - smoothstep(17.0, 21.0, hour));
                 float twilight = max(1.0 - smoothstep(5.0, 9.0, hour), smoothstep(16.0, 20.0, hour));
                 vec3 zenith = mix(vec3(0.018, 0.035, 0.095), vec3(0.18, 0.38, 0.60), daylight);
