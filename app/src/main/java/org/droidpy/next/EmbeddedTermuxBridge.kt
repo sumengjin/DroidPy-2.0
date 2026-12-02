@@ -2425,7 +2425,9 @@ def clipboard_set(text):
                 }
 
                 method == "POST" && path == "/stdin" -> {
-                    val data = bodyJson.optString("data", "") + "\n"
+                    val rawData = bodyJson.optString("data", "")
+                    val normalizedData = rawData.replace("\r\n", "\n").replace('\r', '\n')
+                    val data = normalizedData + if (bodyJson.optBoolean("appendNewline", true)) "\n" else ""
                     val proc = activeProcess
                     if (proc == null) {
                         writeJson(out, 409, JSONObject().put("error", "No active process"))
