@@ -79,6 +79,27 @@ private suspend fun fetchBridgeLogs(endpoint: String, token: String): String = w
     }
 }
 
+
+
+private suspend fun saveBridgeBackup(endpoint: String, token: String): String = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/backup/save").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 10000
+        readTimeout = 90000
+        setRequestProperty("X-DroidPy-Token", token)
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        doOutput = true
+    }
+    try {
+        connection.outputStream.use { it.write(JSONObject().toString().toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        if (code !in 200..299) error("套件備份失敗（HTTP $code）")
+        val result = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+        if (!result.optBoolean("ok")) error("無法寫入套件備份清單")
+        "套件備份已同步：PyPI ${result.optInt("pipPackageCount")} 項，Termux ${result.optInt("pkgPackageCount")} 項。"
+    } finally { connection.disconnect() }
+}
+
 private suspend fun terminalControl(endpoint: String, token: String, path: String) = withContext(Dispatchers.IO) {
     val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
@@ -271,6 +292,13 @@ fun NativeTerminalScreen(
                 TextButton(onClick = { showPackageDialog = true }) {
                     Text(if (zh) "套件" else if (ja) "パッケージ" else "Packages")
                 }
+                TextButton(onClick = {
+                    scope.launch {
+                        packageOutput = "[DroidPy] 正在同步套件備份…"
+                        try { packageOutput = saveBridgeBackup(endpoint, token) }
+                        catch (error: Exception) { packageOutput = "套件備份失敗：${error.message}" }
+                    }
+                }) { Text("備份") }
                 TextButton(onClick = {
                     showLogsDialog = true
                     loadingLogs = true
