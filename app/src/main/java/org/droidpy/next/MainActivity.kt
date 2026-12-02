@@ -1545,24 +1545,16 @@ private fun EditorPane(
                     }
                 }
             }
-            BasicTextField(
+            OutlinedTextField(
                 value = source,
                 onValueChange = onSourceChange,
                 modifier = Modifier.fillMaxSize().focusRequester(focusRequester),
-                softWrap = editorWordWrap,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = editorFontSize.sp
                 ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                decorationBox = { innerTextField ->
-                    Box(Modifier.fillMaxSize()) {
-                        if (source.isEmpty()) {
-                            Text("Python 程式碼", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.48f))
-                        }
-                        innerTextField()
-                    }
-                }
+                placeholder = { Text("Python 程式碼") },
+                singleLine = false
             )
         }
     }
