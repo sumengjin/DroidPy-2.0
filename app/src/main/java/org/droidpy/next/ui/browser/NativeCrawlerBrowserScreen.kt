@@ -142,7 +142,7 @@ fun NativeCrawlerBrowserScreen(
                 TextButton(onClick = { browser?.reload() }) { Text("重新整理") }
                 TextButton(onClick = {
                     desktopMode = !desktopMode
-                    browser?.settings?.userAgentString = if (desktopMode) MOBILE_CRAWLER_UA else DESKTOP_CRAWLER_UA
+                    browser?.settings?.userAgentString = if (desktopMode) DESKTOP_CRAWLER_UA else MOBILE_CRAWLER_UA
                     browser?.reload()
                 }) { Text(if (desktopMode) "手機版" else "桌面版") }
                 TextButton(onClick = {
