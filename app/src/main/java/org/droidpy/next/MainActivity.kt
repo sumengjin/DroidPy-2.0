@@ -1590,7 +1590,7 @@ private class PythonSyntaxTransformation(
     // keywords, strings, numbers, comments, built-ins, calls and operators each
     // have their own color instead of tinting every token with the UI theme.
     private val tokens = Regex(
-        """(?s)("{3}.*?"{3}|'{3}.*?'{3}|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(#[^\\r\\n]*)|(\\b(?:False|True|None)\\b)|(\\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\\b)|(\\b\\d+(?:\\.\\d+)?\\b)|(\\b(?:print|len|range|str|int|float|list|dict|set|tuple|bool|open|enumerate|zip|map|filter|sum|min|max|abs|super|self)\\b)|(\\b[A-Za-z_]\\w*(?=\\s*\\())|([+*/%=<>!&|^~:-]+)"""
+        """(?s)(\"{3}.*?\"{3}|'{3}.*?'{3}|\"(?:\.|[^\"\\])*\"|'(?:\.|[^'\\])*')|(#[^\r\n]*)|(\b(?:False|True|None)\b)|(\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\b)|(\b\d+(?:\.\d+)?\b)|(\b(?:print|len|range|str|int|float|list|dict|set|tuple|bool|open|enumerate|zip|map|filter|sum|min|max|abs|super|self)\b)|(\b[A-Za-z_]\w*(?=\s*\())|([+*/%=<>!&|^~:-]+)"""
     )
 
     override fun filter(text: androidx.compose.ui.text.AnnotatedString): androidx.compose.ui.text.input.TransformedText {
