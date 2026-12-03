@@ -374,20 +374,67 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun DroidPyTheme(preset: ThemePreset, content: @Composable () -> Unit) {
-    val colors = if (preset.light) {
+    // Define the complete semantic palette instead of relying on Material defaults
+    // for secondary/unselected controls. Every screen inherits the active preset.
+    val readableMuted = preset.onSurface.copy(alpha = 0.84f)
+    val outline = preset.onSurface.copy(alpha = 0.38f)
+    val outlineVariant = preset.onSurface.copy(alpha = 0.20f)
+    val onAccent = Color(0xFFFFFFFF)
+    val errorColor = if (preset.light) Color(0xFFB3261E) else Color(0xFFFFB4AB)
+    val common = if (preset.light) {
         lightColorScheme(
-            primary = preset.primary, secondary = preset.secondary,
-            background = preset.background, surface = preset.surface,
-            onBackground = preset.onBackground, onSurface = preset.onSurface
+            primary = preset.primary,
+            onPrimary = onAccent,
+            primaryContainer = preset.primary.copy(alpha = 0.18f),
+            onPrimaryContainer = preset.onSurface,
+            secondary = preset.secondary,
+            onSecondary = preset.onSurface,
+            secondaryContainer = preset.secondary.copy(alpha = 0.22f),
+            onSecondaryContainer = preset.onSurface,
+            tertiary = preset.secondary,
+            onTertiary = preset.onSurface,
+            background = preset.background,
+            onBackground = preset.onBackground,
+            surface = preset.surface,
+            onSurface = preset.onSurface,
+            surfaceVariant = preset.surface.copy(alpha = 0.94f),
+            onSurfaceVariant = readableMuted,
+            surfaceTint = preset.primary,
+            inverseSurface = preset.onSurface,
+            inverseOnSurface = preset.surface,
+            error = errorColor,
+            onError = Color.White,
+            outline = outline,
+            outlineVariant = outlineVariant
         )
     } else {
         darkColorScheme(
-            primary = preset.primary, secondary = preset.secondary,
-            background = preset.background, surface = preset.surface,
-            onBackground = preset.onBackground, onSurface = preset.onSurface
+            primary = preset.primary,
+            onPrimary = Color(0xFF17131A),
+            primaryContainer = preset.primary.copy(alpha = 0.24f),
+            onPrimaryContainer = preset.onSurface,
+            secondary = preset.secondary,
+            onSecondary = Color(0xFF17131A),
+            secondaryContainer = preset.secondary.copy(alpha = 0.20f),
+            onSecondaryContainer = preset.onSurface,
+            tertiary = preset.secondary,
+            onTertiary = Color(0xFF17131A),
+            background = preset.background,
+            onBackground = preset.onBackground,
+            surface = preset.surface,
+            onSurface = preset.onSurface,
+            surfaceVariant = preset.surface.copy(alpha = 0.94f),
+            onSurfaceVariant = readableMuted,
+            surfaceTint = preset.primary,
+            inverseSurface = preset.onSurface,
+            inverseOnSurface = preset.surface,
+            error = errorColor,
+            onError = Color(0xFF601410),
+            outline = outline,
+            outlineVariant = outlineVariant
         )
     }
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(colorScheme = common, content = content)
 }
 
 @Composable
