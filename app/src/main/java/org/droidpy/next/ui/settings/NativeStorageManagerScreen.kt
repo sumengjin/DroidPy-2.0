@@ -157,18 +157,18 @@ fun NativeStorageManagerScreen(
             )
             if (!granted) {
                 Text(message, color = MaterialTheme.colorScheme.error)
-                Button(enabled = !busy, onClick = onRequestPermission) {
+                TextButton(enabled = !busy, onClick = onRequestPermission) {
                     Text(if (zh) "授予儲存空間權限" else "Grant storage access")
                 }
             }
             if (editorPath == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = !busy, onClick = { scope.launch { refresh() } }) { Text(if (zh) "重新整理" else "Refresh") }
+                    TextButton(enabled = !busy, onClick = { scope.launch { refresh() } }) { Text(if (zh) "重新整理" else "Refresh") }
                 }
                 if (canMutateCurrentPath) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(newFolder, { newFolder = it }, Modifier.weight(1f), singleLine = true, label = { Text(if (zh) "新資料夾名稱" else "New folder") })
-                        Button(enabled = !busy && newFolder.isNotBlank() && !newFolder.contains('/') && !newFolder.contains(".."), onClick = {
+                        TextButton(enabled = !busy && newFolder.isNotBlank() && !newFolder.contains('/') && !newFolder.contains(".."), onClick = {
                             val target = listOf(currentPath, newFolder.trim()).filter(String::isNotBlank).joinToString("/")
                             scope.launch { perform("/sdcard/mkdir", JSONObject().put("path", target), if (zh) "資料夾已建立" else "Folder created"); newFolder = "" }
                         }) { Text(if (zh) "建立" else "Create") }
@@ -212,7 +212,7 @@ fun NativeStorageManagerScreen(
                     }
                 }
                 if (showStorageTools) {
-                    OutlinedButton(enabled = !busy, onClick = {
+                    TextButton(enabled = !busy, onClick = {
                         scope.launch {
                             busy = true
                             try {
@@ -225,7 +225,7 @@ fun NativeStorageManagerScreen(
                     }) { Text(if (zh) "清理暫存與快取" else "Clean temporary files and cache") }
                     Text(if (zh) "應用程式儲存用量" else "App storage usage", style = MaterialTheme.typography.titleSmall)
                     Text(appUsage, style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(
+                    TextButton(
                         enabled = !busy && granted && workspaceFiles.isNotEmpty(),
                         onClick = {
                             scope.launch {
@@ -257,11 +257,11 @@ fun NativeStorageManagerScreen(
                 Text(editorPath ?: "", style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(editorText, { editorText = it }, Modifier.weight(1f).fillMaxWidth(), minLines = 8)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !busy && !editorPath.isNullOrBlank(), onClick = {
-                        val path = editorPath ?: return@Button
+                    TextButton(enabled = !busy && !editorPath.isNullOrBlank(), onClick = {
+                        val path = editorPath ?: return@TextButton
                         scope.launch { perform("/sdcard/write", JSONObject().put("path", path).put("content", editorText), if (zh) "檔案已儲存" else "File saved") }
                     }) { Text(if (zh) "儲存" else "Save") }
-                    OutlinedButton(onClick = { editorPath = null; editorText = "" }) { Text(if (zh) "關閉" else "Close") }
+                    TextButton(onClick = { editorPath = null; editorText = "" }) { Text(if (zh) "關閉" else "Close") }
                 }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
