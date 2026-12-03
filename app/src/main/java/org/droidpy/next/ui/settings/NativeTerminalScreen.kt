@@ -565,16 +565,16 @@ fun NativeTerminalScreen(
             // Script controls belong to the terminal pane, independently of editor controls.
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp).padding(horizontal = 6.dp),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                TextButton(onClick = onRunOrStopScript, enabled = isScriptRunning || session?.getPid()?.let { it > 0 } == true) {
+                    Text(if (isScriptRunning) "■ 停止" else "▶ 執行", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                }
                 if (isScriptRunning) {
                     TextButton(onClick = onPauseOrResumeScript) {
                         Text(if (isScriptPaused) "▶ 繼續" else "Ⅱ 暫停")
                     }
-                }
-                TextButton(onClick = onRunOrStopScript, enabled = isScriptRunning || session?.getPid()?.let { it > 0 } == true) {
-                    Text(if (isScriptRunning) "■ 停止" else "▶ 執行", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 }
             }
             Box(
