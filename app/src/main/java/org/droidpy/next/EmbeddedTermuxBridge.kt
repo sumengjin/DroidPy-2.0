@@ -2854,8 +2854,10 @@ def clipboard_set(text):
                 method == "POST" && path == "/sdcard/delete" -> {
                     val relPath = bodyJson.optString("path", "")
                     val storageRootCanonical = Environment.getExternalStorageDirectory().canonicalPath
+                    val workspaceRootCanonical = File(Environment.getExternalStorageDirectory(), "DroidPy").canonicalPath
                     val target = resolveSdcardTarget(relPath, allowOutsideHome = true)
-                    if (target == null || target.canonicalPath == storageRootCanonical) {
+                    if (target == null || target.canonicalPath == storageRootCanonical ||
+                        target.canonicalPath == workspaceRootCanonical) {
                         writeJson(out, 400, JSONObject().put("error", "Invalid path"))
                     } else if (!hasStorageAccess()) {
                         writeJson(out, 403, JSONObject().put("error", "尚未授予內部儲存空間權限"))
