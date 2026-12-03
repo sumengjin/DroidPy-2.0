@@ -572,6 +572,74 @@ private fun WorkspaceFoundation(
     val dividerLineColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f)
     val dividerHandleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
 
+    // Shared execution state; each pane owns its own visible controls.
+    val onRunOrStopScript: () -> Unit = {
+        if (isRunning) {
+            saveScope.launch {
+                try {
+                    postNativeBridge(termuxRuntimeManager.endpoint, termuxRuntimeManager.token, "/stop")
+                    terminal += "\n[DroidPy] 已送出停止要求。\n"
+                } catch (error: Exception) {
+                    terminal += "\n[DroidPy] 停止失敗：${error.message}\n"
+                }
+            }
+        } else {
+            val draft = autosaveDraft
+            if (draft == null || termuxBridge == null) {
+                terminal += "\n[DroidPy] Termux 尚未就緒，無法執行。\n"
+            } else {
+                isRunning = true
+                isPaused = false
+                showEditor = false
+                terminal += "\n[DroidPy] 正在執行 ${draft.fileName}…\n"
+                saveScope.launch {
+                    try {
+                        val saved = withContext(Dispatchers.IO) {
+                            workspaceSession.saveDraft(draft, System.currentTimeMillis())
+                        }
+                        val committed = when (saved) {
+                            is NativeWorkspaceSession.SaveResult.Saved -> saved.state
+                            NativeWorkspaceSession.SaveResult.Conflict -> error("檔案版本衝突，草稿已保留；請先處理衝突再執行。")
+                            is NativeWorkspaceSession.SaveResult.Failed -> error(saved.reason)
+                        }
+                        workspaceState = committed
+                        source = committed.draft.content
+                        val staged = JSONArray()
+                        committed.snapshot.files.forEach { file ->
+                            staged.put(JSONObject().put("name", file.name).put("content", file.content))
+                        }
+                        val exitCode = streamNativePython(
+                            termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                            committed.draft.fileName, staged
+                        ) { output -> terminal = (terminal + output).takeLast(120000) }
+                        terminal += "\n[DroidPy] 程式結束，Exit code: $exitCode\n"
+                    } catch (error: Exception) {
+                        terminal += "\n[DroidPy] 執行失敗：${error.message ?: error.javaClass.simpleName}\n"
+                    } finally {
+                        isRunning = false
+                        isPaused = false
+                    }
+                }
+            }
+        }
+    }
+    val onPauseOrResumeScript: () -> Unit = {
+        if (isRunning) saveScope.launch {
+            try {
+                val nextPaused = !isPaused
+                postNativeBridge(
+                    termuxRuntimeManager.endpoint,
+                    termuxRuntimeManager.token,
+                    if (nextPaused) "/pause" else "/resume"
+                )
+                isPaused = nextPaused
+                terminal += if (nextPaused) "\n[DroidPy] 已暫停執行。\n" else "\n[DroidPy] 已繼續執行。\n"
+            } catch (error: Exception) {
+                terminal += "\n[DroidPy] 暫停／繼續失敗：${error.message}\n"
+            }
+        }
+    }
+
     BoxWithAdaptiveLayout { isWide ->
         Box(modifier = Modifier.fillMaxSize()) {
             NativeAtmosphereSurface(scenePreset.rendererIndex, Modifier.fillMaxSize())
@@ -663,83 +731,6 @@ private fun WorkspaceFoundation(
                             }
                         }
                     ) { Text("儲存", color = MaterialTheme.colorScheme.primary) }
-                    if (isRunning) {
-                        DroidPyActionButton(
-                            onClick = {
-                                saveScope.launch {
-                                    try {
-                                        val nextPaused = !isPaused
-                                        postNativeBridge(
-                                            termuxRuntimeManager.endpoint,
-                                            termuxRuntimeManager.token,
-                                            if (nextPaused) "/pause" else "/resume"
-                                        )
-                                        isPaused = nextPaused
-                                        terminal += if (nextPaused) "\n[DroidPy] 已暫停執行。\n" else "\n[DroidPy] 已繼續執行。\n"
-                                    } catch (error: Exception) {
-                                        terminal += "\n[DroidPy] 暫停／繼續失敗：${error.message}\n"
-                                    }
-                                }
-                            }
-                        ) { Text(if (isPaused) "▶ 繼續" else "Ⅱ 暫停", color = MaterialTheme.colorScheme.primary) }
-                    }
-                    DroidPyActionButton(
-                        enabled = isRunning || (termuxBridge != null && workspaceState != null),
-                        onClick = {
-                            if (isRunning) {
-                                saveScope.launch {
-                                    try {
-                                        postNativeBridge(termuxRuntimeManager.endpoint, termuxRuntimeManager.token, "/stop")
-                                        terminal += "\n[DroidPy] 已送出停止要求。\n"
-                                    } catch (error: Exception) {
-                                        terminal += "\n[DroidPy] 停止失敗：${error.message}\n"
-                                    }
-                                }
-                            } else {
-                                val draft = autosaveDraft
-                                if (draft == null || termuxBridge == null) {
-                                    terminal += "\n[DroidPy] Termux 尚未就緒，無法執行。\n"
-                                } else {
-                                    isRunning = true
-                                    isPaused = false
-                                    terminal += "\n[DroidPy] 正在執行 ${draft.fileName}…\n"
-                                    saveScope.launch {
-                                        try {
-                                            val saved = withContext(Dispatchers.IO) {
-                                                workspaceSession.saveDraft(draft, System.currentTimeMillis())
-                                            }
-                                            val committed = when (saved) {
-                                                is NativeWorkspaceSession.SaveResult.Saved -> saved.state
-                                                NativeWorkspaceSession.SaveResult.Conflict -> error("檔案版本衝突，草稿已保留；請先處理衝突再執行。")
-                                                is NativeWorkspaceSession.SaveResult.Failed -> error(saved.reason)
-                                            }
-                                            workspaceState = committed
-                                            source = committed.draft.content
-                                            val staged = JSONArray()
-                                            committed.snapshot.files.forEach { file ->
-                                                staged.put(JSONObject().put("name", file.name).put("content", file.content))
-                                            }
-                                            val exitCode = streamNativePython(
-                                                termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
-                                                committed.draft.fileName, staged
-                                            ) { output -> terminal = (terminal + output).takeLast(120000) }
-                                            terminal += "\n[DroidPy] 程式結束，Exit code: $exitCode\n"
-                                        } catch (error: Exception) {
-                                            terminal += "\n[DroidPy] 執行失敗：${error.message ?: error.javaClass.simpleName}\n"
-                                        } finally { isRunning = false; isPaused = false }
-                                    }
-                                }
-                            }
-                        }
-                    ) {
-                        Text(
-                            if (isRunning) "■ 停止" else "▶ 執行",
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
                 Row(
                     modifier = Modifier.fillMaxWidth()
                         .padding(top = 2.dp, bottom = 5.dp)
@@ -791,7 +782,10 @@ private fun WorkspaceFoundation(
                             horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             EditorPane(source, { source = it }, paneOpacity,
-                                Modifier.weight(splitRatio).fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar, symbolsAtBottom = true, syntaxPalette = preset.syntax)
+                                Modifier.weight(splitRatio).fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar,
+                                symbolsAtBottom = true, syntaxPalette = preset.syntax,
+                                isScriptRunning = isRunning, isScriptPaused = isPaused,
+                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript)
                             Box(
                                 modifier = Modifier.width(18.dp).fillMaxHeight()
                                     .pointerInput(totalWidthPx) {
@@ -824,6 +818,8 @@ private fun WorkspaceFoundation(
                                 runtimeStatus = termuxRuntimeStatus,
                                 externalOutput = terminal,
                                 transparency = paneOpacity,
+                                isScriptRunning = isRunning, isScriptPaused = isPaused,
+                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript,
                                 modifier = Modifier.weight(1f - splitRatio).fillMaxSize()
                             )
                         }
@@ -831,7 +827,10 @@ private fun WorkspaceFoundation(
                 } else if (isWide) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
                         if (showEditor) {
-                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar, symbolsAtBottom = true, syntaxPalette = preset.syntax)
+                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar,
+                                symbolsAtBottom = true, syntaxPalette = preset.syntax,
+                                isScriptRunning = isRunning, isScriptPaused = isPaused,
+                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript)
                         } else {
                             RuntimeTerminalPane(
                                 bridge = termuxBridge,
@@ -839,6 +838,8 @@ private fun WorkspaceFoundation(
                                 runtimeStatus = termuxRuntimeStatus,
                                 externalOutput = terminal,
                                 transparency = paneOpacity,
+                                isScriptRunning = isRunning, isScriptPaused = isPaused,
+                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -854,7 +855,9 @@ private fun WorkspaceFoundation(
                                 source, { source = it }, paneOpacity,
                                 Modifier.fillMaxSize(),
                                 editorFontSize, editorTabSize, editorSymbolBar,
-                                syntaxPalette = preset.syntax
+                                syntaxPalette = preset.syntax,
+                                isScriptRunning = isRunning, isScriptPaused = isPaused,
+                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript
                             )
                         } else {
                             RuntimeTerminalPane(
@@ -1696,7 +1699,11 @@ private fun EditorPane(
     editorTabSize: Int = 4,
     editorSymbolBar: Boolean = true,
     symbolsAtBottom: Boolean = false,
-    syntaxPalette: SyntaxPalette
+    syntaxPalette: SyntaxPalette,
+    isScriptRunning: Boolean = false,
+    isScriptPaused: Boolean = false,
+    onRunOrStopScript: () -> Unit = {},
+    onPauseOrResumeScript: () -> Unit = {}
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -1806,6 +1813,23 @@ private fun EditorPane(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall
                 )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isScriptRunning) {
+                    DroidPyActionButton(onClick = onPauseOrResumeScript) {
+                        Text(if (isScriptPaused) "▶ 繼續" else "Ⅱ 暫停")
+                    }
+                }
+                DroidPyActionButton(
+                    enabled = isScriptRunning || source.isNotBlank(),
+                    onClick = onRunOrStopScript
+                ) {
+                    Text(if (isScriptRunning) "■ 停止" else "▶ 執行", fontWeight = FontWeight.SemiBold)
+                }
             }
             OutlinedTextField(
                 value = editorValue,
@@ -1951,7 +1975,11 @@ private fun RuntimeTerminalPane(
     externalOutput: String,
     transparency: Float,
     modifier: Modifier = Modifier,
-    onClose: () -> Unit = {}
+    onClose: () -> Unit = {},
+    isScriptRunning: Boolean = false,
+    isScriptPaused: Boolean = false,
+    onRunOrStopScript: () -> Unit = {},
+    onPauseOrResumeScript: () -> Unit = {}
 ) {
     if (bridge == null) {
         Box(
@@ -1978,7 +2006,11 @@ private fun RuntimeTerminalPane(
             onClose = onClose,
             modifier = modifier,
             workspaceTransparency = transparency.toInt().coerceIn(0, 100),
-            enable3dBg = true
+            enable3dBg = true,
+            isScriptRunning = isScriptRunning,
+            isScriptPaused = isScriptPaused,
+            onRunOrStopScript = onRunOrStopScript,
+            onPauseOrResumeScript = onPauseOrResumeScript
         )
     }
 }
