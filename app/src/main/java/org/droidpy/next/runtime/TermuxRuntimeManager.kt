@@ -333,6 +333,43 @@ class TermuxRuntimeManager(context: Context) {
         binDir.setReadable(true, false)
         binDir.setExecutable(true, false)
 
+        // Official bootstrap applets are often symlinks in bin/ (mkdir/touch -> coreutils).
+        // Repair the resolved in-prefix target, not just the symlink inode.
+        val prefixCanonical = try { usrDir.canonicalFile } catch (_: Exception) { usrDir.absoluteFile }
+        val commandNames = listOf(
+            "sh", "bash", "dash", "mkdir", "touch", "apt", "apt-get", "dpkg",
+            "coreutils", "busybox", "find", "chmod", "ln", "cp", "mv", "rm",
+            "tar", "gzip", "xz", "bzip2", "python", "python3"
+        )
+        commandNames.forEach { name ->
+            val command = File(binDir, name)
+            try {
+                if (command.exists()) {
+                    val target = command.canonicalFile
+                    val insidePrefix = target.absolutePath.startsWith(prefixCanonical.absolutePath + File.separator)
+                    if (insidePrefix && target.isFile) {
+                        android.system.Os.chmod(target.absolutePath, 0x1ED) // 0755
+                    }
+                    val stat = if (target.exists()) android.system.Os.stat(target.absolutePath) else null
+                    android.util.Log.i(
+                        TAG,
+                        "Command permission probe name=$name link=${command.absolutePath} target=${target.absolutePath} insidePrefix=$insidePrefix mode=${stat?.st_mode?.let { Integer.toOctalString(it) } ?: "missing"} canExecute=${command.canExecute()} accessX=${runCatching { android.system.Os.access(command.absolutePath, android.system.OsConstants.X_OK) }.getOrDefault(false)}"
+                    )
+                }
+            } catch (error: Exception) {
+                android.util.Log.w(TAG, "Command permission repair failed name=$name", error)
+            }
+        }
+
+        // Keep executable-bearing directory ancestors searchable after copy/restore.
+        listOf(File(usrDir, "bin"), File(usrDir, "libexec"), File(usrDir, "lib")).forEach { dir ->
+            try {
+                if (dir.isDirectory) android.system.Os.chmod(dir.absolutePath, 0x1ED)
+            } catch (error: Exception) {
+                android.util.Log.w(TAG, "Command directory permission repair failed path=${dir.absolutePath}", error)
+            }
+        }
+
         val pyCand = binDir.listFiles()?.firstOrNull {
             it.name.startsWith("python3.") && !it.name.endsWith("-config") && it.isFile
         }
