@@ -285,7 +285,7 @@ class EmbeddedTermuxBridge(
                     // Do not start a login shell: it tries to source the legacy
                     // /data/data/com.termux profile path, which is not accessible
                     // inside DroidPy's private application sandbox.
-                    arrayOf(shell.absolutePath, "--noprofile", "-i")
+                    arrayOf(shell.absolutePath, "--noprofile", "--norc", "-i")
                 } else {
                     arrayOf(shell.absolutePath, "-i")
                 },
