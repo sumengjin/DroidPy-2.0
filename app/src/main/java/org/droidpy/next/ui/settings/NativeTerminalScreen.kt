@@ -157,7 +157,7 @@ fun NativeTerminalScreen(
     // TerminalView may rebuild its renderer when a PTY session is attached.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
         .getInt("font_size", 14).coerceIn(8, 40)
-    val terminalTypeface = remember { Typeface.create("sans-serif", Typeface.NORMAL) }
+    val terminalTypeface = remember { Typeface.MONOSPACE }
     val terminalTextSizePx = (editorFontSizeSp * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
     fun applyEditorTypography(view: TerminalView?) {
