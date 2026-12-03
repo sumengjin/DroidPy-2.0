@@ -228,6 +228,16 @@ class TermuxRuntimeManager(context: Context) {
 
     private fun repairTermuxRuntime(usrDir: File) {
         val binDir = File(usrDir, "bin").apply { mkdirs() }
+        // Reassert execute/search permissions on every ancestor as well as the
+        // shell file. File.canExecute() checks only the target mode bits and can
+        // report true while execve still fails because a parent directory cannot
+        // be traversed after restore/copy operations.
+        try {
+            android.system.Os.chmod(usrDir.absolutePath, 0x1C0) // 0700
+            android.system.Os.chmod(binDir.absolutePath, 0x1ED) // 0755
+        } catch (error: Exception) {
+            throw IllegalStateException("Cannot repair Termux prefix directory permissions", error)
+        }
         val shFile = File(binDir, "sh")
         if (!shFile.exists()) {
             val shTarget = listOf("dash", "bash", "mksh", "busybox")
@@ -374,6 +384,20 @@ class TermuxRuntimeManager(context: Context) {
         val shell = listOf("sh", "dash", "bash", "mksh", "busybox")
             .map { File(binDir, it) }
             .firstOrNull { it.isFile && it.canExecute() }
+        if (shell != null) {
+            try {
+                val target = shell.canonicalFile
+                android.system.Os.chmod(target.absolutePath, 0x1ED) // 0755
+                val stat = android.system.Os.stat(target.absolutePath)
+                val parentStat = android.system.Os.stat(usrDir.absolutePath)
+                android.util.Log.i(
+                    "DroidPyRuntime",
+                    "Shell exec probe metadata path=${target.absolutePath} mode=${Integer.toOctalString(stat.st_mode)} prefixMode=${Integer.toOctalString(parentStat.st_mode)} accessX=${android.system.Os.access(target.absolutePath, android.system.OsConstants.X_OK)}"
+                )
+            } catch (error: Exception) {
+                android.util.Log.e("DroidPyRuntime", "Shell exec metadata probe failed", error)
+            }
+        }
         if (shell == null) {
             throw IllegalStateException(
                 "Termux shell is not executable: " +
