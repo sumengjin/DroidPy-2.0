@@ -243,7 +243,7 @@ private fun LegacyTerminalOutputFeed(
         if (externalOutput.isNotBlank()) append(cleanTerminalDisplayText(externalOutput).trimEnd())
         if (packageOutput.isNotBlank()) {
             if (isNotEmpty()) append("\n\n")
-            append("[DroidPy 套件管理]\n").append(packageOutput.trimEnd())
+            append("[DroidPy 套件管理]\n").append(cleanTerminalDisplayText(packageOutput).trimEnd())
         }
     }
     val scrollState = rememberScrollState()
