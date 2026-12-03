@@ -72,8 +72,16 @@ internal object CrashDiagnostics {
                     }
                     val trace = try {
                         exit.traceInputStream?.use { input ->
-                            val bytes = input.readNBytes(MAX_TRACE_BYTES)
-                            String(bytes, Charsets.UTF_8)
+                            val output = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            var remaining = MAX_TRACE_BYTES
+                            while (remaining > 0) {
+                                val count = input.read(buffer, 0, minOf(buffer.size, remaining))
+                                if (count <= 0) break
+                                output.write(buffer, 0, count)
+                                remaining -= count
+                            }
+                            String(output.toByteArray(), Charsets.UTF_8)
                         }.orEmpty()
                     } catch (error: Exception) {
                         "Trace unavailable: ${error.message}"
