@@ -399,6 +399,28 @@ class EmbeddedTermuxBridge(
         // extracted/restored. Repair the actual in-prefix target (not arbitrary
         // system symlink targets) before ProcessBuilder tries to execute usr/bin/sh.
         val prefixCanonical = try { usrDir.canonicalFile } catch (_: Exception) { usrDir.absoluteFile }
+        // Termux bootstrap archives may retain file contents but lose executable bits
+        // after app-private extraction/restore. Repair every in-prefix command in bin,
+        // not just sh/bash: pkg invokes apt-get, dpkg and helpers from this directory.
+        try {
+            android.system.Os.chmod(usrDir.absolutePath, 0x1ED) // 0755
+            android.system.Os.chmod(binDir.absolutePath, 0x1ED) // 0755
+            binDir.listFiles()?.forEach { entry ->
+                try {
+                    val target = entry.canonicalFile
+                    val insidePrefix = target.absolutePath.startsWith(prefixCanonical.absolutePath + File.separator)
+                    if (insidePrefix && target.isFile) {
+                        target.setReadable(true, false)
+                        target.setExecutable(true, false)
+                        android.system.Os.chmod(target.absolutePath, 0x1ED) // Termux commands are executable
+                    }
+                } catch (error: Exception) {
+                    appendNativeLog("Runtime", "Command permission repair failed name=${entry.name}: ${error.message}")
+                }
+            }
+        } catch (error: Exception) {
+            appendNativeLog("Runtime", "Termux bin permission repair failed: ${error.message}")
+        }
         listOf("sh", "dash", "bash").forEach { shellName ->
             val shell = File(binDir, shellName)
             try {
@@ -406,10 +428,6 @@ class EmbeddedTermuxBridge(
                     val target = shell.canonicalFile
                     val targetPath = target.absolutePath
                     val insidePrefix = targetPath.startsWith(prefixCanonical.absolutePath + File.separator)
-                    if (insidePrefix && target.isFile) {
-                        target.setReadable(true, false)
-                        target.setExecutable(true, false)
-                    }
                     appendNativeLog(
                         "Runtime",
                         "Shell permission check name=$shellName exists=true executable=${shell.canExecute()} targetInsidePrefix=$insidePrefix"
@@ -749,6 +767,23 @@ class EmbeddedTermuxBridge(
             }
             appendNativeLog("Runtime", "pkg launcher permission exists=$isFile executable=${canExecute()} parentExecutable=${parentFile?.canExecute()}")
         }
+
+        // Android may deny direct execve() of app-private generated shell scripts even
+        // when mode bits are 0755. Expose these wrappers as shell functions so commands
+        // are interpreted by the platform shell instead of executing the script file.
+        val shellRc = File(homeDir, ".droidpy_shellrc").apply {
+            writeText(
+                """# DroidPy managed command launchers
+pkg() { /system/bin/sh "$HOME/.droidpy_bin/pkg" "$@"; }
+pip() { /system/bin/sh "$HOME/.droidpy_bin/pip" "$@"; }
+pip3() { /system/bin/sh "$HOME/.droidpy_bin/pip3" "$@"; }
+make() { /system/bin/sh "$HOME/.droidpy_bin/make" "$@"; }
+""",
+                Charsets.UTF_8
+            )
+            setReadable(true, false)
+        }
+        appendNativeLog("Runtime", "Shell command fallback configured rc=${shellRc.absolutePath}")
         // Remove PEP 668 EXTERNALLY-MANAGED markers so pip never refuses or splits user installs
         File(usrDir, "lib").listFiles()?.filter { it.isDirectory && it.name.startsWith("python3.") }?.forEach { pyLib ->
             try {
@@ -1658,6 +1693,7 @@ def clipboard_set(text):
             "PYTHONUSERBASE" to pyUserDir.absolutePath,
             "PYTHONPATH" to "$droidLib:${workspaceDir.absolutePath}",
             "HOME" to homeDir.absolutePath,
+            "ENV" to File(homeDir, ".droidpy_shellrc").absolutePath,
             "EXTERNAL_STORAGE" to sdcard,
             "SDCARD" to sdcard,
             "PATH" to "$wrapperBin:$bin:${pyUserDir.absolutePath}/bin:/system/bin",
