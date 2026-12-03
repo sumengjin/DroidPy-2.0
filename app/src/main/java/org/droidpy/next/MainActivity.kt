@@ -681,12 +681,23 @@ private fun WorkspaceFoundation(
 
     BoxWithAdaptiveLayout { isWide ->
         val gestureCoordinator = remember { GestureCoordinator() }
+        val gestureLifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(gestureLifecycleOwner, gestureCoordinator) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) gestureCoordinator.cancelAll()
+            }
+            gestureLifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                gestureLifecycleOwner.lifecycle.removeObserver(observer)
+                gestureCoordinator.cancelAll()
+            }
+        }
         var navigationDragOwned by remember { mutableStateOf(false) }
         var navigationDragDistance by remember { mutableStateOf(0f) }
         var navigationDragHandled by remember { mutableStateOf(false) }
         val navigationDragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
         Box(
-            modifier = Modifier.fillMaxSize().pointerInput(isWide, tabletSplitEnabled, showEditor) {
+            modifier = Modifier.fillMaxSize().pointerInput(isWide, tabletSplitEnabled) {
                 detectHorizontalDragGestures(
                     onDragStart = {
                         navigationDragDistance = 0f
