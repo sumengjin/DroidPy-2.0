@@ -38,14 +38,14 @@ data class ThemePreset(
     }
 }
 
-data class ScenePreset(val name: String, val label: String, val rendererIndex: Int) {
+data class ScenePreset(val name: String, val label: String, val rendererIndex: Int, val colors: List<Color>) {
     companion object {
         val entries: List<ScenePreset> = listOf(
-            ScenePreset("AUTO", "自動", 0),
-            ScenePreset("SPRING", "春", 1),
-            ScenePreset("SUMMER", "夏", 2),
-            ScenePreset("AUTUMN", "秋", 3),
-            ScenePreset("WINTER", "冬", 4)
+            ScenePreset("AUTO", "自動", 0, listOf(Color(0xFF343E72), Color(0xFFF2B8CC), Color(0xFF496E86), Color(0xFFE7AFC8))),
+            ScenePreset("SPRING", "春", 1, listOf(Color(0xFF343E72), Color(0xFFF2B8CC), Color(0xFF496E86), Color(0xFFE7AFC8))),
+            ScenePreset("SUMMER", "夏", 2, listOf(Color(0xFF17628A), Color(0xFF9BD8E7), Color(0xFF267D86), Color(0xFFFFE29A))),
+            ScenePreset("AUTUMN", "秋", 3, listOf(Color(0xFF4B3458), Color(0xFFE6A16B), Color(0xFF65475A), Color(0xFFE0A05D))),
+            ScenePreset("WINTER", "冬", 4, listOf(Color(0xFF172C50), Color(0xFFAABBD0), Color(0xFF344D6A), Color(0xFFDDEBFA)))
         )
         // Stable named accessors keep existing renderer/UI references working
         // while the catalog itself remains data-driven and easy to extend.
