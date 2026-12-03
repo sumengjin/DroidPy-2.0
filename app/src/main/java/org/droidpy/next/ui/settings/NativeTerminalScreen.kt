@@ -42,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
@@ -506,9 +508,9 @@ fun NativeTerminalScreen(
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal", output))
                     }
-                }, enabled = session != null, modifier = Modifier.size(36.dp)) {
+                }, enabled = session != null, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Default.ContentCopy, contentDescription = "複製",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
                     showLogsDialog = true
@@ -518,23 +520,23 @@ fun NativeTerminalScreen(
                         catch (error: Exception) { logContent = "讀取日誌失敗：${error.message}" }
                         finally { loadingLogs = false }
                     }
-                }, modifier = Modifier.size(36.dp)) {
+                }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Default.Description, contentDescription = "日誌",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
                     session?.let { active ->
                         val clear = byteArrayOf(12)
                         if (active.getPid() > 0) active.write(clear, 0, clear.size)
                     }
-                }, enabled = session?.getPid()?.let { it > 0 } == true, modifier = Modifier.size(36.dp)) {
+                }, enabled = session?.getPid()?.let { it > 0 } == true, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Default.Delete, contentDescription = "清除",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
                 Box {
-                    IconButton(onClick = { showMoreActions = true }, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = { showMoreActions = true }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                         Icon(Icons.Default.MoreVert, contentDescription = "更多終端操作",
-                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                     }
                     DropdownMenu(expanded = showMoreActions, onDismissRequest = { showMoreActions = false }) {
                         DropdownMenuItem(
