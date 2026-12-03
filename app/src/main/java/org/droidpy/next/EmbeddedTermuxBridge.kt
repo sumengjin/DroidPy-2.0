@@ -340,6 +340,34 @@ class EmbeddedTermuxBridge(
         val binDir = File(usrDir, "bin")
         binDir.mkdirs()
 
+        fun healDirSymlinks(dir: File, depth: Int) {
+            if (depth > 5 || !dir.isDirectory) return
+            dir.listFiles()?.forEach { f ->
+                try {
+                    if (java.nio.file.Files.isSymbolicLink(f.toPath())) {
+                        val target = android.system.Os.readlink(f.absolutePath)
+                        if (target.startsWith("$legacyPrefix/")) {
+                            f.delete()
+                            android.system.Os.symlink(prefix + target.removePrefix(legacyPrefix), f.absolutePath)
+                        } else if (target == legacyPrefix) {
+                            f.delete()
+                            android.system.Os.symlink(prefix, f.absolutePath)
+                        }
+                    } else if (f.isDirectory) {
+                        healDirSymlinks(f, depth + 1)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        listOf(
+            binDir,
+            File(usrDir, "etc"),
+            File(usrDir, "lib"),
+            File(usrDir, "libexec"),
+            File(usrDir, "share")
+        ).forEach { healDirSymlinks(it, 0) }
+
         // App-private Termux archives may lose executable mode bits when initially
         // extracted/restored. Repair the actual in-prefix target (not arbitrary
         // system symlink targets) before ProcessBuilder tries to execute usr/bin/sh.
@@ -379,34 +407,6 @@ class EmbeddedTermuxBridge(
                 }
             }
         }
-        fun healDirSymlinks(dir: File, depth: Int) {
-            if (depth > 5 || !dir.isDirectory) return
-            dir.listFiles()?.forEach { f ->
-                try {
-                    if (java.nio.file.Files.isSymbolicLink(f.toPath())) {
-                        val target = android.system.Os.readlink(f.absolutePath)
-                        if (target.startsWith("$legacyPrefix/")) {
-                            f.delete()
-                            android.system.Os.symlink(prefix + target.removePrefix(legacyPrefix), f.absolutePath)
-                        } else if (target == legacyPrefix) {
-                            f.delete()
-                            android.system.Os.symlink(prefix, f.absolutePath)
-                        }
-                    } else if (f.isDirectory) {
-                        healDirSymlinks(f, depth + 1)
-                    }
-                } catch (_: Exception) {
-                }
-            }
-        }
-        listOf(
-            binDir,
-            File(usrDir, "etc"),
-            File(usrDir, "lib"),
-            File(usrDir, "libexec"),
-            File(usrDir, "share")
-        ).forEach { healDirSymlinks(it, 0) }
-
         val certFile = resolveCaBundleFile()
         val cert = certFile?.absolutePath ?: File(usrDir, "etc/tls/cert.pem").absolutePath
 
