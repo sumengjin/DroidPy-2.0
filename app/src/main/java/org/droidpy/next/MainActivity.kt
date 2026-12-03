@@ -363,8 +363,8 @@ class MainActivity : ComponentActivity() {
                 termuxBridge = readyBridge
                 termuxRuntimeStatus = "Termux 已就緒；首次 Python 初始化會直接顯示在終端機"
             } catch (error: Exception) {
-                // Keep the bridge available for a manual retry from Settings if
-                // package installation failed because the network was unavailable.
+                // Keep a successfully started bridge available so the user can retry
+                // setup directly in the terminal if later package operations fail.
                 termuxBridge = startedBridge
                 termuxRuntimeStatus = "Termux／Python 初始化失敗：${error.message ?: error.javaClass.simpleName}"
             }
