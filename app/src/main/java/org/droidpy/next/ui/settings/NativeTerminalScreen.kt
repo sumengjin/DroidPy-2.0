@@ -176,14 +176,6 @@ fun NativeTerminalScreen(
     var terminalInput by remember(bridge) { mutableStateOf("") }
     var terminalCommandHistory by remember(bridge) { mutableStateOf(emptyList<String>()) }
     var terminalHistoryIndex by remember(bridge) { mutableStateOf(-1) }
-    fun submitTerminalLine() {
-        val value = terminalInput
-        if (value.isBlank()) return
-        terminalCommandHistory = (listOf(value) + terminalCommandHistory).take(30)
-        terminalHistoryIndex = -1
-        terminalInput = ""
-        terminalInputQueue.trySend((value + "\\r") to "terminal-input")
-    }
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val ja = locale == "ja"
     val title = when { zh -> "原生終端機"; ja -> "ネイティブ端末"; else -> "Native terminal" }
@@ -211,6 +203,14 @@ fun NativeTerminalScreen(
     val terminalViewRef = remember { mutableStateOf<TerminalView?>(null) }
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
     val terminalInputQueue = remember(bridge) { Channel<Pair<String, String>>(Channel.UNLIMITED) }
+    fun submitTerminalLine() {
+        val value = terminalInput
+        if (value.isBlank()) return
+        terminalCommandHistory = (listOf(value) + terminalCommandHistory).take(30)
+        terminalHistoryIndex = -1
+        terminalInput = ""
+        terminalInputQueue.trySend((value + "\r") to "terminal-input")
+    }
     // A recreated PTY session has a fresh scrollback; reset both append cursors
     // with the session so the visible transcript is restored into that one terminal.
     var lastExternalOutput by remember(bridge, session) { mutableStateOf("") }
@@ -264,8 +264,7 @@ fun NativeTerminalScreen(
                     // single shared command/stdin field instead of opening a
                     // separate modifier-key row or an invisible IME connection.
                     terminalInputFocusRequester.requestFocus()
-                    (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
-                        .showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
+                    keyboardController?.show()
                 }
             }
             override fun shouldBackButtonBeMappedToEscape(): Boolean = true
@@ -285,9 +284,7 @@ fun NativeTerminalScreen(
             override fun onEmulatorSet() {
                 terminalViewRef.value?.post {
                     terminalViewRef.value?.onScreenUpdated()
-                    val host = terminalInputHostRef.value ?: return@post
-                    host.requestFocus()
-                    (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).restartInput(host)
+                    // Keep PTY rendering attached; Compose owns the shared input field.
                 }
             }
             override fun logError(tag: String, message: String) {}
