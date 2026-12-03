@@ -684,16 +684,53 @@ private fun WorkspaceFoundation(
             Column(
                 modifier = Modifier.fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = if (isWide) 12.dp else 8.dp, vertical = 4.dp)
+                    .padding(horizontal = if (isWide) 12.dp else 8.dp, vertical = 0.dp)
             ) {
-                // 1.2.42 workspace chrome: compact phone title/settings header;
-                // tablet navigation, split toggle and settings on one top row.
+                // Compact tablet chrome: settings left, execution controls right.
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (isWide) 6.dp else 8.dp)
+                    modifier = Modifier.fillMaxWidth().height(38.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (!isWide) {
+                    if (isWide) {
+                        DroidPyActionButton(
+                            onClick = {
+                                settingsInitialCategory = "外觀與背景"
+                                showSettings = true
+                            },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Text("⚙", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
+                        }
+                        DroidPyActionButton(onClick = { tabletSplitEnabled = !tabletSplitEnabled }) {
+                            Text(if (tabletSplitEnabled) "單窗" else "分割",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                enabled = isRunning || source.isNotBlank(),
+                                onClick = onRunOrStopScript,
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(if (isRunning) "■ 停止" else "▶ 執行",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                            if (isRunning) {
+                                TextButton(
+                                    onClick = onPauseOrResumeScript,
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(if (isPaused) "▶ 繼續" else "⏸ 暫停",
+                                        color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                                }
+                            }
+                        }
+                    } else {
                         DroidPyActionButton(
                             onClick = {
                                 settingsInitialCategory = "外觀與背景"
@@ -711,24 +748,6 @@ private fun WorkspaceFoundation(
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1
                         )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                        DroidPyActionButton(onClick = { tabletSplitEnabled = !tabletSplitEnabled }) {
-                            Text(
-                                if (tabletSplitEnabled) "單窗" else "分割",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                        DroidPyActionButton(
-                            onClick = {
-                                settingsInitialCategory = "外觀與背景"
-                                showSettings = true
-                            },
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Text("⚙", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
-                        }
                     }
                 }
 
@@ -748,6 +767,7 @@ private fun WorkspaceFoundation(
                             syntaxPalette = preset.syntax,
                             isScriptRunning = isRunning,
                             isScriptPaused = isPaused,
+                            showExecutionControls = !isWide,
                             onRunOrStopScript = onRunOrStopScript,
                             onPauseOrResumeScript = onPauseOrResumeScript,
                             onSave = onSaveDraft,
@@ -773,7 +793,7 @@ private fun WorkspaceFoundation(
                     splitRatio = splitRatio,
                     onSplitRatioChange = { splitRatio = it },
                     modifier = Modifier.weight(1f).fillMaxWidth()
-                        .padding(top = if (isWide) 5.dp else 6.dp)
+                        .padding(top = 0.dp)
                 )
 
                     Row(
@@ -1606,6 +1626,7 @@ private fun EditorPane(
     syntaxPalette: SyntaxPalette,
     isScriptRunning: Boolean = false,
     isScriptPaused: Boolean = false,
+    showExecutionControls: Boolean = true,
     onRunOrStopScript: () -> Unit = {},
     onPauseOrResumeScript: () -> Unit = {},
     onSave: () -> Unit = {},
@@ -1715,6 +1736,7 @@ private fun EditorPane(
                     Icon(Icons.Filled.Save, contentDescription = "儲存",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
+                if (showExecutionControls) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1743,6 +1765,7 @@ private fun EditorPane(
                             )
                         }
                     }
+                }
                 }
             }
             OutlinedTextField(
@@ -1893,7 +1916,8 @@ private fun RuntimeTerminalPane(
     isScriptRunning: Boolean = false,
     isScriptPaused: Boolean = false,
     onRunOrStopScript: () -> Unit = {},
-    onPauseOrResumeScript: () -> Unit = {}
+    onPauseOrResumeScript: () -> Unit = {},
+    showExecutionControls: Boolean = true
 ) {
     if (bridge == null) {
         Box(
@@ -1924,7 +1948,8 @@ private fun RuntimeTerminalPane(
             isScriptRunning = isScriptRunning,
             isScriptPaused = isScriptPaused,
             onRunOrStopScript = onRunOrStopScript,
-            onPauseOrResumeScript = onPauseOrResumeScript
+            onPauseOrResumeScript = onPauseOrResumeScript,
+            showExecutionControls = false
         )
     }
 }
