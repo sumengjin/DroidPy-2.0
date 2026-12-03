@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="file" path="droidpy_workspace/cookies.json" />
+    <exclude domain="file" path="droidpy_workspace/.cookies.json.tmp" />
+    <exclude domain="file" path="droidpy_bridge_token" />
+    <exclude domain="file" path="droidpy_bridge_token.tmp" />
+</full-backup-content>
