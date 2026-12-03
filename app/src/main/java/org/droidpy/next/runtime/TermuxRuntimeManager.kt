@@ -341,20 +341,46 @@ class TermuxRuntimeManager(context: Context) {
             "coreutils", "busybox", "find", "chmod", "ln", "cp", "mv", "rm",
             "tar", "gzip", "xz", "bzip2", "python", "python3"
         )
+        // A command symlink can resolve into a nested directory such as
+        // usr/libexec/<package>/... . Fixing only the ELF file and the top-level
+        // libexec directory is insufficient: every parent must be searchable
+        // (x bit) or execve returns EACCES even when the target itself is 0755.
+        fun repairExecutablePath(target: File) {
+            var current: File? = target.canonicalFile
+            val prefixPath = prefixCanonical.absolutePath
+            while (current != null) {
+                val path = current.absolutePath
+                if (path != prefixPath && !path.startsWith(prefixPath + File.separator)) break
+                if (current.isDirectory) {
+                    android.system.Os.chmod(path, 0x1ED) // 0755
+                } else if (current.isFile) {
+                    android.system.Os.chmod(path, 0x1ED) // 0755
+                }
+                if (path == prefixPath) break
+                current = current.parentFile
+            }
+        }
         commandNames.forEach { name ->
             val command = File(binDir, name)
             try {
                 if (command.exists()) {
                     val target = command.canonicalFile
                     val insidePrefix = target.absolutePath.startsWith(prefixCanonical.absolutePath + File.separator)
-                    if (insidePrefix && target.isFile) {
-                        android.system.Os.chmod(target.absolutePath, 0x1ED) // 0755
-                    }
+                    if (insidePrefix && target.isFile) repairExecutablePath(target)
                     val stat = if (target.exists()) android.system.Os.stat(target.absolutePath) else null
+                    val parentModes = generateSequence(target.parentFile) { it.parentFile }
+                        .takeWhile { it.absolutePath.startsWith(prefixCanonical.absolutePath) }
+                        .joinToString(",") { parent ->
+                            runCatching {
+                                "${parent.name}=${Integer.toOctalString(android.system.Os.stat(parent.absolutePath).st_mode)}"
+                            }.getOrDefault("${parent.name}=unreadable")
+                        }
                     android.util.Log.i(
                         TAG,
-                        "Command permission probe name=$name link=${command.absolutePath} target=${target.absolutePath} insidePrefix=$insidePrefix mode=${stat?.st_mode?.let { Integer.toOctalString(it) } ?: "missing"} canExecute=${command.canExecute()} accessX=${runCatching { android.system.Os.access(command.absolutePath, android.system.OsConstants.X_OK) }.getOrDefault(false)}"
+                        "Command permission probe name=$name link=${command.absolutePath} target=${target.absolutePath} insidePrefix=$insidePrefix mode=${stat?.st_mode?.let { Integer.toOctalString(it) } ?: "missing"} parents=[$parentModes] canExecute=${command.canExecute()} accessX=${runCatching { android.system.Os.access(command.absolutePath, android.system.OsConstants.X_OK) }.getOrDefault(false)}"
                     )
+                } else {
+                    android.util.Log.w(TAG, "Command permission probe name=$name missing link=${command.absolutePath}")
                 }
             } catch (error: Exception) {
                 android.util.Log.w(TAG, "Command permission repair failed name=$name", error)
