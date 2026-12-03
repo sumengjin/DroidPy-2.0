@@ -420,7 +420,7 @@ fun NativeTerminalScreen(
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
                 Text(
-                    if (session?.getPid()?.let { it > 0 } == true) runningLabel else if (session == null) readyLabel else status,
+                    if (session?.getPid()?.let { it > 0 } == true) "終端已連線" else if (session == null) readyLabel else status,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
