@@ -60,7 +60,11 @@ class DroidPyTerminalInputHost(
         return true
     }
 
-    // FrameLayout is not a text editor by default. Without this override Android's\n    // InputMethodManager may refuse to create the IME connection even when focused.\n    override fun onCheckIsTextEditor(): Boolean = true\n\n    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+    // FrameLayout is not a text editor by default. Without this override Android's
+    // InputMethodManager may refuse to create the IME connection even when focused.
+    override fun onCheckIsTextEditor(): Boolean = true
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
         outAttrs.inputType =
             InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
