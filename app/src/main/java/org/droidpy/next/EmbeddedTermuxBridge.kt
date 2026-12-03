@@ -233,14 +233,41 @@ class EmbeddedTermuxBridge(
         if (!reserved) return null
 
         return try {
-            val shell = listOf(File(usrDir, "bin/bash"), File(usrDir, "bin/sh"), File(usrDir, "bin/dash"))
-                .firstOrNull { it.isFile && it.canExecute() }
-                ?: throw IllegalStateException("Termux shell is not installed")
-            val env = buildEnv().toMutableMap().apply {
+            val baseEnv = buildEnv().toMutableMap().apply {
                 put("TERM", "xterm-256color")
                 put("COLORTERM", "truecolor")
                 put("TERM_PROGRAM", "DroidPy")
-            }.map { (key, value) -> "$key=$value" }.toTypedArray()
+            }
+            // canExecute() only checks mode bits. On Android it does not prove that
+            // execve() will work; a stale mount/SELinux denial otherwise creates a
+            // PTY that immediately exits with PID -1. Probe each embedded shell first.
+            val embeddedShells = listOf(
+                File(usrDir, "bin/bash"),
+                File(usrDir, "bin/sh"),
+                File(usrDir, "bin/dash")
+            )
+            val shell = embeddedShells.firstNotNullOfOrNull { candidate ->
+                if (!candidate.isFile || !candidate.canExecute()) return@firstNotNullOfOrNull null
+                try {
+                    val probe = ProcessBuilder(candidate.absolutePath, "-c", "exit 0")
+                        .directory(workspaceDir)
+                        .apply { environment().putAll(baseEnv) }
+                        .redirectErrorStream(true)
+                        .start()
+                    val finished = probe.waitFor(3, TimeUnit.SECONDS)
+                    if (!finished) probe.destroyForcibly()
+                    if (finished && probe.exitValue() == 0) candidate else {
+                        appendNativeLog("Terminal", "Embedded shell exec probe failed name=${candidate.name} finished=$finished")
+                        null
+                    }
+                } catch (error: Exception) {
+                    appendNativeLog("Terminal", "Embedded shell exec probe denied name=${candidate.name}: ${error.message}")
+                    null
+                }
+            } ?: File("/system/bin/sh").also {
+                appendNativeLog("Terminal", "Using Android system shell fallback; embedded shell exec is unavailable")
+            }
+            val env = baseEnv.map { (key, value) -> "$key=$value" }.toTypedArray()
 
             val lifecycleClient = object : TerminalSessionClient by client {
                 override fun onSessionFinished(finishedSession: TerminalSession) {
@@ -254,7 +281,7 @@ class EmbeddedTermuxBridge(
             val session = TerminalSession(
                 shell.absolutePath,
                 workspaceDir.absolutePath,
-                arrayOf(shell.absolutePath, "-l"),
+                arrayOf(shell.absolutePath, if (shell.absolutePath == "/system/bin/sh") "-i" else "-l"),
                 env,
                 4000,
                 lifecycleClient
@@ -706,9 +733,21 @@ class EmbeddedTermuxBridge(
             "    ;;",
             "esac"
         )
+        // Android's File.setExecutable() can silently fail to repair a stale
+        // wrapper mode. Set directory and launcher permissions explicitly.
+        try {
+            android.system.Os.chmod(wrapperDir.absolutePath, 0x1ED) // 0755
+        } catch (error: Exception) {
+            appendNativeLog("Runtime", "Wrapper directory chmod failed: ${error.message}")
+        }
         File(wrapperDir, "pkg").apply {
             writeText(pkgLines.joinToString("\n") + "\n")
+            setReadable(true, false)
             setExecutable(true, false)
+            try { android.system.Os.chmod(absolutePath, 0x1ED) } catch (error: Exception) {
+                appendNativeLog("Runtime", "pkg launcher chmod failed: ${error.message}")
+            }
+            appendNativeLog("Runtime", "pkg launcher permission exists=$isFile executable=${canExecute()} parentExecutable=${parentFile?.canExecute()}")
         }
         // Remove PEP 668 EXTERNALLY-MANAGED markers so pip never refuses or splits user installs
         File(usrDir, "lib").listFiles()?.filter { it.isDirectory && it.name.startsWith("python3.") }?.forEach { pyLib ->
@@ -1146,7 +1185,11 @@ if not any(isinstance(f, _DroidPySslImportHook) for f in sys.meta_path):
         ).joinToString("\n") + "\n"
         File(wrapperDir, "pip").apply {
             writeText(pipScript)
+            setReadable(true, false)
             setExecutable(true, false)
+            try { android.system.Os.chmod(absolutePath, 0x1ED) } catch (error: Exception) {
+                appendNativeLog("Runtime", "pip launcher chmod failed: ${error.message}")
+            }
         }
         File(wrapperDir, "pip3").apply {
             writeText(pipScript)
