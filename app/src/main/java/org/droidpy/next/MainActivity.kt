@@ -2096,3 +2096,4 @@ private fun BoxWithAdaptiveLayout(content: @Composable (Boolean) -> Unit) {
         content(maxWidth >= 700.dp)
     }
 }
+}
