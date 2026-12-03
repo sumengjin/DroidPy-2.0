@@ -266,7 +266,7 @@ private fun LegacyTerminalOutputFeed(
                 content.split(Regex("\\n\\s*\\n")).forEach { block ->
                     val isError = Regex("(?i)(traceback|\\berror\\b|exception|failed|fatal)").containsMatchIn(block)
                     val isSystem = Regex("^\\[[0-9]{2}:[0-9]{2}").containsMatchIn(block.trimStart())
-                    val isCommand = block.trimStart().startsWith("$ ") || block.trimStart().startsWith(">>> ")
+                    val isCommand = block.trimStart().startsWith("\\$ ") || block.trimStart().startsWith(">>> ")
                     val color = when {
                         isCommand -> MaterialTheme.colorScheme.primary
                         block.startsWith("[DroidPy 套件管理]") -> Color(0xFFFFC66D)
@@ -301,7 +301,7 @@ private fun LegacyTerminalOutputFeed(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("$", color = MaterialTheme.colorScheme.primary,
+            Text("\\$", color = MaterialTheme.colorScheme.primary,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             androidx.compose.foundation.text.BasicTextField(
                 value = command,
