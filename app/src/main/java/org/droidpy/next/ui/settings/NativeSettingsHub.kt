@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 data class NativeSettingsFileItem(
@@ -97,6 +99,14 @@ fun NativeSettingsHub(
                         selected = category == item,
                         onClick = { category = item },
                         label = { Text(item) }
+                    ,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color.Transparent,
+                            labelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                            selectedContainerColor = Color.Transparent,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = null
                     )
                 }
             }
@@ -115,7 +125,15 @@ fun NativeSettingsHub(
                                             selected = selectedTheme == item,
                                             onClick = { onThemeChange(item) },
                                             label = { Text(item) }
-                                        )
+                                        ,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color.Transparent,
+                            labelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                            selectedContainerColor = Color.Transparent,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = null
+                    )
                                     }
                                 }
                             }
@@ -130,7 +148,15 @@ fun NativeSettingsHub(
                                     selected = selectedScene == item,
                                     onClick = { onSceneChange(item) },
                                     label = { Text(item) }
-                                )
+                                ,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color.Transparent,
+                            labelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                            selectedContainerColor = Color.Transparent,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = null
+                    )
                             }
                         }
                         Text("工作區紙層透明度：${opacity.toInt()}%", style = MaterialTheme.typography.titleMedium)
@@ -152,7 +178,15 @@ fun NativeSettingsHub(
                         Text("縮排空格", style = MaterialTheme.typography.titleMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(2, 4).forEach { size ->
-                                FilterChip(selected = editorTabSize == size, onClick = { onEditorTabSizeChange(size) }, label = { Text("$size 格") })
+                                FilterChip(selected = editorTabSize == size, onClick = { onEditorTabSizeChange(size) }, label = { Text("$size 格") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color.Transparent,
+                            labelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                            selectedContainerColor = Color.Transparent,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = null
+                    )
                             }
                         }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
