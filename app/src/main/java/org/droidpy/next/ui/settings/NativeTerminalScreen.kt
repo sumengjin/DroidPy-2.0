@@ -8,6 +8,13 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -164,6 +171,19 @@ fun NativeTerminalScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val terminalInputFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var terminalInput by remember(bridge) { mutableStateOf("") }
+    var terminalCommandHistory by remember(bridge) { mutableStateOf(emptyList<String>()) }
+    var terminalHistoryIndex by remember(bridge) { mutableStateOf(-1) }
+    fun submitTerminalLine() {
+        val value = terminalInput
+        if (value.isBlank()) return
+        terminalCommandHistory = (listOf(value) + terminalCommandHistory).take(30)
+        terminalHistoryIndex = -1
+        terminalInput = ""
+        terminalInputQueue.trySend((value + "\\r") to "terminal-input")
+    }
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val ja = locale == "ja"
     val title = when { zh -> "原生終端機"; ja -> "ネイティブ端末"; else -> "Native terminal" }
@@ -234,17 +254,18 @@ fun NativeTerminalScreen(
         }
     }
 
-    val viewClient = remember(context) {
+    val viewClient = remember(context, terminalInputFocusRequester) {
         object : TerminalViewClient {
             override fun onScale(scale: Float): Float = scale.coerceIn(0.65f, 2.5f)
             override fun onSingleTapUp(e: MotionEvent) {
                 val host = terminalInputHostRef.value ?: return
                 host.post {
-                    host.requestFocus()
-                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                    // The wrapper owns the IME connection; Termux TerminalView remains the renderer.
-                    imm.restartInput(host)
-                    imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
+                    // Legacy DroidPy behavior: the terminal surface focuses its
+                    // single shared command/stdin field instead of opening a
+                    // separate modifier-key row or an invisible IME connection.
+                    terminalInputFocusRequester.requestFocus()
+                    (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                        .showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
                 }
             }
             override fun shouldBackButtonBeMappedToEscape(): Boolean = true
@@ -498,6 +519,39 @@ fun NativeTerminalScreen(
                 } catch (error: Exception) {
                     errorText = error.message ?: unavailableLabel
                 }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(
+                    "$",
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                BasicTextField(
+                    value = terminalInput,
+                    onValueChange = { terminalInput = it },
+                    modifier = Modifier.weight(1f).focusRequester(terminalInputFocusRequester),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                    ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { submitTerminalLine() }),
+                    decorationBox = { innerTextField ->
+                        if (terminalInput.isEmpty()) {
+                            Text("輸入命令或回應 Python input()…", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        innerTextField()
+                    }
+                )
+                TextButton(
+                    onClick = { submitTerminalLine(); terminalInputFocusRequester.requestFocus() }
+                ) { Text("送出") }
             }
             errorText?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
