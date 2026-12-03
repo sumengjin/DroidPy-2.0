@@ -1181,29 +1181,6 @@ private fun WorkspaceFoundation(
                     }
                 }
             },
-            onInitializePython = {
-                if (termuxBridge == null || isRunning) {
-                    terminal += "\n[DroidPy] Termux 尚未就緒，或目前有工作正在執行。\n"
-                } else {
-                    isRunning = true
-                    terminal += "\n[DroidPy] 正在初始化 Python 與 pip…\n"
-                    saveScope.launch {
-                        try {
-                            val exitCode = streamNativePython(
-                                termuxRuntimeManager.endpoint,
-                                termuxRuntimeManager.token,
-                                "",
-                                JSONArray(),
-                                path = "/initialize-python"
-                            ) { output -> terminal = (terminal + output).takeLast(120000) }
-                            terminal += if (exitCode == 0) "\n[DroidPy] Python 初始化成功。\n"
-                                else "\n[DroidPy] Python 初始化未完成。Exit code: $exitCode\n"
-                        } catch (error: Exception) {
-                            terminal += "\n[DroidPy] Python 初始化失敗：${error.message ?: error.javaClass.simpleName}\n"
-                        } finally { isRunning = false }
-                    }
-                }
-            },
             onOpenTerminal = {
                 settingsTool = null
                 showSettings = false
