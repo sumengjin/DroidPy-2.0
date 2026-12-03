@@ -2799,7 +2799,7 @@ def clipboard_set(text):
                             val batch = bodyJson.optJSONArray("files")
                             if (batch != null) {
                                 val folderRel = bodyJson.optString("dir", "DroidPy").ifBlank { "DroidPy" }
-                                val destDir = resolveSdcardTarget(folderRel)
+                                val destDir = resolveSdcardTarget(folderRel, allowOutsideHome = true)
                                 if (destDir == null) {
                                     writeJson(out, 400, JSONObject().put("error", "Invalid folder"))
                                 } else {
@@ -2821,7 +2821,7 @@ def clipboard_set(text):
                                 }
                             } else {
                                 val relPath = bodyJson.optString("path", "")
-                                val target = resolveSdcardTarget(relPath)
+                                val target = resolveSdcardTarget(relPath, allowOutsideHome = true)
                                 if (target == null) {
                                     writeJson(out, 400, JSONObject().put("error", "Invalid path"))
                                 } else {
@@ -2840,7 +2840,7 @@ def clipboard_set(text):
 
                 method == "POST" && path == "/sdcard/mkdir" -> {
                     val relPath = bodyJson.optString("path", "")
-                    val target = resolveSdcardTarget(relPath)
+                    val target = resolveSdcardTarget(relPath, allowOutsideHome = true)
                     if (target == null) {
                         writeJson(out, 400, JSONObject().put("error", "Invalid path"))
                     } else if (!hasStorageAccess()) {
@@ -2853,9 +2853,9 @@ def clipboard_set(text):
 
                 method == "POST" && path == "/sdcard/delete" -> {
                     val relPath = bodyJson.optString("path", "")
-                    val homeCanonical = File(Environment.getExternalStorageDirectory(), "DroidPy").canonicalPath
-                    val target = resolveSdcardTarget(relPath)
-                    if (target == null || target.canonicalPath == homeCanonical) {
+                    val storageRootCanonical = Environment.getExternalStorageDirectory().canonicalPath
+                    val target = resolveSdcardTarget(relPath, allowOutsideHome = true)
+                    if (target == null || target.canonicalPath == storageRootCanonical) {
                         writeJson(out, 400, JSONObject().put("error", "Invalid path"))
                     } else if (!hasStorageAccess()) {
                         writeJson(out, 403, JSONObject().put("error", "尚未授予內部儲存空間權限"))
