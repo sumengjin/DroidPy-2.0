@@ -1,6 +1,7 @@
 package org.droidpy.next
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.util.Log
