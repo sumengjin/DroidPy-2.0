@@ -64,7 +64,6 @@ fun NativeSettingsHub(
     onCreateFile: (String) -> Unit,
     onRenameFile: (String, String) -> Unit,
     onDeleteFile: (String) -> Unit,
-    onInitializePython: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenPackageManager: () -> Unit,
     onOpenPythonEnvironment: () -> Unit,
@@ -166,9 +165,6 @@ fun NativeSettingsHub(
                     "Python 執行環境" -> {
                         Text("Termux 原生執行環境", style = MaterialTheme.typography.titleMedium)
                         Text(runtimeStatus, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = onInitializePython, modifier = Modifier.fillMaxWidth()) {
-                            Text("初始化 Python 與 pip")
-                        }
                         OutlinedButton(onClick = onOpenPackageManager, modifier = Modifier.fillMaxWidth()) {
                             Text("開啟套件管理器")
                         }
