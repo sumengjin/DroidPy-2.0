@@ -219,6 +219,74 @@ private suspend fun terminalControl(endpoint: String, token: String, path: Strin
 }
 
 @Composable
+private fun LegacyTerminalOutputFeed(
+    externalOutput: String,
+    packageOutput: String,
+    modifier: Modifier = Modifier
+) {
+    val content = buildString {
+        if (externalOutput.isNotBlank()) append(externalOutput.trimEnd())
+        if (packageOutput.isNotBlank()) {
+            if (isNotEmpty()) append("\n\n")
+            append("[DroidPy 套件管理]\n").append(packageOutput.trimEnd())
+        }
+    }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(content) {
+        if (content.isNotEmpty()) scrollState.animateScrollTo(scrollState.maxValue)
+    }
+    Column(
+        modifier = modifier.fillMaxSize().verticalScroll(scrollState)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (content.isBlank()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("終端機已就緒", color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodyMedium)
+                    Text("執行 Python 程式後，輸出會顯示在這裡。",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        } else {
+            content.split(Regex("\\n\\s*\\n")).forEach { block ->
+                val isError = Regex("(?i)(traceback|\\berror\\b|exception|failed|fatal)").containsMatchIn(block)
+                val isSystem = Regex("^\\[[0-9]{2}:[0-9]{2}").containsMatchIn(block.trimStart())
+                val isCommand = block.trimStart().startsWith("$ ") || block.trimStart().startsWith(">>> ")
+                val color = when {
+                    isCommand -> MaterialTheme.colorScheme.primary
+                    block.startsWith("[DroidPy 套件管理]") -> Color(0xFFFFC66D)
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+                if (isError) {
+                    Surface(color = MaterialTheme.colorScheme.error.copy(alpha = 0.09f),
+                        shape = RoundedCornerShape(10.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("錯誤訊息", color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.labelSmall)
+                            Text(block, color = MaterialTheme.colorScheme.error,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                fontSize = 13.sp, lineHeight = 19.5.sp, softWrap = true)
+                        }
+                    }
+                } else {
+                    Text(block,
+                        color = if (isSystem) MaterialTheme.colorScheme.onSurfaceVariant else color,
+                        fontFamily = if (isSystem) androidx.compose.ui.text.font.FontFamily.SansSerif
+                            else androidx.compose.ui.text.font.FontFamily.Monospace,
+                        fontSize = if (isSystem) 12.sp else 13.sp,
+                        lineHeight = if (isSystem) 18.sp else 19.5.sp,
+                        softWrap = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun NativeTerminalScreen(
     bridge: EmbeddedTermuxBridge,
     endpoint: String,
@@ -272,6 +340,7 @@ fun NativeTerminalScreen(
     var packageTarget by remember { mutableStateOf("") }
     var packageMode by remember { mutableStateOf("pip") }
     var packageOutput by remember { mutableStateOf("") }
+    var showNativePty by remember { mutableStateOf(true) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var logContent by remember { mutableStateOf("尚未載入日誌") }
     var loadingLogs by remember { mutableStateOf(false) }
@@ -415,37 +484,8 @@ fun NativeTerminalScreen(
         onDispose { sessionToRelease?.let(bridge::finishNativeTerminalSession) }
     }
 
-    LaunchedEffect(session, externalOutput) {
-        val activeSession = session ?: return@LaunchedEffect
-        val previous = lastExternalOutput
-        val delta = if (externalOutput.startsWith(previous)) {
-            externalOutput.removePrefix(previous)
-        } else {
-            "\r\n[DroidPy] 輸出記錄已更新\r\n" + externalOutput
-        }
-        if (delta.isNotEmpty()) {
-            val bytes = delta.toByteArray(Charsets.UTF_8)
-            activeSession.getEmulator().append(bytes, bytes.size)
-            terminalViewRef.value?.onScreenUpdated()
-        }
-        lastExternalOutput = externalOutput
-    }
-
-    LaunchedEffect(session, packageOutput) {
-        val activeSession = session ?: return@LaunchedEffect
-        val previous = lastPackageOutput
-        val delta = if (packageOutput.startsWith(previous)) {
-            packageOutput.removePrefix(previous)
-        } else {
-            "\r\n[DroidPy 套件管理]\r\n" + packageOutput
-        }
-        if (delta.isNotEmpty()) {
-            val rendered = "\r\n[DroidPy 套件管理] " + delta.replace("\n", "\r\n") + "\r\n"
-            val bytes = rendered.toByteArray(Charsets.UTF_8)
-            activeSession.getEmulator().append(bytes, bytes.size)
-            terminalViewRef.value?.onScreenUpdated()
-        }
-        lastPackageOutput = packageOutput
+    LaunchedEffect(externalOutput, packageOutput) {
+        if (externalOutput.isNotBlank() || packageOutput.isNotBlank()) showNativePty = false
     }
 
     LaunchedEffect(session, terminalForeground, workspaceTransparency, enable3dBg) {
@@ -502,6 +542,10 @@ fun NativeTerminalScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
+                TextButton(onClick = { showNativePty = !showNativePty }) {
+                    Text(if (showNativePty) "輸出" else "Shell",
+                        style = MaterialTheme.typography.labelSmall)
+                }
                 IconButton(onClick = {
                     val output = session?.getEmulator()?.screen?.transcriptText.orEmpty()
                     if (output.isNotBlank()) {
@@ -597,6 +641,7 @@ fun NativeTerminalScreen(
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 3.dp, vertical = 0.dp),
                 contentAlignment = Alignment.Center
             ) {
+                if (showNativePty) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize()
                         // TerminalView paints an opaque empty canvas before its PTY is attached.
@@ -627,6 +672,13 @@ fun NativeTerminalScreen(
                         applyEditorTypography(host.terminalView)
                     }
                 )
+                } else {
+                    LegacyTerminalOutputFeed(
+                        externalOutput = externalOutput,
+                        packageOutput = packageOutput,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
             LaunchedEffect(bridge, terminalViewRef.value) {
                 val terminalView = terminalViewRef.value ?: return@LaunchedEffect
