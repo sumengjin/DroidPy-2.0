@@ -32,6 +32,8 @@ android {
             applicationIdSuffix = ".beta"
             versionCode = 20002
             versionName = "2.0.0-Beta"
+            // Keep legacy shared-storage path access for Python/Termux on Android 10–13.
+            targetSdk = 29
             buildConfigField("int", "BRIDGE_PORT", "8767")
         }
     }
