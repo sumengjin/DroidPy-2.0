@@ -133,8 +133,8 @@ private suspend fun writeDiagnosticArchive(
             append("DroidPy diagnostic archive\n")
             append("Created: ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US).format(java.util.Date())).append('\n')
             append("Android: ").append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\n")
-            append("Device: ").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL).append('\\n')
-            append("Package: ").append(context.packageName).append('\\n')
+            append("Device: ").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL).append('\n')
+            append("Package: ").append(context.packageName).append('\n')
             append("Note: credentials and common token fields are redacted where detected.\n")
         }
         addText("DroidPy-logs/diagnostic-info.txt", metadata)
