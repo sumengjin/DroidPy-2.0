@@ -101,6 +101,41 @@ private suspend fun fetchBridgeLogs(endpoint: String, token: String): String = w
 }
 
 
+private suspend fun fetchInstalledPackageInventory(endpoint: String, token: String): String = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/backup/status").openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 10000
+        readTimeout = 30000
+        setRequestProperty("X-DroidPy-Token", token)
+    }
+    try {
+        val code = connection.responseCode
+        if (code !in 200..299) error("讀取套件清單失敗（HTTP $code）")
+        val data = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+        buildString {
+            append("【目前已安裝的 Python / pip 套件】\\n")
+            val pip = data.optJSONArray("installedPipPackages") ?: JSONArray()
+            if (pip.length() == 0) append("（沒有可讀取的項目）\\n")
+            for (i in 0 until pip.length()) append("- ").append(pip.optString(i)).append('\\n')
+            append("\\n【目前已安裝的 Termux / pkg 套件】\\n")
+            val pkg = data.optJSONArray("installedPkgPackages") ?: JSONArray()
+            if (pkg.length() == 0) append("（沒有可讀取的項目）\\n")
+            for (i in 0 until pkg.length()) append("- ").append(pkg.optString(i)).append('\\n')
+            append("\\n【備份中但目前缺少的 Python 套件】\\n")
+            val missingPip = data.optJSONArray("missingPipPackages") ?: JSONArray()
+            for (i in 0 until missingPip.length()) append("- ").append(missingPip.optString(i)).append('\\n')
+            append("\\n【備份中但目前缺少的 Termux 套件】\\n")
+            val missingPkg = data.optJSONArray("missingPkgPackages") ?: JSONArray()
+            for (i in 0 until missingPkg.length()) append("- ").append(missingPkg.optString(i)).append('\\n')
+            append("\\nInventory complete: pip=").append(data.optBoolean("pipInventoryComplete"))
+                .append(", pkg=").append(data.optBoolean("pkgInventoryComplete")).append('\\n')
+        }
+    } finally {
+        connection.disconnect()
+    }
+}
+
+
 private fun redactDiagnosticText(value: String): String {
     val sensitive = Regex("(?i)(authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|api[_-]?key|password|passwd|secret)(\\s*[:=]\\s*)([^\\s,;]+)")
     return value.lineSequence().joinToString("\n") { line ->
@@ -115,6 +150,7 @@ private suspend fun writeDiagnosticArchive(
     token: String
 ) = withContext(Dispatchers.IO) {
     val liveLogs = fetchBridgeLogs(endpoint, token)
+    val packageInventory = fetchInstalledPackageInventory(endpoint, token)
     val nativeLog = File(context.filesDir, "droidpy_native.log")
     val crashReport = File(context.filesDir, "crash-reports/latest.txt")
     val resolver = context.contentResolver
@@ -127,16 +163,11 @@ private suspend fun writeDiagnosticArchive(
             zip.closeEntry()
         }
         addText("DroidPy-logs/live-logs.txt", liveLogs)
+        addText("DroidPy-logs/python-termux-package-inventory.txt", packageInventory)
         if (nativeLog.isFile) addText("DroidPy-logs/native-log-file.txt", nativeLog.readText(Charsets.UTF_8))
         if (crashReport.isFile) addText("DroidPy-logs/latest-crash-report.txt", crashReport.readText(Charsets.UTF_8))
-        val metadata = buildString {
-            append("DroidPy diagnostic archive\n")
-            append("Created: ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US).format(java.util.Date())).append('\n')
-            append("Android: ").append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\n")
-            append("Device: ").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL).append('\n')
-            append("Package: ").append(context.packageName).append('\n')
-            append("Note: credentials and common token fields are redacted where detected.\n")
-        }
+        val metadata = "Diagnostic archive created: " +
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US).format(java.util.Date()) + "\\n"
         addText("DroidPy-logs/diagnostic-info.txt", metadata)
     }
 }
