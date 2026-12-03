@@ -2340,10 +2340,6 @@ def clipboard_set(text):
                                 .put("error", "套件清單尚未完整，為避免覆蓋舊備份，本次未更新")
                                 .put("pipInventoryComplete", pipInventory.complete)
                                 .put("pkgInventoryComplete", pkgInventory.complete)
-                            .put("installedPipPackages", JSONArray(pipInventory.names))
-                            .put("installedPkgPackages", JSONArray(pkgInventory.names))
-                            .put("installedPipPackages", JSONArray(pipInventory.names))
-                            .put("installedPkgPackages", JSONArray(pkgInventory.names))
                         )
                     } else {
                         savePackageBackupSnapshot(pipInventory, pkgInventory, forceShrink = true)
@@ -2400,6 +2396,8 @@ def clipboard_set(text):
                             .put("missingPkgPackages", JSONArray(missingPkg))
                             .put("pipInventoryComplete", pipInventory.complete)
                             .put("pkgInventoryComplete", pkgInventory.complete)
+                            .put("installedPipPackages", JSONArray(pipInventory.names))
+                            .put("installedPkgPackages", JSONArray(pkgInventory.names))
                     )
                 }
 
