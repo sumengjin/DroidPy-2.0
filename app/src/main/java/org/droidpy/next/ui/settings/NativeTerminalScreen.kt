@@ -149,10 +149,20 @@ fun NativeTerminalScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Match the editor's saved SP font size, converted to the pixel size expected by Termux TerminalView.
+    // Terminal glyphs (especially Android's CJK fallback glyphs) look larger than
+    // editor text at the same nominal size. Use a device-width-aware compact scale,
+    // while still honoring the user's editor font preference and system font scale.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
         .getInt("font_size", 14).coerceIn(8, 40)
-    val terminalTextSizePx = (editorFontSizeSp * context.resources.displayMetrics.scaledDensity)
+    val screenWidthDp = context.resources.configuration.screenWidthDp.coerceAtLeast(320)
+    val terminalFontScale = when {
+        screenWidthDp < 360 -> 0.80f
+        screenWidthDp < 600 -> 0.83f
+        screenWidthDp < 840 -> 0.87f
+        else -> 0.90f
+    }
+    val terminalFontSizeSp = (editorFontSizeSp * terminalFontScale).coerceIn(9f, 18f)
+    val terminalTextSizePx = (terminalFontSizeSp * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val ja = locale == "ja"
