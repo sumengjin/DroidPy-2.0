@@ -866,6 +866,8 @@ private fun WorkspaceFoundation(
                                 runtimeStatus = termuxRuntimeStatus,
                                 externalOutput = terminal,
                                 transparency = paneOpacity,
+                                isScriptRunning = isRunning, isScriptPaused = isPaused,
+                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
