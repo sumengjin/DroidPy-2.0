@@ -1767,7 +1767,7 @@ private fun EditorPane(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 38.dp),
+                Modifier.fillMaxWidth().height(38.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
