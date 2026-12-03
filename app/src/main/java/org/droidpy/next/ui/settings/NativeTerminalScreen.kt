@@ -12,9 +12,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,12 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -242,9 +233,6 @@ fun NativeTerminalScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val commandInputFocus = remember { FocusRequester() }
-    var commandInput by remember(bridge) { mutableStateOf("") }
     // Keep terminal typography identical to EditorPane: Android sans-serif, normal weight,
     // and the same user-configured SP size. Reapply after session attachment because
     // TerminalView may rebuild its renderer when a PTY session is attached.
@@ -367,8 +355,13 @@ fun NativeTerminalScreen(
         object : TerminalViewClient {
             override fun onScale(scale: Float): Float = scale.coerceIn(0.65f, 2.5f)
             override fun onSingleTapUp(e: MotionEvent) {
-                commandInputFocus.requestFocus()
-                keyboardController?.show()
+                val host = terminalInputHostRef.value ?: return
+                host.post {
+                    host.requestFocus()
+                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                    imm.restartInput(host)
+                    imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
+                }
             }
             override fun shouldBackButtonBeMappedToEscape(): Boolean = true
             override fun shouldEnforceCharBasedInput(): Boolean = true
@@ -651,62 +644,6 @@ fun NativeTerminalScreen(
                         applyEditorTypography(host.terminalView)
                     }
                 )
-            }
-            // Fixed command input row, matching the legacy TerminalPanel layout.
-            // It sends UTF-8 text directly to the same PTY, including input() responses.
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("$", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
-                BasicTextField(
-                    value = commandInput,
-                    onValueChange = { commandInput = it },
-                    modifier = Modifier.weight(1f).focusRequester(commandInputFocus),
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = {
-                        val active = session
-                        val value = commandInput
-                        if (active != null && active.getPid() > 0 && value.isNotEmpty()) {
-                            val bytes = (value + "\\r").toByteArray(Charsets.UTF_8)
-                            active.write(bytes, 0, bytes.size)
-                            commandInput = ""
-                            keyboardController?.show()
-                        }
-                    }),
-                    decorationBox = { innerTextField ->
-                        Box {
-                            if (commandInput.isEmpty()) {
-                                Text(
-                                    if (zh) "輸入命令或 Python input() 回覆…" else if (ja) "コマンドまたは input() の応答…" else "Enter a command or input() response…",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            innerTextField()
-                        }
-                    }
-                )
-                TextButton(
-                    enabled = session?.getPid()?.let { it > 0 } == true && commandInput.isNotEmpty(),
-                    onClick = {
-                        val active = session ?: return@TextButton
-                        if (active.getPid() > 0 && commandInput.isNotEmpty()) {
-                            val bytes = (commandInput + "\\r").toByteArray(Charsets.UTF_8)
-                            active.write(bytes, 0, bytes.size)
-                            commandInput = ""
-                            commandInputFocus.requestFocus()
-                            keyboardController?.show()
-                        }
-                    }
-                ) { Text("送出") }
             }
             LaunchedEffect(bridge, terminalViewRef.value) {
                 val terminalView = terminalViewRef.value ?: return@LaunchedEffect
