@@ -230,7 +230,7 @@ fun NativeTerminalScreen(
                 terminalViewRef.value?.postInvalidate()
             }
             override fun onTerminalCursorStateChange(state: Boolean) { terminalViewRef.value?.postInvalidate() }
-            override fun getTerminalCursorStyle(): Int = TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK
+            override fun getTerminalCursorStyle(): Int = TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR
             override fun logError(tag: String, message: String) {}
             override fun logWarn(tag: String, message: String) {}
             override fun logInfo(tag: String, message: String) {}
