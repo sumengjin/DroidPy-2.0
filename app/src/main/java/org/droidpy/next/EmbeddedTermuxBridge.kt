@@ -774,11 +774,11 @@ class EmbeddedTermuxBridge(
         val shellRc = File(homeDir, ".droidpy_shellrc").apply {
             val rcText = listOf(
                 "# DroidPy managed command launchers",
-                "pkg() { /system/bin/sh \"\\$HOME/.droidpy_bin/pkg\" \"\\$@\"; }",
-                "pip() { /system/bin/sh \"\\$HOME/.droidpy_bin/pip\" \"\\$@\"; }",
-                "pip3() { /system/bin/sh \"\\$HOME/.droidpy_bin/pip3\" \"\\$@\"; }",
-                "make() { /system/bin/sh \"\\$HOME/.droidpy_bin/make\" \"\\$@\"; }"
-            ).joinToString("\\n") + "\\n"
+                "pkg() { /system/bin/sh \"\$HOME/.droidpy_bin/pkg\" \"\$@\"; }",
+                "pip() { /system/bin/sh \"\$HOME/.droidpy_bin/pip\" \"\$@\"; }",
+                "pip3() { /system/bin/sh \"\$HOME/.droidpy_bin/pip3\" \"\$@\"; }",
+                "make() { /system/bin/sh \"\$HOME/.droidpy_bin/make\" \"\$@\"; }"
+            ).joinToString("\n") + "\n"
             writeText(rcText, Charsets.UTF_8)
             setReadable(true, false)
         }
