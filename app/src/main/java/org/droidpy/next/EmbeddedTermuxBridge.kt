@@ -3330,7 +3330,7 @@ def clipboard_set(text):
         val match = installPrefix.find(command) ?: return command
         val tailStart = match.range.last + 1
         val tail = command.substring(tailStart)
-        val tokens = tail.trim().split(Regex("""s+""")).filter { it.isNotBlank() }
+        val tokens = tail.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
         val safeTokens = tokens.isNotEmpty() && tokens.all {
             it.matches(Regex("""(?:--?[A-Za-z][A-Za-z0-9-]*|[A-Za-z0-9][A-Za-z0-9+_.-]*)"""))
         }
@@ -3416,7 +3416,7 @@ def clipboard_set(text):
         var code = 1
         var stdoutText = ""
         var stderrText = ""
-        val isPkgOrPip = Regex("""(^|[;&|]s*)(?:pkg|apt|apt-get|pip|python(?:3)?s+-ms+pip)""")
+        val isPkgOrPip = Regex("""(^|[;&|]\s*)(?:pkg|apt|apt-get|pip|python(?:3)?\s+-m\s+pip)\b""")
             .containsMatchIn(normalizedCommand)
         val logDir = File(usrDir, "tmp").apply { mkdirs() }
         var logFile: File? = null
