@@ -247,36 +247,6 @@ private fun launchVerifiedApkInstaller(context: Context, apk: File): Boolean {
     return true
 }
 
-private enum class ThemePreset(
-    val label: String,
-    val primary: Color,
-    val secondary: Color,
-    val background: Color,
-    val surface: Color,
-    val onBackground: Color,
-    val onSurface: Color,
-    val light: Boolean = false
-) {
-    ROSE("櫻花蜜桃", Color(0xFFB94F78), Color(0xFFE6A0B7), Color(0xFFFFF7FA), Color(0xFFFFFBFC), Color(0xFF35212A), Color(0xFF35212A), true),
-    LAVENDER("薰衣草紫", Color(0xFF7656A5), Color(0xFFB39AD8), Color(0xFFFAF7FF), Color(0xFFFFFBFF), Color(0xFF292235), Color(0xFF292235), true),
-    MILKTEA("焦糖奶茶", Color(0xFF8B6047), Color(0xFFC69A79), Color(0xFFFAF6F2), Color(0xFFFFFBF7), Color(0xFF33251E), Color(0xFF33251E), true),
-    MATCHA("抹茶生乳", Color(0xFF557A45), Color(0xFF9BB783), Color(0xFFF7FAF3), Color(0xFFFCFFF8), Color(0xFF263022), Color(0xFF263022), true),
-    SKY("海鹽蘇打", Color(0xFF287A9B), Color(0xFF80BBD0), Color(0xFFF3FAFD), Color(0xFFFAFDFF), Color(0xFF1C2C34), Color(0xFF1C2C34), true),
-    BERRY("絲絨莓果", Color(0xFFD18BB5), Color(0xFF9C78C5), Color(0xFF19121F), Color(0xFF241A2B), Color(0xFFF6EAF5), Color(0xFFF6EAF5)),
-    ROSEGOLD("黑曜玫金", Color(0xFFC18A83), Color(0xFFB78C70), Color(0xFF171416), Color(0xFF211B1D), Color(0xFFF5E9E9), Color(0xFFF5E9E9)),
-    STARRY("星夜紫夢", Color(0xFF9B8BE8), Color(0xFF6CA9D9), Color(0xFF101321), Color(0xFF191E30), Color(0xFFE9ECFA), Color(0xFFE9ECFA)),
-    DARK("極夜深灰", Color(0xFF10B981), Color(0xFFF59E0B), Color(0xFF0B0F17), Color(0xFF121826), Color(0xFFE9EEF6), Color(0xFFE9EEF6)),
-    LIGHT("晨光純白", Color(0xFF087F5B), Color(0xFF9A5B00), Color(0xFFF7F9FC), Color(0xFFFFFFFF), Color(0xFF17202D), Color(0xFF17202D), true),
-    PEONY("胭脂牡丹", Color(0xFF9C426D), Color(0xFFD98BAE), Color(0xFFFFF6FA), Color(0xFFFFFBFD), Color(0xFF321D29), Color(0xFF321D29), true),
-    CHAMPAGNE("香檳珍珠", Color(0xFF8A6635), Color(0xFFC6A36B), Color(0xFFFAF7F0), Color(0xFFFFFCF6), Color(0xFF30291E), Color(0xFF30291E), true),
-    MOONROSE("月影薔薇", Color(0xFFD18BA6), Color(0xFF9C7898), Color(0xFF17131A), Color(0xFF211B25), Color(0xFFF5EAF1), Color(0xFFF5EAF1)),
-    AURORAPINK("極光粉霧", Color(0xFFD875A8), Color(0xFF9A83C9), Color(0xFF1B1420), Color(0xFF251C2C), Color(0xFFF8EAF4), Color(0xFFF8EAF4))
-}
-
-private enum class ScenePreset(val label: String) {
-    AUTO("自動"), SPRING("春"), SUMMER("夏"), AUTUMN("秋"), WINTER("冬")
-}
-
 class MainActivity : ComponentActivity() {
     private val termuxRuntimeManager by lazy { TermuxRuntimeManager(applicationContext) }
     private var termuxBridge by mutableStateOf<EmbeddedTermuxBridge?>(null)
@@ -578,7 +548,7 @@ private fun WorkspaceFoundation(
 
     BoxWithAdaptiveLayout { isWide ->
         Box(modifier = Modifier.fillMaxSize()) {
-            NativeAtmosphereSurface(scenePreset.ordinal, Modifier.fillMaxSize())
+            NativeAtmosphereSurface(scenePreset.rendererIndex, Modifier.fillMaxSize())
             // One adjustable translucent paper sheet spans the entire workspace.
             Box(Modifier.fillMaxSize().background(preset.surface.copy(alpha = (paneOpacity / 100f).coerceIn(0f, 1f))))
             Column(
