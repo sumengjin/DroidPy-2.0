@@ -32,6 +32,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -47,6 +51,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.ui.viewinterop.AndroidView
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
@@ -66,7 +76,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import org.droidpy.next.EmbeddedTermuxBridge
 import org.droidpy.next.ui.theme.DroidPySpace
-import org.droidpy.next.ui.theme.workspaceSurfaceColor
 
 
 
@@ -201,6 +210,7 @@ fun NativeTerminalScreen(
     var paused by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
     var showPackageDialog by remember { mutableStateOf(false) }
+    var showMoreActions by remember { mutableStateOf(false) }
     var packageTarget by remember { mutableStateOf("") }
     var packageMode by remember { mutableStateOf("pip") }
     var packageOutput by remember { mutableStateOf("") }
@@ -392,30 +402,21 @@ fun NativeTerminalScreen(
 
     Surface(
         modifier.fillMaxSize(),
-        color = workspaceSurfaceColor(MaterialTheme.colorScheme.surface, workspaceTransparency, enable3dBg),
+        color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            // Keep the tablet terminal header and workspace spacing identical
-            // to the editor pane while preserving the legacy terminal controls.
-            Text(
-                "終端機",
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-            )
             Box(modifier = Modifier.weight(1f)) {
                 Column(
-                    Modifier.fillMaxSize().padding(horizontal = DroidPySpace.medium, vertical = DroidPySpace.small),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
-            // Match the legacy DroidPy terminal: a compact status strip with
-            // copy/log/clear actions, leaving almost all space for the PTY.
+            // One transparent legacy-style toolbar: status and the three original actions.
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
@@ -425,17 +426,16 @@ fun NativeTerminalScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(
-                    onClick = {
-                        val output = session?.getEmulator()?.screen?.transcriptText.orEmpty()
-                        if (output.isNotBlank()) {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal", output))
-                        }
-                    },
-                    enabled = session != null
-                ) { Text("複製") }
-                TextButton(onClick = {
+                IconButton(onClick = {
+                    val output = session?.getEmulator()?.screen?.transcriptText.orEmpty()
+                    if (output.isNotBlank()) {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal", output))
+                    }
+                }, enabled = session != null) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = "複製", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = {
                     showLogsDialog = true
                     loadingLogs = true
                     scope.launch {
@@ -443,54 +443,65 @@ fun NativeTerminalScreen(
                         catch (error: Exception) { logContent = "讀取日誌失敗：${error.message}" }
                         finally { loadingLogs = false }
                     }
-                }) { Text("日誌") }
-                TextButton(
-                    onClick = {
-                        session?.let { active ->
-                            val clear = byteArrayOf(12)
-                            if (active.getPid() > 0) active.write(clear, 0, clear.size)
-                        }
-                    },
-                    enabled = session?.getPid()?.let { it > 0 } == true
-                ) { Text("清除") }
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                TextButton(onClick = { showPackageDialog = true }) {
-                    Text(if (zh) "套件" else if (ja) "パッケージ" else "Packages")
+                }) {
+                    Icon(Icons.Default.Description, contentDescription = "日誌", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onClick = {
-                    scope.launch {
-                        packageOutput = "[DroidPy] 正在同步套件備份…"
-                        try { packageOutput = saveBridgeBackup(endpoint, token) }
-                        catch (error: Exception) { packageOutput = "套件備份失敗：${error.message}" }
-                    }
-                }) { Text("備份") }
-                TextButton(onClick = {
-                    scope.launch {
-                        try {
-                            terminalControl(endpoint, token, if (paused) "/resume" else "/pause")
-                            paused = !paused
-                        } catch (error: Exception) {
-                            errorText = error.message ?: unavailableLabel
-                        }
+                IconButton(onClick = {
+                    session?.let { active ->
+                        val clear = byteArrayOf(12)
+                        if (active.getPid() > 0) active.write(clear, 0, clear.size)
                     }
                 }, enabled = session?.getPid()?.let { it > 0 } == true) {
-                    Text(if (paused) resumeLabel else pauseLabel)
+                    Icon(Icons.Default.Delete, contentDescription = "清除", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onClick = {
-                    scope.launch {
-                        try {
-                            terminalControl(endpoint, token, "/stop")
-                            status = endedLabel
-                        } catch (error: Exception) {
-                            errorText = error.message ?: unavailableLabel
-                        }
+                Box {
+                    IconButton(onClick = { showMoreActions = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "更多終端操作", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                }, enabled = session?.getPid()?.let { it > 0 } == true) { Text(stopLabel) }
+                    DropdownMenu(expanded = showMoreActions, onDismissRequest = { showMoreActions = false }) {
+                        DropdownMenuItem(
+                            text = { Text(if (zh) "套件管理" else if (ja) "パッケージ管理" else "Packages") },
+                            onClick = { showMoreActions = false; showPackageDialog = true }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("同步套件備份") },
+                            onClick = {
+                                showMoreActions = false
+                                scope.launch {
+                                    packageOutput = "[DroidPy] 正在同步套件備份…"
+                                    try { packageOutput = saveBridgeBackup(endpoint, token) }
+                                    catch (error: Exception) { packageOutput = "套件備份失敗：${error.message}" }
+                                }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (paused) resumeLabel else pauseLabel) },
+                            enabled = session?.getPid()?.let { it > 0 } == true,
+                            onClick = {
+                                showMoreActions = false
+                                scope.launch {
+                                    try {
+                                        terminalControl(endpoint, token, if (paused) "/resume" else "/pause")
+                                        paused = !paused
+                                    } catch (error: Exception) { errorText = error.message ?: unavailableLabel }
+                                }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stopLabel) },
+                            enabled = session?.getPid()?.let { it > 0 } == true,
+                            onClick = {
+                                showMoreActions = false
+                                scope.launch {
+                                    try {
+                                        terminalControl(endpoint, token, "/stop")
+                                        status = endedLabel
+                                    } catch (error: Exception) { errorText = error.message ?: unavailableLabel }
+                                }
+                            }
+                        )
+                    }
+                }
             }
             AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
