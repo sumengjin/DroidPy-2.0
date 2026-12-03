@@ -281,7 +281,14 @@ class EmbeddedTermuxBridge(
             val session = TerminalSession(
                 shell.absolutePath,
                 workspaceDir.absolutePath,
-                arrayOf(shell.absolutePath, if (shell.absolutePath == "/system/bin/sh") "-i" else "-l"),
+                if (shell.name == "bash") {
+                    // Do not start a login shell: it tries to source the legacy
+                    // /data/data/com.termux profile path, which is not accessible
+                    // inside DroidPy's private application sandbox.
+                    arrayOf(shell.absolutePath, "--noprofile", "-i")
+                } else {
+                    arrayOf(shell.absolutePath, "-i")
+                },
                 env,
                 4000,
                 lifecycleClient
