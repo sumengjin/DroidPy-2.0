@@ -58,6 +58,7 @@ fun DroidPyAdaptiveWorkspace(
     splitEnabled: Boolean = true,
     splitRatio: Float = 0.58f,
     onSplitRatioChange: (Float) -> Unit = {},
+    gestureCoordinator: GestureCoordinator,
     modifier: Modifier = Modifier,
 ) {
     val configuration = LocalConfiguration.current
@@ -69,7 +70,6 @@ fun DroidPyAdaptiveWorkspace(
         var localSplitRatio by rememberSaveable { mutableFloatStateOf(splitRatio.coerceIn(0.25f, 0.75f)) }
         var committedRatio by rememberSaveable { mutableFloatStateOf(splitRatio.coerceIn(0.25f, 0.75f)) }
         val latestOnSplitRatioChange by rememberUpdatedState(onSplitRatioChange)
-        val gestureCoordinator = remember { GestureCoordinator() }
         var dividerGestureOwned by remember { mutableStateOf(false) }
         LaunchedEffect(splitRatio) {
             localSplitRatio = splitRatio.coerceIn(0.25f, 0.75f)
