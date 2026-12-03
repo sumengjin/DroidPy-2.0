@@ -580,12 +580,12 @@ fun NativeTerminalScreen(
                 }
                 if (isScriptRunning) {
                     TextButton(onClick = onPauseOrResumeScript) {
-                        Text(if (isScriptPaused) "▶ 繼續" else "Ⅱ 暫停")
+                        Text(if (isScriptPaused) "▶ 繼續" else "⏸ 暫停")
                     }
                 }
             }
             Box(
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp, vertical = 3.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 6.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 AndroidView(
