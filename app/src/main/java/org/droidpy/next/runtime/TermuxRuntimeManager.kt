@@ -441,6 +441,78 @@ class TermuxRuntimeManager(context: Context) {
             File(usrDir, "share/ca-certificates")
         ).forEach { fixReadableTree(it, 0) }
 
+        // File.canExecute()/access(X_OK) only report mode/permission checks; they
+        // do not prove that Android will allow execve from this app-private mount.
+        // Capture the effective mount options and SELinux domain, then actually
+        // launch the exact binaries used by pkg. This distinguishes a bad wrapper
+        // from noexec/SELinux/loader failures without touching the installed prefix.
+        fun matchingMount(path: String): String {
+            return try {
+                val normalized = path.replace(" ", "\\040")
+                File("/proc/self/mountinfo").readLines()
+                    .mapNotNull { line ->
+                        val fields = line.split(" ")
+                        val mountPoint = fields.getOrNull(4) ?: return@mapNotNull null
+                        if (normalized == mountPoint || normalized.startsWith(mountPoint.trimEnd('/') + "/")) {
+                            val separator = fields.indexOf("-")
+                            val options = fields.getOrNull(5).orEmpty()
+                            val fs = fields.getOrNull(separator + 1).orEmpty()
+                            val source = fields.getOrNull(separator + 2).orEmpty()
+                            Triple(mountPoint.length, "$mountPoint options=$options fs=$fs source=$source", line)
+                        } else null
+                    }
+                    .maxByOrNull { it.first }
+                    ?.second ?: "no matching mount entry"
+            } catch (error: Exception) {
+                "mountinfo unavailable: ${error.javaClass.simpleName}: ${error.message}"
+            }
+        }
+        val selinuxDomain = runCatching {
+            File("/proc/self/attr/current").readText().trim()
+        }.getOrDefault("unavailable")
+        android.util.Log.i(
+            TAG,
+            "Exec environment filesDir=${appContext.filesDir.absolutePath} usr=${usrDir.absolutePath} " +
+                "mount=${matchingMount(usrDir.absolutePath)} selinux=$selinuxDomain"
+        )
+
+        listOf("mkdir", "touch", "apt-get").forEach { name ->
+            val link = File(binDir, name)
+            if (!link.exists()) {
+                android.util.Log.w(TAG, "Real exec probe skipped name=$name reason=missing path=${link.absolutePath}")
+                return@forEach
+            }
+            val executable = try { link.canonicalFile } catch (_: Exception) { link }
+            val output = File(appContext.cacheDir, "droidpy-exec-probe-$name-${android.os.Process.myPid()}.log")
+            try {
+                val process = ProcessBuilder(executable.absolutePath, "--version")
+                    .redirectErrorStream(true)
+                    .redirectOutput(output)
+                    .start()
+                val completed = process.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)
+                if (!completed) {
+                    process.destroyForcibly()
+                    process.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                val detail = runCatching { output.readText(Charsets.UTF_8).take(1200) }.getOrDefault("")
+                    .replace("\\n", " ").replace("\\r", " ")
+                android.util.Log.i(
+                    TAG,
+                    "Real exec probe name=$name target=${executable.absolutePath} completed=$completed " +
+                        "exit=${if (completed) process.exitValue() else "timeout"} output=$detail"
+                )
+            } catch (error: Exception) {
+                android.util.Log.e(
+                    TAG,
+                    "Real exec probe FAILED name=$name target=${executable.absolutePath} " +
+                        "error=${error.javaClass.name}: ${error.message}",
+                    error
+                )
+            } finally {
+                output.delete()
+            }
+        }
+
         // The shell is the process entry point for every command, including
         // first-run pkg install and editor execution. Fail early with a precise
         // diagnostic instead of letting ProcessBuilder return EACCES later.
