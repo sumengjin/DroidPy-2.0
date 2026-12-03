@@ -220,6 +220,17 @@ private suspend fun terminalControl(endpoint: String, token: String, path: Strin
     }
 }
 
+private fun cleanTerminalDisplayText(value: String): String {
+    // Strip ANSI CSI/OSC controls before Compose Text sees them. Some Android
+    // fonts render ESC as a tofu square, leaving fragments such as □[31m.
+    return value
+        .replace(Regex("[\\u001B\\u009B\\u25A1\\u25A0\\uFFFD]\\[[0-?]*[ -/]*[@-~]"), "")
+        .replace(Regex("\\u001B\\][^\\u0007]*(?:\\u0007|\\u001B\\\\)"), "")
+        .replace(Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]"), "")
+        .replace("\\r\\n", "\\n")
+        .replace('\\r', '\\n')
+}
+
 @Composable
 private fun LegacyTerminalOutputFeed(
     externalOutput: String,
@@ -229,7 +240,7 @@ private fun LegacyTerminalOutputFeed(
 ) {
     var command by remember { mutableStateOf("") }
     val content = buildString {
-        if (externalOutput.isNotBlank()) append(externalOutput.trimEnd())
+        if (externalOutput.isNotBlank()) append(cleanTerminalDisplayText(externalOutput).trimEnd())
         if (packageOutput.isNotBlank()) {
             if (isNotEmpty()) append("\n\n")
             append("[DroidPy 套件管理]\n").append(packageOutput.trimEnd())
