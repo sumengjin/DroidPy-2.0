@@ -805,7 +805,7 @@ private fun WorkspaceFoundation(
                 } else if (isWide) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
                         if (showEditor) {
-                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar, symbolsAtBottom = true)
+                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar, symbolsAtBottom = true, syntaxPalette = preset.syntax)
                         } else {
                             RuntimeTerminalPane(
                                 bridge = termuxBridge,
