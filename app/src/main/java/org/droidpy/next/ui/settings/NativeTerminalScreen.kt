@@ -243,9 +243,9 @@ fun NativeTerminalScreen(
     // The legacy UI uses a monospace face; Android's "monospace" alias preserves
     // fixed-width columns while replacing the terminal library's inherited fallback.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
-        .getInt("font_size", 15).coerceIn(12, 28)
+        .getInt("font_size", 13).coerceIn(12, 14)
     val terminalTypeface = remember { Typeface.create("monospace", Typeface.NORMAL) }
-    val terminalTextSizePx = (editorFontSizeSp.coerceAtLeast(14) * context.resources.displayMetrics.scaledDensity)
+    val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
     fun applyEditorTypography(view: TerminalView?) {
         view ?: return
@@ -568,24 +568,33 @@ fun NativeTerminalScreen(
                         )
                     }
                 }
-            }
-            // Script controls belong to the terminal pane, independently of editor controls.
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp).padding(horizontal = 6.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onRunOrStopScript, enabled = isScriptRunning || session?.getPid()?.let { it > 0 } == true) {
-                    Text(if (isScriptRunning) "■ 停止" else "▶ 執行", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                }
-                if (isScriptRunning) {
-                    TextButton(onClick = onPauseOrResumeScript) {
-                        Text(if (isScriptPaused) "▶ 繼續" else "⏸ 暫停")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onRunOrStopScript,
+                        enabled = isScriptRunning || session?.getPid()?.let { it > 0 } == true,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            if (isScriptRunning) "■ 停止" else "▶ 執行",
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                    if (isScriptRunning) {
+                        TextButton(
+                            onClick = onPauseOrResumeScript,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            Text(if (isScriptPaused) "▶ 繼續" else "⏸ 暫停", maxLines = 1)
+                        }
                     }
                 }
             }
             Box(
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 6.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 3.dp, vertical = 0.dp),
                 contentAlignment = Alignment.Center
             ) {
                 AndroidView(
