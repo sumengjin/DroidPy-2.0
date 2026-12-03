@@ -279,6 +279,26 @@ class MainActivity : ComponentActivity() {
     private var termuxBridge by mutableStateOf<EmbeddedTermuxBridge?>(null)
     private var termuxRuntimeStatus by mutableStateOf("正在準備 Termux…")
 
+    private fun shareCrashReport() {
+        val report = File(filesDir, "crash-reports/latest.txt")
+        if (!report.isFile) {
+            android.widget.Toast.makeText(this, "目前沒有可分享的閃退診斷紀錄", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", report)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "DroidPy Beta 閃退診斷紀錄")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(sendIntent, "分享診斷紀錄"))
+        } catch (error: Exception) {
+            android.widget.Toast.makeText(this, "無法分享診斷紀錄：${error.message}", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashDiagnostics.install(applicationContext)
@@ -923,6 +943,7 @@ private fun WorkspaceFoundation(
                 locale = "zh-TW",
                 onClose = { settingsTool = null },
                 onOpenUpdater = { settingsTool = "updater" },
+                onShareCrashReport = { (appContext as? MainActivity)?.shareCrashReport() },
                 modifier = Modifier.fillMaxSize()
             )
             "updater" -> NativeUpdaterScreen(
