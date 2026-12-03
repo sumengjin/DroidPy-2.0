@@ -1778,6 +1778,7 @@ private fun EditorPane(
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth().focusRequester(focusRequester),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = editorFontSize.sp
                 ),
