@@ -32,8 +32,11 @@ android {
             applicationIdSuffix = ".beta"
             versionCode = 20002
             versionName = "2.0.0-Beta"
-            // Keep legacy shared-storage path access for Python/Termux on Android 10–13.
-            targetSdk = 29
+            // Termux executes native binaries from files/usr. Android 10 blocks
+            // execve() from an app's writable home directory for targetSdk 29+,
+            // so keep Beta at API 28 (matching the working legacy DroidPy project).
+            // This also retains legacy shared-storage path access on Android 10–13.
+            targetSdk = 28
             buildConfigField("int", "BRIDGE_PORT", "8767")
         }
     }
