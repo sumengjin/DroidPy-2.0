@@ -417,7 +417,7 @@ fun NativeTerminalScreen(
                         clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal", output))
                     }
                 }, enabled = session != null) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = "複製", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Default.ContentCopy, contentDescription = "複製", tint = MaterialTheme.colorScheme.primary)
                 }
                 IconButton(onClick = {
                     showLogsDialog = true
@@ -428,7 +428,7 @@ fun NativeTerminalScreen(
                         finally { loadingLogs = false }
                     }
                 }) {
-                    Icon(Icons.Default.Description, contentDescription = "日誌", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Default.Description, contentDescription = "日誌", tint = MaterialTheme.colorScheme.primary)
                 }
                 IconButton(onClick = {
                     session?.let { active ->
@@ -436,11 +436,11 @@ fun NativeTerminalScreen(
                         if (active.getPid() > 0) active.write(clear, 0, clear.size)
                     }
                 }, enabled = session?.getPid()?.let { it > 0 } == true) {
-                    Icon(Icons.Default.Delete, contentDescription = "清除", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Default.Delete, contentDescription = "清除", tint = MaterialTheme.colorScheme.primary)
                 }
                 Box {
                     IconButton(onClick = { showMoreActions = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "更多終端操作", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Default.MoreVert, contentDescription = "更多終端操作", tint = MaterialTheme.colorScheme.primary)
                     }
                     DropdownMenu(expanded = showMoreActions, onDismissRequest = { showMoreActions = false }) {
                         DropdownMenuItem(
