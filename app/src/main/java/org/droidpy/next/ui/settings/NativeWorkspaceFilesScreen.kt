@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -120,7 +120,7 @@ fun NativeWorkspaceFilesScreen(
             TextButton(onClick = { refreshKey++ }, enabled = !loading && !mutationBusy) {
                 Text(strings.get("refresh"))
             }
-            Button(onClick = { nameInput = ""; nameDialogFileId = null; nameDialog = true }, enabled = !loading && !mutationBusy) {
+            TextButton(onClick = { nameInput = ""; nameDialogFileId = null; nameDialog = true }, enabled = !loading && !mutationBusy) {
                 Text(if (isZh) "新增檔案" else "New file")
             }
         }
@@ -238,7 +238,7 @@ fun NativeWorkspaceFilesScreen(
                                         maxLines = 14,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Button(
+                                    TextButton(
                                         onClick = { onSelectFile(file.id) },
                                         enabled = file.id != snapshot.activeFileId && selectionStatus != "pending",
                                         modifier = Modifier.fillMaxWidth()
