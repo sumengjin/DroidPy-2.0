@@ -55,6 +55,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowRedo
+import androidx.compose.material.icons.filled.ArrowUndo
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.FormatPaint
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -639,6 +652,26 @@ private fun WorkspaceFoundation(
             }
         }
     }
+    val onSaveDraft: () -> Unit = {
+        val draft = autosaveDraft
+        if (draft == null) {
+            editorStatus = "工作區尚未就緒"
+        } else {
+            saveScope.launch {
+                when (val result = withContext(Dispatchers.IO) {
+                    workspaceSession.saveDraft(draft, System.currentTimeMillis())
+                }) {
+                    is NativeWorkspaceSession.SaveResult.Saved -> {
+                        workspaceState = result.state
+                        source = result.state.draft.content
+                        editorStatus = "已儲存"
+                    }
+                    NativeWorkspaceSession.SaveResult.Conflict -> editorStatus = "檔案版本衝突，草稿已保留"
+                    is NativeWorkspaceSession.SaveResult.Failed -> editorStatus = result.reason
+                }
+            }
+        }
+    }
 
     BoxWithAdaptiveLayout { isWide ->
         Box(modifier = Modifier.fillMaxSize()) {
@@ -712,25 +745,6 @@ private fun WorkspaceFoundation(
                             }
                         }
                     }
-                    DroidPyActionButton(
-                        enabled = workspaceState != null,
-                        onClick = {
-                            val draft = autosaveDraft ?: return@DroidPyActionButton
-                            saveScope.launch {
-                                when (val result = withContext(Dispatchers.IO) {
-                                    workspaceSession.saveDraft(draft, System.currentTimeMillis())
-                                }) {
-                                    is NativeWorkspaceSession.SaveResult.Saved -> {
-                                        workspaceState = result.state
-                                        source = result.state.draft.content
-                                        editorStatus = "已儲存"
-                                    }
-                                    NativeWorkspaceSession.SaveResult.Conflict -> editorStatus = "檔案版本衝突，草稿已保留"
-                                    is NativeWorkspaceSession.SaveResult.Failed -> editorStatus = result.reason
-                                }
-                            }
-                        }
-                    ) { Text("儲存", color = MaterialTheme.colorScheme.primary) }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth()
@@ -763,10 +777,16 @@ private fun WorkspaceFoundation(
                             }
                         )
                     }
-                    DroidPyActionButton(onClick = {
-                        newFileName = ""
-                        showNewFileDialog = true
-                    }) { Text("+ 新增 .py", color = MaterialTheme.colorScheme.primary) }
+                    IconButton(
+                        onClick = {
+                            newFileName = ""
+                            showNewFileDialog = true
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "新增 Python 檔案",
+                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                    }
                     DroidPyActionButton(onClick = { showExamples = true }) {
                         BookOpenMark(Modifier.size(18.dp))
                         Text("範例", modifier = Modifier.padding(start = 4.dp), color = MaterialTheme.colorScheme.primary)
@@ -786,7 +806,7 @@ private fun WorkspaceFoundation(
                                 Modifier.weight(splitRatio).fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar,
                                 symbolsAtBottom = true, syntaxPalette = preset.syntax,
                                 isScriptRunning = isRunning, isScriptPaused = isPaused,
-                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript)
+                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript, onSave = onSaveDraft)
                             Box(
                                 modifier = Modifier.width(18.dp).fillMaxHeight()
                                     .pointerInput(totalWidthPx) {
@@ -831,7 +851,7 @@ private fun WorkspaceFoundation(
                             EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar,
                                 symbolsAtBottom = true, syntaxPalette = preset.syntax,
                                 isScriptRunning = isRunning, isScriptPaused = isPaused,
-                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript)
+                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript, onSave = onSaveDraft)
                         } else {
                             RuntimeTerminalPane(
                                 bridge = termuxBridge,
@@ -858,7 +878,8 @@ private fun WorkspaceFoundation(
                                 editorFontSize, editorTabSize, editorSymbolBar,
                                 syntaxPalette = preset.syntax,
                                 isScriptRunning = isRunning, isScriptPaused = isPaused,
-                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript
+                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript,
+                                onSave = onSaveDraft
                             )
                         } else {
                             RuntimeTerminalPane(
@@ -1706,7 +1727,8 @@ private fun EditorPane(
     isScriptRunning: Boolean = false,
     isScriptPaused: Boolean = false,
     onRunOrStopScript: () -> Unit = {},
-    onPauseOrResumeScript: () -> Unit = {}
+    onPauseOrResumeScript: () -> Unit = {},
+    onSave: () -> Unit = {}
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -1765,11 +1787,11 @@ private fun EditorPane(
     WorkspacePane(title = "編輯器", opacity = opacity, modifier = modifier) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                DroidPyActionButton(
+                IconButton(
                     enabled = historyIndex > 0,
                     onClick = {
                         if (historyIndex > 0) {
@@ -1781,9 +1803,13 @@ private fun EditorPane(
                             )
                             onSourceChange(restored)
                         }
-                    }
-                ) { Text("復原") }
-                DroidPyActionButton(
+                    },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(Icons.Filled.ArrowUndo, contentDescription = "復原",
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                }
+                IconButton(
                     enabled = historyIndex < editHistory.lastIndex,
                     onClick = {
                         if (historyIndex < editHistory.lastIndex) {
@@ -1795,22 +1821,39 @@ private fun EditorPane(
                             )
                             onSourceChange(restored)
                         }
-                    }
-                ) { Text("重做") }
-                DroidPyActionButton(onClick = { showSearchReplace = true; searchError = "" }) {
-                    Text("搜尋／取代")
+                    },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(Icons.Filled.ArrowRedo, contentDescription = "重做",
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
-                DroidPyActionButton(onClick = {
+                IconButton(onClick = { showSearchReplace = true; searchError = "" },
+                    modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.Search, contentDescription = "搜尋／取代",
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                }
+                IconButton(onClick = {
                     if (source.isNotEmpty()) {
                         val hadFinalNewline = source.endsWith("\n")
                         val cleaned = source.lines().joinToString("\n") { it.trimEnd() }
                         onSourceChange(cleaned.trimEnd() + if (hadFinalNewline) "\n" else "")
                     }
-                }) { Text("格式整理") }
-                DroidPyActionButton(onClick = {
+                }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.FormatPaint, contentDescription = "格式整理",
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                }
+                IconButton(onClick = {
                     focusRequester.requestFocus()
                     keyboardController?.show()
-                }) { Text("鍵盤") }
+                }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.Keyboard, contentDescription = "鍵盤",
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                }
+                IconButton(onClick = onSave, enabled = true, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.Save, contentDescription = "儲存",
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.weight(1f))
                 Text(
                     "行 $cursorLine · 列 $cursorColumn",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1822,15 +1865,20 @@ private fun EditorPane(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                DroidPyActionButton(
+                IconButton(
                     enabled = isScriptRunning || source.isNotBlank(),
-                    onClick = onRunOrStopScript
+                    onClick = onRunOrStopScript,
+                    modifier = Modifier.size(36.dp)
                 ) {
-                    Text(if (isScriptRunning) "■ 停止" else "▶ 執行", fontWeight = FontWeight.SemiBold)
+                    Icon(if (isScriptRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                        contentDescription = if (isScriptRunning) "停止" else "執行",
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                 }
                 if (isScriptRunning) {
-                    DroidPyActionButton(onClick = onPauseOrResumeScript) {
-                        Text(if (isScriptPaused) "▶ 繼續" else "Ⅱ 暫停")
+                    IconButton(onClick = onPauseOrResumeScript, modifier = Modifier.size(36.dp)) {
+                        Icon(if (isScriptPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                            contentDescription = if (isScriptPaused) "繼續" else "暫停",
+                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                     }
                 }
             }
