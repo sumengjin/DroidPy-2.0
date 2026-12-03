@@ -572,7 +572,7 @@ fun NativeTerminalScreen(
             // Script controls belong to the terminal pane, independently of editor controls.
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp).padding(horizontal = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onRunOrStopScript, enabled = isScriptRunning || session?.getPid()?.let { it > 0 } == true) {
