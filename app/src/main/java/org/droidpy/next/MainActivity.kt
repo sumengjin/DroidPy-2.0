@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -784,6 +785,7 @@ private fun WorkspaceFoundation(
                     editorContent = {
                         EditorPane(
                             source = source,
+                            fileName = workspaceState?.draft?.fileName ?: "main.py",
                             onSourceChange = { source = it },
                             opacity = paneOpacity,
                             modifier = Modifier.fillMaxSize(),
@@ -1643,6 +1645,7 @@ private fun applyPythonEditorInput(
 @Composable
 private fun EditorPane(
     source: String,
+    fileName: String = "main.py",
     onSourceChange: (String) -> Unit,
     opacity: Float,
     modifier: Modifier = Modifier,
@@ -1716,111 +1719,88 @@ private fun EditorPane(
     WorkspacePane(title = "編輯器", opacity = opacity, modifier = modifier) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().height(36.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    enabled = historyIndex > 0,
-                    onClick = {
-                        if (historyIndex > 0) {
-                            historyIndex -= 1
-                            val restored = editHistory[historyIndex]
-                            editorValue = androidx.compose.ui.text.input.TextFieldValue(
-                                text = restored,
-                                selection = androidx.compose.ui.text.TextRange(restored.length)
-                            )
-                            onSourceChange(restored)
-                        }
-                    },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(Icons.Filled.Undo, contentDescription = "復原",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                }
-                IconButton(
-                    enabled = historyIndex < editHistory.lastIndex,
-                    onClick = {
-                        if (historyIndex < editHistory.lastIndex) {
-                            historyIndex += 1
-                            val restored = editHistory[historyIndex]
-                            editorValue = androidx.compose.ui.text.input.TextFieldValue(
-                                text = restored,
-                                selection = androidx.compose.ui.text.TextRange(restored.length)
-                            )
-                            onSourceChange(restored)
-                        }
-                    },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(Icons.Filled.Redo, contentDescription = "重做",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                }
-                IconButton(onClick = { showSearchReplace = true; searchError = "" },
-                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Filled.Search, contentDescription = "搜尋／取代",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                }
+                Text(
+                    fileName,
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                    ),
+                    maxLines = 1
+                )
                 IconButton(onClick = {
                     if (source.isNotEmpty()) {
                         val hadFinalNewline = source.endsWith("\n")
                         val cleaned = source.lines().joinToString("\n") { it.trimEnd() }
                         onSourceChange(cleaned.trimEnd() + if (hadFinalNewline) "\n" else "")
                     }
-                }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
+                }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Filled.FormatPaint, contentDescription = "格式整理",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
-                IconButton(onClick = onOpenExamples, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
+                IconButton(onClick = { showSearchReplace = true; searchError = "" },
+                    modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.Search, contentDescription = "搜尋／取代",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                }
+                IconButton(onClick = onOpenExamples, modifier = Modifier.size(36.dp)) {
                     BookOpenMark(Modifier.size(16.dp))
                 }
-                IconButton(onClick = onNewFile, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
+                IconButton(onClick = onNewFile, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Filled.Add, contentDescription = "新增 Python 檔案",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
                     focusRequester.requestFocus()
                     keyboardController?.show()
-                }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
+                }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Filled.Keyboard, contentDescription = "鍵盤",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
-                IconButton(onClick = onSave, enabled = true, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
+                IconButton(onClick = onSave, enabled = true, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Filled.Save, contentDescription = "儲存",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
-                Spacer(Modifier.weight(1f))
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 38.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     "行 $cursorLine · 列 $cursorColumn",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall
                 )
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(
-                    enabled = isScriptRunning || source.isNotBlank(),
-                    onClick = onRunOrStopScript,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        if (isScriptRunning) "■ 停止" else "▶ 執行",
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                if (isScriptRunning) {
                     TextButton(
-                        onClick = onPauseOrResumeScript,
+                        enabled = isScriptRunning || source.isNotBlank(),
+                        onClick = onRunOrStopScript,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            if (isScriptPaused) "▶ 繼續" else "⏸ 暫停",
+                            if (isScriptRunning) "■ 停止" else "▶ 執行",
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
                         )
+                    }
+                    if (isScriptRunning) {
+                        TextButton(
+                            onClick = onPauseOrResumeScript,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                if (isScriptPaused) "▶ 繼續" else "⏸ 暫停",
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }
