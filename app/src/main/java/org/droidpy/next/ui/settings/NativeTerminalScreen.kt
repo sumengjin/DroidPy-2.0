@@ -372,10 +372,7 @@ fun NativeTerminalScreen(
             override fun readAltKey(): Boolean = false
             override fun readShiftKey(): Boolean = false
             override fun readFnKey(): Boolean = false
-            override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean {
-                showIdlePrompt = false
-                return false
-            }
+            override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean = false
             override fun onEmulatorSet() {
                 terminalViewRef.value?.post {
                     enforceTransparentTerminalBackground(session)
