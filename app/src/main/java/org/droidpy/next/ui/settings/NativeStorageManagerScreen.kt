@@ -82,7 +82,7 @@ fun NativeStorageManagerScreen(
     val zh = locale.startsWith("zh")
     val scope = rememberCoroutineScope()
     var currentPath by remember(initialPath) { mutableStateOf(initialPath) }
-    val canMutateCurrentPath = currentPath.isNotBlank()
+    val canMutateCurrentPath = true
     var entries by remember { mutableStateOf(emptyList<StorageEntry>()) }
     var rootPath by remember { mutableStateOf("") }
     var granted by remember { mutableStateOf(false) }
