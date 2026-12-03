@@ -21,6 +21,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
@@ -104,6 +105,8 @@ import org.droidpy.next.ui.examples.BookOpenMark
 import org.droidpy.next.ui.scene.NativeAtmosphereSurface
 import org.droidpy.next.ui.layout.DroidPyAdaptiveWorkspace
 import org.droidpy.next.ui.layout.DroidPyWorkspacePane
+import org.droidpy.next.ui.interaction.GestureCoordinator
+import org.droidpy.next.ui.interaction.GestureOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -677,7 +680,44 @@ private fun WorkspaceFoundation(
     }
 
     BoxWithAdaptiveLayout { isWide ->
-        Box(modifier = Modifier.fillMaxSize()) {
+        val gestureCoordinator = remember { GestureCoordinator() }
+        var navigationDragOwned by remember { mutableStateOf(false) }
+        var navigationDragDistance by remember { mutableStateOf(0f) }
+        var navigationDragHandled by remember { mutableStateOf(false) }
+        val navigationDragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
+        Box(
+            modifier = Modifier.fillMaxSize().pointerInput(isWide, tabletSplitEnabled, showEditor) {
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        navigationDragDistance = 0f
+                        navigationDragHandled = false
+                        navigationDragOwned = (!isWide || !tabletSplitEnabled) &&
+                            gestureCoordinator.tryAcquire(GestureOwner.WORKSPACE_NAVIGATION)
+                    },
+                    onHorizontalDrag = { change, delta ->
+                        if (navigationDragOwned && !navigationDragHandled) {
+                            navigationDragDistance += delta
+                            if (navigationDragDistance <= -navigationDragThreshold && showEditor) {
+                                showEditor = false
+                                navigationDragHandled = true
+                            } else if (navigationDragDistance >= navigationDragThreshold && !showEditor) {
+                                showEditor = true
+                                navigationDragHandled = true
+                            }
+                            change.consume()
+                        }
+                    },
+                    onDragEnd = {
+                        if (navigationDragOwned) gestureCoordinator.release(GestureOwner.WORKSPACE_NAVIGATION)
+                        navigationDragOwned = false
+                    },
+                    onDragCancel = {
+                        if (navigationDragOwned) gestureCoordinator.release(GestureOwner.WORKSPACE_NAVIGATION)
+                        navigationDragOwned = false
+                    }
+                )
+            }
+        ) {
             NativeAtmosphereSurface(scenePreset.rendererIndex, Modifier.fillMaxSize())
             // One adjustable translucent paper sheet spans the entire workspace.
             Box(Modifier.fillMaxSize().background(preset.surface.copy(alpha = (paneOpacity / 100f).coerceIn(0f, 1f))))
@@ -686,31 +726,70 @@ private fun WorkspaceFoundation(
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(horizontal = if (isWide) 12.dp else 8.dp, vertical = 0.dp)
             ) {
-                // Compact tablet chrome: settings left, execution controls right.
+                // Global top navigation: settings and destinations share one aligned row.
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(38.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    DroidPyActionButton(
+                        onClick = {
+                            settingsInitialCategory = "外觀與背景"
+                            showSettings = true
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Text("⚙", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
+                    }
                     if (isWide) {
                         DroidPyActionButton(
-                            onClick = {
-                                settingsInitialCategory = "外觀與背景"
-                                showSettings = true
-                            },
-                            modifier = Modifier.size(36.dp)
+                            onClick = { tabletSplitEnabled = !tabletSplitEnabled },
+                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
                         ) {
-                            Text("⚙", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
-                        }
-                        DroidPyActionButton(onClick = { tabletSplitEnabled = !tabletSplitEnabled }) {
                             Text(if (tabletSplitEnabled) "單窗" else "分割",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.labelSmall)
                         }
-                        Spacer(Modifier.weight(1f))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    }
+                    listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
+                        val selected = when (index) {
+                            0 -> showEditor
+                            1 -> !showEditor
+                            else -> false
+                        }
+                        DroidPyActionButton(
+                            onClick = {
+                                when (index) {
+                                    0 -> showEditor = true
+                                    1 -> showEditor = false
+                                    2 -> {
+                                        settingsInitialCategory = "專案檔案"
+                                        showSettings = true
+                                    }
+                                    3 -> showCrawlerBrowser = true
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(listOf("</>", ">_", "▤", "◎")[index],
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f),
+                                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                Text(label,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f),
+                                    style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (isWide) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
                             TextButton(
                                 enabled = isRunning || source.isNotBlank(),
                                 onClick = onRunOrStopScript,
@@ -721,33 +800,13 @@ private fun WorkspaceFoundation(
                                     fontWeight = FontWeight.SemiBold, maxLines = 1)
                             }
                             if (isRunning) {
-                                TextButton(
-                                    onClick = onPauseOrResumeScript,
-                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
-                                ) {
+                                TextButton(onClick = onPauseOrResumeScript,
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
                                     Text(if (isPaused) "▶ 繼續" else "⏸ 暫停",
                                         color = MaterialTheme.colorScheme.primary, maxLines = 1)
                                 }
                             }
                         }
-                    } else {
-                        DroidPyActionButton(
-                            onClick = {
-                                settingsInitialCategory = "外觀與背景"
-                                showSettings = true
-                            },
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Text("⚙", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 21.sp)
-                        }
-                        Text(
-                            if (showEditor) "編輯器" else "終端機",
-                            modifier = Modifier.weight(1f),
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
                     }
                 }
 
@@ -793,55 +852,12 @@ private fun WorkspaceFoundation(
                     splitEnabled = tabletSplitEnabled,
                     splitRatio = splitRatio,
                     onSplitRatioChange = { splitRatio = it },
+                    gestureCoordinator = gestureCoordinator,
                     modifier = Modifier.weight(1f).fillMaxWidth()
                         .padding(top = 0.dp)
                 )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .height(64.dp)
-                            .padding(top = 4.dp, bottom = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceAround,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
-                            val selected = when (index) {
-                                0 -> showEditor
-                                1 -> !showEditor
-                                else -> false
-                            }
-                            DroidPyActionButton(
-                                onClick = {
-                                    when (index) {
-                                        0 -> showEditor = true
-                                        1 -> showEditor = false
-                                        2 -> {
-                                            settingsInitialCategory = "專案檔案"
-                                            showSettings = true
-                                        }
-                                        3 -> showCrawlerBrowser = true
-                                    }
-                                },
-                                modifier = Modifier.weight(1f).height(56.dp)
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        listOf("</>", ">_", "▤", "◎")[index],
-                                        color = if (selected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f),
-                                        fontSize = 21.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        label,
-                                        color = if (selected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
-                                    )
-                                }
-                            }
-                        }
-                    }
+
             }
         }
     }
