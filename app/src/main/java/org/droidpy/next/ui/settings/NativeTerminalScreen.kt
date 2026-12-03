@@ -370,14 +370,57 @@ fun NativeTerminalScreen(
         color = workspaceSurfaceColor(MaterialTheme.colorScheme.surface, workspaceTransparency, enable3dBg),
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
-        Column(Modifier.fillMaxSize().padding(DroidPySpace.medium), verticalArrangement = Arrangement.spacedBy(DroidPySpace.small)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge)
-                    Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = DroidPySpace.medium, vertical = DroidPySpace.small),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            // Match the legacy DroidPy terminal: a compact status strip with
+            // copy/log/clear actions, leaving almost all space for the PTY.
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(
+                    if (session?.getPid()?.let { it > 0 } == true) runningLabel else if (session == null) readyLabel else status,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = {
+                        val output = session?.getEmulator()?.screen?.transcriptText.orEmpty()
+                        if (output.isNotBlank()) {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal", output))
+                        }
+                    },
+                    enabled = session != null
+                ) { Text("複製") }
+                TextButton(onClick = {
+                    showLogsDialog = true
+                    loadingLogs = true
+                    scope.launch {
+                        try { logContent = fetchBridgeLogs(endpoint, token) }
+                        catch (error: Exception) { logContent = "讀取日誌失敗：${error.message}" }
+                        finally { loadingLogs = false }
+                    }
+                }) { Text("日誌") }
+                TextButton(
+                    onClick = {
+                        session?.let { active ->
+                            val clear = byteArrayOf(12)
+                            if (active.getPid() > 0) active.write(clear, 0, clear.size)
+                        }
+                    },
+                    enabled = session?.getPid()?.let { it > 0 } == true
+                ) { Text("清除") }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
                 TextButton(onClick = { showPackageDialog = true }) {
                     Text(if (zh) "套件" else if (ja) "パッケージ" else "Packages")
                 }
@@ -388,15 +431,6 @@ fun NativeTerminalScreen(
                         catch (error: Exception) { packageOutput = "套件備份失敗：${error.message}" }
                     }
                 }) { Text("備份") }
-                TextButton(onClick = {
-                    showLogsDialog = true
-                    loadingLogs = true
-                    scope.launch {
-                        try { logContent = fetchBridgeLogs(endpoint, token) }
-                        catch (error: Exception) { logContent = "讀取日誌失敗：${error.message}" }
-                        finally { loadingLogs = false }
-                    }
-                }) { Text(if (zh) "日誌" else if (ja) "ログ" else "Logs") }
                 TextButton(onClick = {
                     scope.launch {
                         try {
@@ -419,12 +453,8 @@ fun NativeTerminalScreen(
                         }
                     }
                 }, enabled = session?.getPid()?.let { it > 0 } == true) { Text(stopLabel) }
-                Spacer(Modifier.weight(1f))
-                Text(if (session == null) readyLabel else if (session?.getPid()?.let { it > 0 } == true) runningLabel else status,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-AndroidView(
+            AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 factory = { viewContext ->
                     val terminalView = TerminalView(viewContext, null).apply {
@@ -439,8 +469,6 @@ AndroidView(
                     }.apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
                     terminalViewRef.value = terminalView
                     terminalInputHostRef.value = host
-                    // Keep AndroidView.factory limited to view construction. Creating a PTY
-                    // here can re-enter Compose while the Android view tree is being attached.
                     host
                 },
                 update = { host ->
