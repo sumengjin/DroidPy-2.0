@@ -683,115 +683,99 @@ private fun WorkspaceFoundation(
             Column(
                 modifier = Modifier.fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = if (isWide) 12.dp else 8.dp, vertical = 4.dp)
             ) {
-                // Native workspace chrome mirrors the legacy DroidPy hierarchy:
-                // settings/context header -> file strip -> editor/terminal -> phone bottom navigation.
+                // 1.2.42 workspace chrome: compact phone title/settings header;
+                // tablet navigation, split toggle and settings on one top row.
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isWide) 6.dp else 8.dp)
                 ) {
-                    DroidPyActionButton(
-                        onClick = {
-                            settingsInitialCategory = "外觀與背景"
-                            showSettings = true
-                        },
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Text("⚙", color = MaterialTheme.colorScheme.primary, fontSize = 23.sp)
-                    }
                     if (!isWide) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        DroidPyActionButton(
+                            onClick = {
+                                settingsInitialCategory = "外觀與背景"
+                                showSettings = true
+                            },
+                            modifier = Modifier.size(40.dp)
                         ) {
-                            Text(
-                                "工作區",
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                "${workspaceState?.draft?.fileName ?: "main.py"} · $editorStatus",
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1
-                            )
+                            Text("⚙", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 21.sp)
                         }
+                        Text(
+                            if (showEditor) "編輯器" else "終端機",
+                            modifier = Modifier.weight(1f),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
                     } else {
                         Row(
                             modifier = Modifier.weight(1f),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
-                                DroidPyActionButton(onClick = {
-                                    when (index) {
-                                        0 -> showEditor = true
-                                        1 -> showEditor = false
-                                        2 -> {
-                                            settingsInitialCategory = "專案檔案"
-                                            showSettings = true
+                            val destinations = listOf(
+                                Triple("編輯器", "</>", 0),
+                                Triple("終端機", ">_", 1),
+                                Triple("檔案", "▤", 2),
+                                Triple("瀏覽器", "◎", 3)
+                            )
+                            destinations.forEach { (label, glyph, index) ->
+                                val selected = (index == 0 && showEditor) || (index == 1 && !showEditor)
+                                DroidPyActionButton(
+                                    onClick = {
+                                        when (index) {
+                                            0 -> showEditor = true
+                                            1 -> showEditor = false
+                                            2 -> {
+                                                settingsInitialCategory = "專案檔案"
+                                                showSettings = true
+                                            }
+                                            3 -> showCrawlerBrowser = true
                                         }
-                                        3 -> showCrawlerBrowser = true
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Text(
+                                            glyph,
+                                            color = if (selected) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            label,
+                                            color = if (selected) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1
+                                        )
                                     }
-                                }) {
-                                    Text(label, color = if ((index == 0 && showEditor) || (index == 1 && !showEditor))
-                                        MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary)
                                 }
-                            }
-                            DroidPyActionButton(onClick = { tabletSplitEnabled = !tabletSplitEnabled }) {
-                                Text(if (tabletSplitEnabled) "單窗" else "分割",
-                                    color = MaterialTheme.colorScheme.primary)
                             }
                         }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .padding(top = 2.dp, bottom = 5.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    workspaceState?.snapshot?.files?.forEach { file ->
-                        AppearanceChoice(
-                            label = file.name,
-                            selected = file.id == workspaceState?.draft?.fileId,
+                        DroidPyActionButton(onClick = { tabletSplitEnabled = !tabletSplitEnabled }) {
+                            Text(
+                                if (tabletSplitEnabled) "單窗" else "分割",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        DroidPyActionButton(
                             onClick = {
-                                val draft = autosaveDraft
-                                if (draft != null && file.id != draft.fileId) {
-                                    saveScope.launch {
-                                        editorStatus = "切換檔案中"
-                                        when (val opened = withContext(Dispatchers.IO) {
-                                            workspaceSession.activateFile(file.id, draft, System.currentTimeMillis())
-                                        }) {
-                                            is NativeWorkspaceSession.OpenResult.Ready -> {
-                                                workspaceState = opened.state
-                                                source = opened.state.draft.content
-                                                editorStatus = "已載入"
-                                            }
-                                            is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            newFileName = ""
-                            showNewFileDialog = true
-                        },
-                        modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = "新增 Python 檔案",
-                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    }
-                    DroidPyActionButton(onClick = { showExamples = true }) {
-                        BookOpenMark(Modifier.size(18.dp))
-                        Text("範例", modifier = Modifier.padding(start = 4.dp), color = MaterialTheme.colorScheme.primary)
+                                settingsInitialCategory = "外觀與背景"
+                                showSettings = true
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Text("⚙", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
+                        }
                     }
                 }
 
@@ -808,7 +792,9 @@ private fun WorkspaceFoundation(
                                 Modifier.weight(splitRatio).fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar,
                                 symbolsAtBottom = true, syntaxPalette = preset.syntax,
                                 isScriptRunning = isRunning, isScriptPaused = isPaused,
-                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript, onSave = onSaveDraft)
+                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript, onSave = onSaveDraft,
+                                onOpenExamples = { showExamples = true },
+                                onNewFile = { newFileName = ""; showNewFileDialog = true })
                             Box(
                                 modifier = Modifier.width(18.dp).fillMaxHeight()
                                     .pointerInput(totalWidthPx) {
@@ -881,7 +867,9 @@ private fun WorkspaceFoundation(
                                 syntaxPalette = preset.syntax,
                                 isScriptRunning = isRunning, isScriptPaused = isPaused,
                                 onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript,
-                                onSave = onSaveDraft
+                                onSave = onSaveDraft,
+                                onOpenExamples = { showExamples = true },
+                                onNewFile = { newFileName = ""; showNewFileDialog = true }
                             )
                         } else {
                             RuntimeTerminalPane(
@@ -1730,7 +1718,9 @@ private fun EditorPane(
     isScriptPaused: Boolean = false,
     onRunOrStopScript: () -> Unit = {},
     onPauseOrResumeScript: () -> Unit = {},
-    onSave: () -> Unit = {}
+    onSave: () -> Unit = {},
+    onOpenExamples: () -> Unit = {},
+    onNewFile: () -> Unit = {}
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -1842,6 +1832,13 @@ private fun EditorPane(
                     }
                 }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Filled.FormatPaint, contentDescription = "格式整理",
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                }
+                IconButton(onClick = onOpenExamples, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
+                    BookOpenMark(Modifier.size(16.dp))
+                }
+                IconButton(onClick = onNewFile, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
+                    Icon(Icons.Filled.Add, contentDescription = "新增 Python 檔案",
                         tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
