@@ -42,7 +42,7 @@ fun NativeAboutScreen(
                 else "Check stable releases, review changes, and install through Android. APK integrity, application identity, and signing certificate are verified before installation.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Button(onClick = onOpenUpdater, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = onOpenUpdater, modifier = Modifier.fillMaxWidth()) {
                 Text(if (zh) "開啟更新器" else "Open updater")
             }
             Text(if (zh) "診斷與疑難排解" else "Diagnostics", style = MaterialTheme.typography.titleMedium)
@@ -51,7 +51,7 @@ fun NativeAboutScreen(
                 else "If the app closed unexpectedly, share Android's historical crash information to help diagnose startup issues. The report is shared only after you tap the button.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            OutlinedButton(onClick = onShareCrashReport, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = onShareCrashReport, modifier = Modifier.fillMaxWidth()) {
                 Text(if (zh) "分享閃退診斷紀錄" else "Share crash report")
             }
         }
