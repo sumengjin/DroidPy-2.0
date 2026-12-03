@@ -8,8 +8,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -196,33 +194,6 @@ fun NativeTerminalScreen(
     // with the session so the visible transcript is restored into that one terminal.
     var lastExternalOutput by remember(bridge, session) { mutableStateOf("") }
     var lastPackageOutput by remember(bridge, session) { mutableStateOf("") }
-    val controlKeyState = remember { mutableStateOf(false) }
-    val altKeyState = remember { mutableStateOf(false) }
-    val shiftKeyState = remember { mutableStateOf(false) }
-    val fnKeyState = remember { mutableStateOf(false) }
-    var controlKey by controlKeyState
-    var altKey by altKeyState
-    var shiftKey by shiftKeyState
-    var fnKey by fnKeyState
-
-    fun sendKeyToActiveTarget(text: String, source: String) {
-        scope.launch {
-            try {
-                val delivery = sendTerminalInput(endpoint, token, text)
-                if (!delivery.delivered) {
-                    val active = session
-                    if (active != null && active.getPid() > 0) {
-                        val normalized = text.replace("\r\n", "\n").replace('\n', '\r')
-                        val bytes = normalized.toByteArray(Charsets.UTF_8)
-                        if (bytes.isNotEmpty()) active.write(bytes, 0, bytes.size)
-                    }
-                }
-            } catch (error: Exception) {
-                errorText = "按鍵傳送失敗（$source）：${error.message ?: error.javaClass.simpleName}"
-            }
-        }
-    }
-
     val sessionClient = remember(bridge) {
         object : TerminalSessionClient {
             override fun onTextChanged(changedSession: TerminalSession) {
@@ -283,10 +254,11 @@ fun NativeTerminalScreen(
             override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession): Boolean = false
             override fun onKeyUp(keyCode: Int, e: KeyEvent): Boolean = false
             override fun onLongPress(event: MotionEvent): Boolean = false
-            override fun readControlKey(): Boolean = controlKeyState.value
-            override fun readAltKey(): Boolean = altKeyState.value
-            override fun readShiftKey(): Boolean = shiftKeyState.value
-            override fun readFnKey(): Boolean = fnKeyState.value
+            // No auxiliary Ctrl/Alt/Shift/Fn toolbar: use the Android keyboard directly.
+            override fun readControlKey(): Boolean = false
+            override fun readAltKey(): Boolean = false
+            override fun readShiftKey(): Boolean = false
+            override fun readFnKey(): Boolean = false
             override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean = false
             override fun onEmulatorSet() {
                 terminalViewRef.value?.post {
@@ -450,24 +422,6 @@ fun NativeTerminalScreen(
                 Text(if (session == null) readyLabel else if (session?.getPid()?.let { it > 0 } == true) runningLabel else status,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                TextButton(onClick = { controlKey = !controlKey }) { Text(if (controlKey) "Ctrl ✓" else "Ctrl") }
-                TextButton(onClick = { altKey = !altKey }) { Text(if (altKey) "Alt ✓" else "Alt") }
-                TextButton(onClick = { shiftKey = !shiftKey }) { Text(if (shiftKey) "Shift ✓" else "Shift") }
-                TextButton(onClick = { fnKey = !fnKey }) { Text(if (fnKey) "Fn ✓" else "Fn") }
-                TextButton(onClick = { sendKeyToActiveTarget("\u001b", "Esc") }) { Text("Esc") }
-                TextButton(onClick = { sendKeyToActiveTarget("\t", "Tab") }) { Text("Tab") }
-                TextButton(onClick = { sendKeyToActiveTarget("\u001b[A", "ArrowUp") }) { Text("↑") }
-                TextButton(onClick = { sendKeyToActiveTarget("\u001b[B", "ArrowDown") }) { Text("↓") }
-                TextButton(onClick = { sendKeyToActiveTarget("\u001b[D", "ArrowLeft") }) { Text("←") }
-                TextButton(onClick = { sendKeyToActiveTarget("\u001b[C", "ArrowRight") }) { Text("→") }
-                TextButton(onClick = {
-                    scope.launch {
-                        try { terminalControl(endpoint, token, "/interrupt") }
-                        catch (error: Exception) { errorText = error.message ?: "Ctrl+C 傳送失敗" }
-                    }
-                }) { Text("Ctrl+C") }
             }
 AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
