@@ -152,11 +152,20 @@ fun NativeTerminalScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Match the editor's configured size and Android's native system sans-serif face.
+    // Keep terminal typography identical to EditorPane: Android sans-serif, normal weight,
+    // and the same user-configured SP size. Reapply after session attachment because
+    // TerminalView may rebuild its renderer when a PTY session is attached.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
         .getInt("font_size", 14).coerceIn(8, 40)
+    val terminalTypeface = remember { Typeface.create("sans-serif", Typeface.NORMAL) }
     val terminalTextSizePx = (editorFontSizeSp * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
+    fun applyEditorTypography(view: TerminalView?) {
+        view ?: return
+        view.setTypeface(terminalTypeface)
+        view.setTextSize(terminalTextSizePx)
+        view.invalidate()
+    }
     val terminalForeground = MaterialTheme.colorScheme.onSurface
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val ja = locale == "ja"
@@ -503,7 +512,7 @@ fun NativeTerminalScreen(
                         val terminalView = TerminalView(viewContext, null).apply {
                             setTerminalViewClient(viewClient)
                             setTextSize(terminalTextSizePx)
-                            setTypeface(Typeface.DEFAULT)
+                            setTypeface(terminalTypeface)
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             isClickable = true
                         }
@@ -518,10 +527,10 @@ fun NativeTerminalScreen(
                         terminalInputHostRef.value = host
                         host.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         host.terminalView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        host.terminalView.setTextSize(terminalTextSizePx)
                         session?.let { active ->
                             if (host.terminalView.mTermSession !== active) host.terminalView.attachSession(active)
                         }
+                        applyEditorTypography(host.terminalView)
                     }
                 )
                 if (showIdlePrompt) {
