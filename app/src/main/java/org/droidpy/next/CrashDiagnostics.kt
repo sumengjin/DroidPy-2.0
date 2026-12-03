@@ -23,7 +23,6 @@ internal object CrashDiagnostics {
 
     fun install(context: Context) {
         val app = context.applicationContext
-        importPreviousExit(app)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
@@ -41,6 +40,12 @@ internal object CrashDiagnostics {
             } finally {
                 previous?.uncaughtException(thread, error)
             }
+        }
+        // Historical trace reads can involve system I/O; never block the first
+        // frame of the main screen on diagnostics import.
+        Thread({ importPreviousExit(app) }, "DroidPyCrashImport").apply {
+            isDaemon = true
+            start()
         }
     }
 
