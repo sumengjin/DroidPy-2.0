@@ -46,7 +46,7 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier) {
                 // Keep the atmospheric SurfaceView behind Compose controls.
                 // A media-overlay SurfaceView can cover native buttons and steal touch input.
                 setZOrderOnTop(false)
-                setRenderer(renderer)
+                setRenderer(SafeAtmosphereRenderer(renderer))
                 renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 viewState.value = this
@@ -84,6 +84,58 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier) {
  * drivers do not expose an RGBA8888 + depth16 config; the old exact chooser
  * could leave GLSurfaceView unable to create its surface during first launch.
  */
+/**
+ * Prevents an exception in the optional GPU backdrop renderer from taking down
+ * the editor/terminal activity. A failed backdrop becomes transparent; native
+ * driver process crashes are still reported by CrashDiagnostics on next launch.
+ */
+private class SafeAtmosphereRenderer(
+    private val delegate: GLSurfaceView.Renderer
+) : GLSurfaceView.Renderer {
+    @Volatile private var disabled = false
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        disabled = false
+        try {
+            delegate.onSurfaceCreated(gl, config)
+        } catch (error: Throwable) {
+            disable("surface creation", error)
+        }
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        if (disabled) return
+        try {
+            delegate.onSurfaceChanged(gl, width, height)
+        } catch (error: Throwable) {
+            disable("surface change", error)
+        }
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        if (disabled) return
+        try {
+            delegate.onDrawFrame(gl)
+        } catch (error: Throwable) {
+            disable("frame rendering", error)
+            try {
+                GLES20.glClearColor(0f, 0f, 0f, 0f)
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun disable(stage: String, error: Throwable) {
+        disabled = true
+        android.util.Log.e(
+            "DroidPyAtmosphere",
+            "Backdrop disabled after $stage failure; workspace remains available.",
+            error
+        )
+    }
+}
+
 private class CompatibleEglConfigChooser : GLSurfaceView.EGLConfigChooser {
     override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
         val candidates = arrayOf(
