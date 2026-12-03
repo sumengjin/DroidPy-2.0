@@ -405,30 +405,31 @@ private fun WorkspaceFoundation(
     val defaultSource = "# 歡迎使用 DroidPy ${org.droidpy.next.BuildConfig.VERSION_NAME}\n\nprint(\"Hello, DroidPy!\")"
     val appContext = LocalContext.current
     val workspaceSession = remember(appContext) { NativeWorkspaceSession(appContext) }
-    val initialWorkspaceOpen = remember(workspaceSession) {
-        workspaceSession.open(defaultSource)
-    }
-    val initialWorkspaceState =
-        (initialWorkspaceOpen as? NativeWorkspaceSession.OpenResult.Ready)?.state
-    var workspaceState by remember { mutableStateOf(initialWorkspaceState) }
-    var source by remember {
-        mutableStateOf(initialWorkspaceState?.draft?.content ?: defaultSource)
-    }
+    var workspaceState by remember { mutableStateOf<NativeWorkspaceSession.State?>(null) }
+    var source by remember { mutableStateOf(defaultSource) }
     val editorPreferences = remember(appContext) { appContext.getSharedPreferences("droidpy_editor", android.content.Context.MODE_PRIVATE) }
     var editorFontSize by remember { mutableStateOf(editorPreferences.getInt("font_size", 14)) }
     var editorTabSize by remember { mutableStateOf(editorPreferences.getInt("tab_size", 4)) }
     var editorSymbolBar by remember { mutableStateOf(editorPreferences.getBoolean("symbol_bar", true)) }
-    var editorStatus by remember {
-        mutableStateOf(
-            when (initialWorkspaceOpen) {
-                is NativeWorkspaceSession.OpenResult.Ready -> when {
-                    initialWorkspaceOpen.state.recoveredUnsavedDraft -> "已復原草稿"
-                    initialWorkspaceOpen.state.recoveryConflict -> "草稿已保留，待確認"
+    var editorStatus by remember { mutableStateOf("正在載入本機工作區…") }
+    LaunchedEffect(workspaceSession) {
+        val opened = withContext(Dispatchers.IO) {
+            workspaceSession.open(defaultSource)
+        }
+        when (opened) {
+            is NativeWorkspaceSession.OpenResult.Ready -> {
+                workspaceState = opened.state
+                source = opened.state.draft.content
+                editorStatus = when {
+                    opened.state.recoveredUnsavedDraft -> "已復原草稿"
+                    opened.state.recoveryConflict -> "草稿已保留，待確認"
                     else -> "已載入"
                 }
-                is NativeWorkspaceSession.OpenResult.Failed -> "本機保存初始化失敗"
             }
-        )
+            is NativeWorkspaceSession.OpenResult.Failed -> {
+                editorStatus = "本機保存初始化失敗：${opened.reason}"
+            }
+        }
     }
     val saveScope = rememberCoroutineScope()
     val autosaveDraft = workspaceState?.draft?.withContent(source)
@@ -458,7 +459,11 @@ private fun WorkspaceFoundation(
     DisposableEffect(lifecycleOwner, workspaceSession) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                latestAutosaveDraft.value?.let(workspaceSession::persistDraft)
+                latestAutosaveDraft.value?.let { draft ->
+                    saveScope.launch(Dispatchers.IO) {
+                        workspaceSession.persistDraft(draft)
+                    }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
