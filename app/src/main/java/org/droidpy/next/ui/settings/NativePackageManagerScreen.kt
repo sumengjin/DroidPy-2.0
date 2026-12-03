@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -318,12 +319,28 @@ fun NativePackageManagerScreen(
                             selected = source == "apt",
                             onClick = { if (!busy) { source = "apt"; packageName = "" } },
                             label = { Text("APT / pkg") }
-                        )
+                        ,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color.Transparent,
+                            labelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                            selectedContainerColor = Color.Transparent,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = null
+                    )
                         FilterChip(
                             selected = source == "pip",
                             onClick = { if (!busy) { source = "pip"; packageName = "" } },
                             label = { Text("PyPI / pip") }
-                        )
+                        ,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color.Transparent,
+                            labelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                            selectedContainerColor = Color.Transparent,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = null
+                    )
                     }
                     Text(
                         if (source == "apt") {
@@ -492,7 +509,15 @@ fun NativePackageManagerScreen(
                                     "popular" -> if (zh) "常用" else "Popular"
                                     else -> if (zh) "進階" else "Advanced"
                                 }) }
-                            )
+                            ,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color.Transparent,
+                            labelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                            selectedContainerColor = Color.Transparent,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = null
+                    )
                         }
                     }
                     Row(
@@ -513,7 +538,15 @@ fun NativePackageManagerScreen(
                                 selected = category == id,
                                 onClick = { category = id },
                                 label = { Text(label) }
-                            )
+                            ,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color.Transparent,
+                            labelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                            selectedContainerColor = Color.Transparent,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = null
+                    )
                         }
                     }
                     if (catalogMatches.isEmpty()) {
