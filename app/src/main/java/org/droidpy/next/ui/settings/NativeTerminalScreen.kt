@@ -37,6 +37,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
@@ -178,6 +180,7 @@ fun NativeTerminalScreen(
 
     var session by remember(bridge) { mutableStateOf<TerminalSession?>(null) }
     var status by remember(bridge) { mutableStateOf(readyLabel) }
+    var showIdlePrompt by remember(bridge) { mutableStateOf(true) }
     var errorText by remember(bridge) { mutableStateOf<String?>(null) }
     var paused by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
@@ -247,6 +250,7 @@ fun NativeTerminalScreen(
         object : TerminalViewClient {
             override fun onScale(scale: Float): Float = scale.coerceIn(0.65f, 2.5f)
             override fun onSingleTapUp(e: MotionEvent) {
+                showIdlePrompt = false
                 val host = terminalInputHostRef.value ?: return
                 host.post {
                     // The terminal surface itself owns the IME connection.
@@ -272,7 +276,10 @@ fun NativeTerminalScreen(
             override fun readAltKey(): Boolean = false
             override fun readShiftKey(): Boolean = false
             override fun readFnKey(): Boolean = false
-            override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean = false
+            override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean {
+                showIdlePrompt = false
+                return false
+            }
             override fun onEmulatorSet() {
                 terminalViewRef.value?.post {
                     enforceTransparentTerminalBackground(session)
@@ -483,31 +490,51 @@ fun NativeTerminalScreen(
                     }
                 }
             }
-            AndroidView(
+            Box(
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                factory = { viewContext ->
-                    val terminalView = TerminalView(viewContext, null).apply {
-                        setTerminalViewClient(viewClient)
-                        setTextSize(terminalTextSizePx)
-                        setTypeface(Typeface.MONOSPACE)
-                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        isClickable = true
+                contentAlignment = Alignment.Center
+            ) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize()
+                        // TerminalView paints an opaque empty canvas before its PTY is attached.
+                        // Keep that transient canvas out of the first-frame composition.
+                        .alpha(if (session?.getPid()?.let { it > 0 } == true) 1f else 0f),
+                    factory = { viewContext ->
+                        val terminalView = TerminalView(viewContext, null).apply {
+                            setTerminalViewClient(viewClient)
+                            setTextSize(terminalTextSizePx)
+                            setTypeface(Typeface.MONOSPACE)
+                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            isClickable = true
+                        }
+                        val host = DroidPyTerminalInputHost(viewContext, terminalView, { session })
+                            .apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
+                        terminalViewRef.value = terminalView
+                        terminalInputHostRef.value = host
+                        host
+                    },
+                    update = { host ->
+                        terminalViewRef.value = host.terminalView
+                        terminalInputHostRef.value = host
+                        host.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        host.terminalView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        host.terminalView.setTextSize(terminalTextSizePx)
+                        session?.let { active ->
+                            if (host.terminalView.mTermSession !== active) host.terminalView.attachSession(active)
+                        }
                     }
-                    val host = DroidPyTerminalInputHost(viewContext, terminalView, { session })
-                        .apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
-                    terminalViewRef.value = terminalView
-                    terminalInputHostRef.value = host
-                    host
-                },
-                update = { host ->
-                    terminalViewRef.value = host.terminalView
-                    terminalInputHostRef.value = host
-                    host.terminalView.setTextSize(terminalTextSizePx)
-                    session?.let { active ->
-                        if (host.terminalView.mTermSession !== active) host.terminalView.attachSession(active)
-                    }
+                )
+                if (showIdlePrompt) {
+                    Text(
+                        if (zh) "點擊此處輸入終端命令\n也可以直接執行 Python 程式"
+                        else if (ja) "ここをタップしてコマンドを入力\nPython プログラムも実行できます"
+                        else "Tap here to enter a command\nYou can also run a Python script",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
                 }
-            )
+            }
             LaunchedEffect(bridge, terminalViewRef.value) {
                 val terminalView = terminalViewRef.value ?: return@LaunchedEffect
                 val active = session
