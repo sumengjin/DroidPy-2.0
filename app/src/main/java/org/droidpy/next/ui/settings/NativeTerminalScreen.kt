@@ -219,6 +219,14 @@ fun NativeTerminalScreen(
     var loadingLogs by remember { mutableStateOf(false) }
     val terminalViewRef = remember { mutableStateOf<TerminalView?>(null) }
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
+    fun enforceTransparentTerminalBackground(activeSession: TerminalSession?) {
+        val terminalView = terminalViewRef.value
+        terminalView?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        activeSession?.getEmulator()?.mColors?.mCurrentColors?.let { colors ->
+            colors[TextStyle.COLOR_INDEX_BACKGROUND] = android.graphics.Color.TRANSPARENT
+        }
+        terminalView?.invalidate()
+    }
     val terminalInputQueue = remember(bridge) { Channel<Pair<String, String>>(Channel.UNLIMITED) }
     fun submitTerminalLine() {
         val value = terminalInput
@@ -236,6 +244,7 @@ fun NativeTerminalScreen(
         object : TerminalSessionClient {
             override fun onTextChanged(changedSession: TerminalSession) {
                 // Termux updates scroll position, cursor and transcript state here, not just pixels.
+                enforceTransparentTerminalBackground(changedSession)
                 terminalViewRef.value?.onScreenUpdated()
             }
             override fun onTitleChanged(changedSession: TerminalSession) {
@@ -256,7 +265,7 @@ fun NativeTerminalScreen(
             }
             override fun onBell(session: TerminalSession) {}
             override fun onColorsChanged(session: TerminalSession) {
-                session.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = android.graphics.Color.TRANSPARENT
+                enforceTransparentTerminalBackground(session)
                 terminalViewRef.value?.postInvalidate()
             }
             override fun onTerminalCursorStateChange(state: Boolean) { terminalViewRef.value?.postInvalidate() }
@@ -300,6 +309,7 @@ fun NativeTerminalScreen(
             override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean = false
             override fun onEmulatorSet() {
                 terminalViewRef.value?.post {
+                    enforceTransparentTerminalBackground(session)
                     terminalViewRef.value?.onScreenUpdated()
                     // Keep PTY rendering attached; Compose owns the shared input field.
                 }
@@ -540,9 +550,10 @@ fun NativeTerminalScreen(
                     if (created == null) {
                         errorText = busyLabel
                     } else {
-                        created.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = android.graphics.Color.TRANSPARENT
-                        terminalView.attachSession(created)
                         session = created
+                        terminalView.attachSession(created)
+                        enforceTransparentTerminalBackground(created)
+                        terminalView.onScreenUpdated()
                     }
                 } catch (error: Exception) {
                     errorText = error.message ?: unavailableLabel
