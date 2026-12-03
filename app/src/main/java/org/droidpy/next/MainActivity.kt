@@ -477,6 +477,10 @@ private fun WorkspaceFoundation(
     var editorFontSize by remember { mutableStateOf(editorPreferences.getInt("font_size", 14)) }
     var editorTabSize by remember { mutableStateOf(editorPreferences.getInt("tab_size", 4)) }
     var editorSymbolBar by remember { mutableStateOf(editorPreferences.getBoolean("symbol_bar", true)) }
+    val gesturePreferences = remember(appContext) { appContext.getSharedPreferences("droidpy_gestures", Context.MODE_PRIVATE) }
+    var workspaceSwipeEnabled by remember {
+        mutableStateOf(gesturePreferences.getBoolean("workspace_swipe_enabled", true))
+    }
     var editorStatus by remember { mutableStateOf("正在載入本機工作區…") }
     LaunchedEffect(workspaceSession) {
         val opened = withContext(Dispatchers.IO) {
@@ -715,7 +719,7 @@ private fun WorkspaceFoundation(
                     onDragStart = {
                         navigationDragDistance = 0f
                         navigationDragHandled = false
-                        navigationDragOwned = (!isWide || !tabletSplitEnabled) &&
+                        navigationDragOwned = workspaceSwipeEnabled && (!isWide || !tabletSplitEnabled) &&
                             gestureCoordinator.tryAcquire(GestureOwner.WORKSPACE_NAVIGATION)
                     },
                     onHorizontalDrag = { change, delta ->
@@ -1080,6 +1084,11 @@ private fun WorkspaceFoundation(
             onEditorTabSizeChange = { editorTabSize = it; editorPreferences.edit().putInt("tab_size", it).apply() },
             editorSymbolBar = editorSymbolBar,
             onEditorSymbolBarChange = { editorSymbolBar = it; editorPreferences.edit().putBoolean("symbol_bar", it).apply() },
+            workspaceSwipeEnabled = workspaceSwipeEnabled,
+            onWorkspaceSwipeEnabledChange = {
+                workspaceSwipeEnabled = it
+                gesturePreferences.edit().putBoolean("workspace_swipe_enabled", it).apply()
+            },
             runtimeStatus = termuxRuntimeStatus,
             versionName = org.droidpy.next.BuildConfig.VERSION_NAME,
             bridgePort = org.droidpy.next.BuildConfig.BRIDGE_PORT,
