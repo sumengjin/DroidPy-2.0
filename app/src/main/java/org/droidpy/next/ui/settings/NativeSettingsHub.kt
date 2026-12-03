@@ -55,8 +55,6 @@ fun NativeSettingsHub(
     onEditorTabSizeChange: (Int) -> Unit,
     editorSymbolBar: Boolean,
     onEditorSymbolBarChange: (Boolean) -> Unit,
-    workspaceSwipeEnabled: Boolean,
-    onWorkspaceSwipeEnabledChange: (Boolean) -> Unit,
     runtimeStatus: String,
     versionName: String,
     bridgePort: Int,
@@ -74,7 +72,7 @@ fun NativeSettingsHub(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val categories = listOf("外觀與背景", "編輯器", "手勢操作", "Python 執行環境", "專案檔案", "關於")
+    val categories = listOf("外觀與背景", "編輯器", "Python 執行環境", "專案檔案", "關於")
     var category by remember(initialCategory) { mutableStateOf(initialCategory.takeIf { it in categories } ?: categories.first()) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
@@ -195,32 +193,6 @@ fun NativeSettingsHub(
                             Column(Modifier.weight(1f)) { Text("符號快捷列"); Text("顯示常用 Python 符號輸入列", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             Switch(checked = editorSymbolBar, onCheckedChange = onEditorSymbolBarChange)
                         }
-                    }
-                    "手勢操作" -> {
-                        Text("工作區手勢", style = MaterialTheme.typography.titleMedium)
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("左右滑動切換頁面", style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    "在手機或平板單窗模式下，於編輯器與終端機之間左右滑動。平板分割模式不攔截內容滑動。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = workspaceSwipeEnabled,
-                                onCheckedChange = onWorkspaceSwipeEnabledChange
-                            )
-                        }
-                        Text("固定手勢規則", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "分隔線拖曳：平板橫屏分割模式可直接拖動。\n返回操作：優先關閉目前開啟的設定、範例或瀏覽器，再返回工作區。\n編輯器與終端機內容：優先保留文字選取、捲動及輸入操作，不由頁面切換手勢搶走。",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                     "Python 執行環境" -> {
                         Text("Termux 原生執行環境", style = MaterialTheme.typography.titleMedium)
