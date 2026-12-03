@@ -95,12 +95,12 @@ fun NativePythonEnvironmentScreen(
                     Text((if (zh) "Clang：" else "Clang: ") + if (clang) (if (zh) "可用" else "Available") else (if (zh) "未安裝" else "Not installed"))
                     Text((if (zh) "FFmpeg：" else "FFmpeg: ") + if (ffmpeg) (if (zh) "可用" else "Available") else (if (zh) "未安裝" else "Not installed"))
                     Text((if (zh) "工作目錄：" else "Workspace: ") + workspace, style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(enabled = !loading, onClick = { scope.launch { refresh() } }) {
+                    TextButton(enabled = !loading, onClick = { scope.launch { refresh() } }) {
                         Text(if (zh) "重新檢查環境" else "Refresh environment")
                     }
                 }
             }
-            Button(enabled = !loading, onClick = {
+            TextButton(enabled = !loading, onClick = {
                 scope.launch {
                     loading = true
                     try {
