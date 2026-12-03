@@ -249,7 +249,7 @@ fun NativeTerminalScreen(
     // and the same user-configured SP size. Reapply after session attachment because
     // TerminalView may rebuild its renderer when a PTY session is attached.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
-        .getInt("font_size", 14).coerceIn(8, 40)
+        .getInt("terminal_font_size", 15).coerceIn(12, 28)
     // Use Android's dedicated monospace UI family (Roboto Mono on supported devices),
     // rather than inheriting TerminalView's default bitmap-like fallback face.
     val terminalTypeface = remember { Typeface.create("sans-serif-monospace", Typeface.NORMAL) }
@@ -276,7 +276,6 @@ fun NativeTerminalScreen(
 
     var session by remember(bridge) { mutableStateOf<TerminalSession?>(null) }
     var status by remember(bridge) { mutableStateOf(readyLabel) }
-    var showIdlePrompt by remember(bridge) { mutableStateOf(true) }
     var errorText by remember(bridge) { mutableStateOf<String?>(null) }
     var paused by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
@@ -368,7 +367,6 @@ fun NativeTerminalScreen(
         object : TerminalViewClient {
             override fun onScale(scale: Float): Float = scale.coerceIn(0.65f, 2.5f)
             override fun onSingleTapUp(e: MotionEvent) {
-                showIdlePrompt = false
                 commandInputFocus.requestFocus()
                 keyboardController?.show()
             }
@@ -653,16 +651,6 @@ fun NativeTerminalScreen(
                         applyEditorTypography(host.terminalView)
                     }
                 )
-                if (showIdlePrompt) {
-                    Text(
-                        if (zh) "點擊此處輸入終端命令\n也可以直接執行 Python 程式"
-                        else if (ja) "ここをタップしてコマンドを入力\nPython プログラムも実行できます"
-                        else "Tap here to enter a command\nYou can also run a Python script",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                }
             }
             // Fixed command input row, matching the legacy TerminalPanel layout.
             // It sends UTF-8 text directly to the same PTY, including input() responses.
@@ -690,6 +678,7 @@ fun NativeTerminalScreen(
                             val bytes = (value + "\\r").toByteArray(Charsets.UTF_8)
                             active.write(bytes, 0, bytes.size)
                             commandInput = ""
+                            keyboardController?.show()
                         }
                     }),
                     decorationBox = { innerTextField ->
