@@ -423,6 +423,18 @@ fun NativeTerminalScreen(
                             onClick = { showMoreActions = false; showPackageDialog = true }
                         )
                         DropdownMenuItem(
+                            text = { Text(if (zh) "初始化 Python 與 pip" else if (ja) "Python と pip を初期化" else "Initialize Python and pip") },
+                            enabled = session?.getPid()?.let { it > 0 } == true,
+                            onClick = {
+                                showMoreActions = false
+                                session?.let { active ->
+                                    val command = "pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\""
+                                    val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
+                                    active.write(bytes, 0, bytes.size)
+                                }
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("同步套件備份") },
                             onClick = {
                                 showMoreActions = false
