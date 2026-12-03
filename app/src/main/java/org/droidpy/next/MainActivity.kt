@@ -730,7 +730,7 @@ private fun WorkspaceFoundation(
                             horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             EditorPane(source, { source = it }, paneOpacity,
-                                Modifier.weight(splitRatio).fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar)
+                                Modifier.weight(splitRatio).fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar, symbolsAtBottom = true)
                             Box(
                                 modifier = Modifier.width(18.dp).fillMaxHeight()
                                     .pointerInput(totalWidthPx) {
@@ -770,7 +770,7 @@ private fun WorkspaceFoundation(
                 } else if (isWide) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
                         if (showEditor) {
-                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar)
+                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar, symbolsAtBottom = true)
                         } else {
                             RuntimeTerminalPane(
                                 bridge = termuxBridge,
@@ -1651,7 +1651,8 @@ private fun EditorPane(
     modifier: Modifier = Modifier,
     editorFontSize: Int = 14,
     editorTabSize: Int = 4,
-    editorSymbolBar: Boolean = true
+    editorSymbolBar: Boolean = true,
+    symbolsAtBottom: Boolean = false
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -1679,6 +1680,38 @@ private fun EditorPane(
                 text = source,
                 selection = androidx.compose.ui.text.TextRange(source.length)
             )
+            if (symbolsAtBottom && editorSymbolBar) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf("()", "[]", "{}", ":", "=", "==", "->", "#", "⇥").forEach { symbol ->
+                        TextButton(
+                            onClick = {
+                                val insertion = if (symbol == "⇥") " ".repeat(editorTabSize) else symbol
+                                val current = editorValue
+                                val start = current.selection.min.coerceIn(0, current.text.length)
+                                val end = current.selection.max.coerceIn(start, current.text.length)
+                                val updatedText = current.text.replaceRange(start, end, insertion)
+                                val cursor = start + insertion.length
+                                editorValue = androidx.compose.ui.text.input.TextFieldValue(
+                                    text = updatedText,
+                                    selection = androidx.compose.ui.text.TextRange(cursor)
+                                )
+                                pushHistory(updatedText)
+                                onSourceChange(updatedText)
+                                focusRequester.requestFocus()
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = MaterialTheme.colorScheme.primary
+                            )
+                        ) { Text(symbol) }
+                    }
+                }
+            }
         }
     }
     var showSearchReplace by remember { mutableStateOf(false) }
@@ -1760,25 +1793,6 @@ private fun EditorPane(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall
                 )
-                if (editorSymbolBar) {
-                    listOf("()", "[]", "{}", ":", "=", "==", "->", "#", "⇥").forEach { symbol ->
-                        TextButton(onClick = {
-                            val insertion = if (symbol == "⇥") " ".repeat(editorTabSize) else symbol
-                            val current = editorValue
-                            val start = current.selection.min.coerceIn(0, current.text.length)
-                            val end = current.selection.max.coerceIn(start, current.text.length)
-                            val updatedText = current.text.replaceRange(start, end, insertion)
-                            val cursor = start + insertion.length
-                            editorValue = androidx.compose.ui.text.input.TextFieldValue(
-                                text = updatedText,
-                                selection = androidx.compose.ui.text.TextRange(cursor)
-                            )
-                            pushHistory(updatedText)
-                            onSourceChange(updatedText)
-                            focusRequester.requestFocus()
-                        }) { Text(symbol) }
-                    }
-                }
             }
             OutlinedTextField(
                 value = editorValue,
@@ -1788,7 +1802,7 @@ private fun EditorPane(
                     pushHistory(adjusted.text)
                     onSourceChange(adjusted.text)
                 },
-                modifier = Modifier.fillMaxSize().focusRequester(focusRequester),
+                modifier = Modifier.weight(1f).fillMaxWidth().focusRequester(focusRequester),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = editorFontSize.sp
