@@ -484,26 +484,38 @@ AndroidView(
                     }.apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
                     terminalViewRef.value = terminalView
                     terminalInputHostRef.value = host
-                    try {
-                        val created = bridge.createNativeTerminalSession(sessionClient)
-                        if (created == null) {
-                            errorText = busyLabel
-                        } else {
-                            session = created
-                            created.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = android.graphics.Color.TRANSPARENT
-                            terminalView.attachSession(created)
-                        }
-                    } catch (error: Exception) {
-                        errorText = error.message ?: unavailableLabel
-                    }
+                    // Keep AndroidView.factory limited to view construction. Creating a PTY
+                    // here can re-enter Compose while the Android view tree is being attached.
                     host
                 },
                 update = { host ->
                     terminalViewRef.value = host.terminalView
                     terminalInputHostRef.value = host
-                    session?.let { if (host.terminalView.mTermSession !== it) host.terminalView.attachSession(it) }
+                    session?.let { active ->
+                        if (host.terminalView.mTermSession !== active) host.terminalView.attachSession(active)
+                    }
                 }
             )
+            LaunchedEffect(bridge, terminalViewRef.value) {
+                val terminalView = terminalViewRef.value ?: return@LaunchedEffect
+                val active = session
+                if (active != null) {
+                    if (terminalView.mTermSession !== active) terminalView.attachSession(active)
+                    return@LaunchedEffect
+                }
+                try {
+                    val created = bridge.createNativeTerminalSession(sessionClient)
+                    if (created == null) {
+                        errorText = busyLabel
+                    } else {
+                        created.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = android.graphics.Color.TRANSPARENT
+                        terminalView.attachSession(created)
+                        session = created
+                    }
+                } catch (error: Exception) {
+                    errorText = error.message ?: unavailableLabel
+                }
+            }
             errorText?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
