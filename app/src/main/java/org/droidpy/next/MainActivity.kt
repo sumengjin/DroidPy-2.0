@@ -281,6 +281,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashDiagnostics.install(applicationContext)
         enableEdgeToEdge()
         setContent {
             val preferences = remember { getSharedPreferences("droidpy_appearance", MODE_PRIVATE) }
