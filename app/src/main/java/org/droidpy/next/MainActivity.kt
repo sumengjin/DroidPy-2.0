@@ -52,9 +52,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -351,19 +351,19 @@ private fun DroidPyActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+    colors: ButtonColors? = null,
     content: @Composable RowScope.() -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    OutlinedButton(
+    TextButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        border = BorderStroke(1.dp, if (enabled) scheme.outline.copy(alpha = 0.82f) else scheme.outline.copy(alpha = 0.30f)),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = scheme.surface.copy(alpha = 0.72f),
-            contentColor = scheme.onSurface,
-            disabledContainerColor = scheme.surface.copy(alpha = 0.34f),
-            disabledContentColor = scheme.onSurfaceVariant.copy(alpha = 0.58f)
+        contentPadding = contentPadding,
+        colors = colors ?: ButtonDefaults.textButtonColors(
+            contentColor = scheme.primary,
+            disabledContentColor = scheme.onSurfaceVariant.copy(alpha = 0.55f)
         ),
         content = content
     )
@@ -648,7 +648,7 @@ private fun WorkspaceFoundation(
                     DroidPyActionButton(
                         enabled = workspaceState != null,
                         onClick = {
-                            val draft = autosaveDraft ?: return@TextButton
+                            val draft = autosaveDraft ?: return@DroidPyActionButton
                             saveScope.launch {
                                 when (val result = withContext(Dispatchers.IO) {
                                     workspaceSession.saveDraft(draft, System.currentTimeMillis())
