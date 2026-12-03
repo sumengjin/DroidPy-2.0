@@ -313,8 +313,13 @@ fun NativeTerminalScreen(
 
     BackHandler(enabled = true) { requestClose() }
 
-    DisposableEffect(session) {
-        onDispose { session?.let(bridge::finishNativeTerminalSession) }
+    DisposableEffect(bridge, session) {
+        // Capture the session belonging to this exact effect instance.
+        // Reading the delegated state inside onDispose can observe the NEW session
+        // while disposing the previous (null) effect, killing a PTY immediately
+        // after it is created and registered.
+        val sessionToRelease = session
+        onDispose { sessionToRelease?.let(bridge::finishNativeTerminalSession) }
     }
 
     LaunchedEffect(session, endpoint, token) {
