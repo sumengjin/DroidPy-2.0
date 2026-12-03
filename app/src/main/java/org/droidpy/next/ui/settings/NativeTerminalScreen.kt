@@ -236,11 +236,12 @@ fun NativeTerminalScreen(
     // Keep terminal typography identical to EditorPane: Android sans-serif, normal weight,
     // and the same user-configured SP size. Reapply after session attachment because
     // TerminalView may rebuild its renderer when a PTY session is attached.
+    // Keep terminal typography linked to the editor's actual user setting.
+    // The legacy UI uses a monospace face; Android's "monospace" alias preserves
+    // fixed-width columns while replacing the terminal library's inherited fallback.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
-        .getInt("terminal_font_size", 15).coerceIn(12, 28)
-    // Use Android's dedicated monospace UI family (Roboto Mono on supported devices),
-    // rather than inheriting TerminalView's default bitmap-like fallback face.
-    val terminalTypeface = remember { Typeface.create("sans-serif-monospace", Typeface.NORMAL) }
+        .getInt("font_size", 15).coerceIn(12, 28)
+    val terminalTypeface = remember { Typeface.create("monospace", Typeface.NORMAL) }
     val terminalTextSizePx = (editorFontSizeSp.coerceAtLeast(14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
     fun applyEditorTypography(view: TerminalView?) {
