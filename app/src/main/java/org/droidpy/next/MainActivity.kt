@@ -471,6 +471,48 @@ private fun WorkspaceFoundation(
     val storagePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { storageRefreshKey++ }
+
+    // Ask for shared-storage access on first launch instead of silently leaving
+    // the file manager without the permission it needs.
+    var storagePermissionPrompted by remember {
+        mutableStateOf(appContext.getSharedPreferences("droidpy_storage", Context.MODE_PRIVATE)
+            .getBoolean("permission_prompted", false))
+    }
+    LaunchedEffect(storagePermissionPrompted) {
+        if (!storagePermissionPrompted) {
+            val readGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+                appContext, android.Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+            val writeGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+                appContext, android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!readGranted || !writeGranted) {
+                appContext.getSharedPreferences("droidpy_storage", Context.MODE_PRIVATE)
+                    .edit().putBoolean("permission_prompted", true).apply()
+                storagePermissionPrompted = true
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    appContext.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.R) {
+                    val permissionIntent = Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:${appContext.packageName}")
+                    )
+                    try { appContext.startActivity(permissionIntent) }
+                    catch (_: Exception) {
+                        appContext.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                    }
+                } else {
+                    storagePermissionLauncher.launch(
+                        arrayOf(
+                            android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                            android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                        )
+                    )
+                }
+            } else {
+                storagePermissionPrompted = true
+            }
+        }
+    }
     var updaterDownloadState by remember { mutableStateOf(NativeUpdaterDownloadState()) }
     var downloadedApkName by remember { mutableStateOf<String?>(null) }
     var newFileName by remember { mutableStateOf("") }
