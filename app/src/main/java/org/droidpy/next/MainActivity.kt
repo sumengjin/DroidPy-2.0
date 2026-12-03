@@ -52,7 +52,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -342,6 +345,30 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+
+@Composable
+private fun DroidPyActionButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        border = BorderStroke(1.dp, if (enabled) scheme.outline.copy(alpha = 0.82f) else scheme.outline.copy(alpha = 0.30f)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = scheme.surface.copy(alpha = 0.72f),
+            contentColor = scheme.onSurface,
+            disabledContainerColor = scheme.surface.copy(alpha = 0.34f),
+            disabledContentColor = scheme.onSurfaceVariant.copy(alpha = 0.58f)
+        ),
+        content = content
+    )
+}
+
 @Composable
 private fun DroidPyTheme(preset: ThemePreset, content: @Composable () -> Unit) {
     // Define the complete semantic palette instead of relying on Material defaults
@@ -563,7 +590,7 @@ private fun WorkspaceFoundation(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TextButton(
+                    DroidPyActionButton(
                         onClick = {
                             settingsInitialCategory = "外觀與背景"
                             showSettings = true
@@ -597,7 +624,7 @@ private fun WorkspaceFoundation(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
-                                TextButton(onClick = {
+                                DroidPyActionButton(onClick = {
                                     when (index) {
                                         0 -> showEditor = true
                                         1 -> showEditor = false
@@ -612,13 +639,13 @@ private fun WorkspaceFoundation(
                                         MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground)
                                 }
                             }
-                            TextButton(onClick = { tabletSplitEnabled = !tabletSplitEnabled }) {
+                            DroidPyActionButton(onClick = { tabletSplitEnabled = !tabletSplitEnabled }) {
                                 Text(if (tabletSplitEnabled) "單窗" else "分割",
                                     color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
-                    TextButton(
+                    DroidPyActionButton(
                         enabled = workspaceState != null,
                         onClick = {
                             val draft = autosaveDraft ?: return@TextButton
@@ -638,7 +665,7 @@ private fun WorkspaceFoundation(
                         }
                     ) { Text("儲存", color = MaterialTheme.colorScheme.onBackground) }
                     if (isRunning) {
-                        TextButton(
+                        DroidPyActionButton(
                             onClick = {
                                 saveScope.launch {
                                     try {
@@ -657,7 +684,7 @@ private fun WorkspaceFoundation(
                             }
                         ) { Text(if (isPaused) "▶ 繼續" else "Ⅱ 暫停", color = MaterialTheme.colorScheme.onBackground) }
                     }
-                    TextButton(
+                    DroidPyActionButton(
                         enabled = isRunning || (termuxBridge != null && workspaceState != null),
                         onClick = {
                             if (isRunning) {
@@ -745,11 +772,11 @@ private fun WorkspaceFoundation(
                             }
                         )
                     }
-                    TextButton(onClick = {
+                    DroidPyActionButton(onClick = {
                         newFileName = ""
                         showNewFileDialog = true
                     }) { Text("+ 新增 .py", color = MaterialTheme.colorScheme.primary) }
-                    TextButton(onClick = { showExamples = true }) {
+                    DroidPyActionButton(onClick = { showExamples = true }) {
                         BookOpenMark(Modifier.size(18.dp))
                         Text("範例", modifier = Modifier.padding(start = 4.dp), color = MaterialTheme.colorScheme.primary)
                     }
@@ -856,7 +883,7 @@ private fun WorkspaceFoundation(
                                 1 -> !showEditor
                                 else -> false
                             }
-                            TextButton(
+                            DroidPyActionButton(
                                 onClick = {
                                     when (index) {
                                         0 -> showEditor = true
@@ -1203,7 +1230,7 @@ private fun WorkspaceFoundation(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                DroidPyActionButton(onClick = {
                     val draft = autosaveDraft
                     val requestedName = newFileName.trim()
                     if (draft == null) {
@@ -1235,7 +1262,7 @@ private fun WorkspaceFoundation(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showNewFileDialog = false }) {
+                DroidPyActionButton(onClick = { showNewFileDialog = false }) {
                     Text("取消")
                 }
             }
@@ -1711,7 +1738,8 @@ private fun EditorPane(
     val textBeforeCursor = editorValue.text.substring(0, cursorOffset)
     val cursorLine = textBeforeCursor.count { it == '\n' } + 1
     val cursorColumn = textBeforeCursor.length - (textBeforeCursor.lastIndexOf('\n') + 1) + 1
-    val syntaxTransformation = remember(syntaxPalette) {
+    val syntaxDefaultColor = MaterialTheme.colorScheme.onBackground
+    val syntaxTransformation = remember(syntaxPalette, syntaxDefaultColor) {
         PythonSyntaxTransformation(
             keywordColor = syntaxPalette.keyword,
             stringColor = syntaxPalette.string,
@@ -1721,7 +1749,7 @@ private fun EditorPane(
             functionColor = syntaxPalette.function,
             booleanColor = syntaxPalette.boolean,
             operatorColor = syntaxPalette.operator,
-            defaultColor = MaterialTheme.colorScheme.onBackground
+            defaultColor = syntaxDefaultColor
         )
     }
 
@@ -1732,7 +1760,7 @@ private fun EditorPane(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
+                DroidPyActionButton(
                     enabled = historyIndex > 0,
                     onClick = {
                         if (historyIndex > 0) {
@@ -1746,7 +1774,7 @@ private fun EditorPane(
                         }
                     }
                 ) { Text("復原") }
-                TextButton(
+                DroidPyActionButton(
                     enabled = historyIndex < editHistory.lastIndex,
                     onClick = {
                         if (historyIndex < editHistory.lastIndex) {
@@ -1760,17 +1788,17 @@ private fun EditorPane(
                         }
                     }
                 ) { Text("重做") }
-                TextButton(onClick = { showSearchReplace = true; searchError = "" }) {
+                DroidPyActionButton(onClick = { showSearchReplace = true; searchError = "" }) {
                     Text("搜尋／取代")
                 }
-                TextButton(onClick = {
+                DroidPyActionButton(onClick = {
                     if (source.isNotEmpty()) {
                         val hadFinalNewline = source.endsWith("\n")
                         val cleaned = source.lines().joinToString("\n") { it.trimEnd() }
                         onSourceChange(cleaned.trimEnd() + if (hadFinalNewline) "\n" else "")
                     }
                 }) { Text("格式整理") }
-                TextButton(onClick = {
+                DroidPyActionButton(onClick = {
                     focusRequester.requestFocus()
                     keyboardController?.show()
                 }) { Text("鍵盤") }
@@ -1815,7 +1843,7 @@ private fun EditorPane(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     listOf("()", "[]", "{}", ":", "=", "==", "->", "#", "⇥").forEach { symbol ->
-                        TextButton(
+                        DroidPyActionButton(
                             onClick = {
                                 val insertion = if (symbol == "⇥") " ".repeat(editorTabSize) else symbol
                                 val current = editorValue
@@ -1893,7 +1921,7 @@ private fun EditorPane(
                 }
             },
             confirmButton = {
-                TextButton(
+                DroidPyActionButton(
                     enabled = searchText.isNotEmpty() && matchCount > 0,
                     onClick = {
                         try {
@@ -1910,7 +1938,7 @@ private fun EditorPane(
                 ) { Text("全部取代") }
             },
             dismissButton = {
-                TextButton(onClick = { showSearchReplace = false }) { Text("完成") }
+                DroidPyActionButton(onClick = { showSearchReplace = false }) { Text("完成") }
             }
         )
     }
