@@ -338,6 +338,47 @@ class EmbeddedTermuxBridge(
 
         // Heal symlinks first so etc/tls/cert.pem or etc/apt/trusted.gpg.d/* resolve properly
         val binDir = File(usrDir, "bin")
+        binDir.mkdirs()
+
+        // App-private Termux archives may lose executable mode bits when initially
+        // extracted/restored. Repair the actual in-prefix target (not arbitrary
+        // system symlink targets) before ProcessBuilder tries to execute usr/bin/sh.
+        val prefixCanonical = try { usrDir.canonicalFile } catch (_: Exception) { usrDir.absoluteFile }
+        listOf("sh", "dash", "bash").forEach { shellName ->
+            val shell = File(binDir, shellName)
+            try {
+                if (shell.exists() && shell.isFile) {
+                    val target = shell.canonicalFile
+                    val targetPath = target.absolutePath
+                    val insidePrefix = targetPath.startsWith(prefixCanonical.absolutePath + File.separator)
+                    if (insidePrefix && target.isFile) {
+                        target.setReadable(true, false)
+                        target.setExecutable(true, false)
+                    }
+                    appendNativeLog(
+                        "Runtime",
+                        "Shell permission check name=$shellName exists=true executable=${shell.canExecute()} targetInsidePrefix=$insidePrefix"
+                    )
+                } else {
+                    appendNativeLog("Runtime", "Shell permission check name=$shellName exists=false")
+                }
+            } catch (error: Exception) {
+                appendNativeLog("Runtime", "Shell permission repair failed name=$shellName: ${error.javaClass.simpleName}: ${error.message}")
+            }
+        }
+        val shLink = File(binDir, "sh")
+        if (!shLink.exists()) {
+            val fallbackShell = listOf("dash", "bash").map { File(binDir, it) }
+                .firstOrNull { it.isFile && it.canExecute() }
+            if (fallbackShell != null) {
+                try {
+                    android.system.Os.symlink(fallbackShell.name, shLink.absolutePath)
+                    appendNativeLog("Runtime", "Created missing sh link -> ${fallbackShell.name}")
+                } catch (error: Exception) {
+                    appendNativeLog("Runtime", "Could not create sh link: ${error.message}")
+                }
+            }
+        }
         fun healDirSymlinks(dir: File, depth: Int) {
             if (depth > 5 || !dir.isDirectory) return
             dir.listFiles()?.forEach { f ->
