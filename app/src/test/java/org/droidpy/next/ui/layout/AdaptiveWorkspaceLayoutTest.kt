@@ -19,12 +19,12 @@ class AdaptiveWorkspaceLayoutTest {
     @Test
     fun dividerMovementClampsToUsablePaneLimits() {
         assertEquals(
-            0.72f,
+            0.75f,
             adjustedWorkspaceSplitRatio(0.68f, 500f, 952f),
             0.0001f,
         )
         assertEquals(
-            0.32f,
+            0.25f,
             adjustedWorkspaceSplitRatio(0.36f, -500f, 952f),
             0.0001f,
         )
@@ -38,7 +38,7 @@ class AdaptiveWorkspaceLayoutTest {
             0.0001f,
         )
         assertEquals(
-            0.72f,
+            0.75f,
             adjustedWorkspaceSplitRatio(0.95f, 100f, Float.NaN),
             0.0001f,
         )
