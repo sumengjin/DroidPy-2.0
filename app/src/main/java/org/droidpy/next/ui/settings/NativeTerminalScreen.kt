@@ -4,7 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Typeface
-import android.view.KeyEvent
+import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
@@ -275,8 +275,8 @@ fun NativeTerminalScreen(
             override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
             override fun isTerminalViewSelected(): Boolean = true
             override fun copyModeChanged(copyMode: Boolean) {}
-            override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession): Boolean = false
-            override fun onKeyUp(keyCode: Int, e: KeyEvent): Boolean = false
+            override fun onKeyDown(keyCode: Int, e: AndroidKeyEvent, session: TerminalSession): Boolean = false
+            override fun onKeyUp(keyCode: Int, e: AndroidKeyEvent): Boolean = false
             override fun onLongPress(event: MotionEvent): Boolean = false
             // No auxiliary Ctrl/Alt/Shift/Fn toolbar: use the Android keyboard directly.
             override fun readControlKey(): Boolean = false
