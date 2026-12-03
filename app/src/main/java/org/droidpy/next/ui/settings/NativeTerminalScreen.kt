@@ -243,6 +243,9 @@ fun NativeTerminalScreen(
                     // Focus its input host so keyboard commits go straight to this PTY.
                     host.requestFocus()
                     val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                    // The IME may cache the previous editor connection. Force Android to
+                    // request a fresh InputConnection from this terminal host before showing it.
+                    imm.restartInput(host)
                     imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
                 }
             }
@@ -264,7 +267,13 @@ fun NativeTerminalScreen(
                 terminalViewRef.value?.post {
                     enforceTransparentTerminalBackground(session)
                     terminalViewRef.value?.onScreenUpdated()
-                    // Keep PTY rendering and the terminal-owned IME connection attached.
+                    // Rebind the IME after Termux attaches its emulator/session.
+                    // Otherwise Android can retain a stale/empty InputConnection.
+                    terminalInputHostRef.value?.let { host ->
+                        host.requestFocus()
+                        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                            .restartInput(host)
+                    }
                 }
             }
             override fun logError(tag: String, message: String) {}
