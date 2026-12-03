@@ -101,6 +101,8 @@ import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
 import org.droidpy.next.ui.examples.NativeExamplesScreen
 import org.droidpy.next.ui.examples.BookOpenMark
 import org.droidpy.next.ui.scene.NativeAtmosphereSurface
+import org.droidpy.next.ui.layout.DroidPyAdaptiveWorkspace
+import org.droidpy.next.ui.layout.DroidPyWorkspacePane
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -583,9 +585,7 @@ private fun WorkspaceFoundation(
     var command by remember { mutableStateOf("") }
     var showEditor by remember { mutableStateOf(true) }
     var tabletSplitEnabled by remember { mutableStateOf(true) }
-    var splitRatio by remember { mutableStateOf(0.54f) }
-    val dividerLineColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f)
-    val dividerHandleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+    var splitRatio by remember { mutableStateOf(0.58f) }
 
     // Shared execution state; each pane owns its own visible controls.
     val onRunOrStopScript: () -> Unit = {
@@ -779,117 +779,54 @@ private fun WorkspaceFoundation(
                     }
                 }
 
-                if (isWide && tabletSplitEnabled) {
-                    BoxWithConstraints(
-                        modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)
-                    ) {
-                        val totalWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
-                        Row(
+                DroidPyAdaptiveWorkspace(
+                    activePane = if (showEditor) DroidPyWorkspacePane.EDITOR else DroidPyWorkspacePane.TERMINAL,
+                    editorContent = {
+                        EditorPane(
+                            source = source,
+                            onSourceChange = { source = it },
+                            opacity = paneOpacity,
                             modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(0.dp)
-                        ) {
-                            EditorPane(source, { source = it }, paneOpacity,
-                                Modifier.weight(splitRatio).fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar,
-                                symbolsAtBottom = true, syntaxPalette = preset.syntax,
-                                isScriptRunning = isRunning, isScriptPaused = isPaused,
-                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript, onSave = onSaveDraft,
-                                onOpenExamples = { showExamples = true },
-                                onNewFile = { newFileName = ""; showNewFileDialog = true })
-                            Box(
-                                modifier = Modifier.width(18.dp).fillMaxHeight()
-                                    .pointerInput(totalWidthPx) {
-                                        detectDragGestures { change, dragAmount ->
-                                            change.consume()
-                                            if (totalWidthPx > 0f) {
-                                                splitRatio = (splitRatio + dragAmount.x / totalWidthPx)
-                                                    .coerceIn(0.28f, 0.72f)
-                                            }
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Canvas(Modifier.fillMaxSize()) {
-                                    drawLine(dividerLineColor,
-                                        Offset(size.width / 2f, 0f),
-                                        Offset(size.width / 2f, size.height),
-                                        strokeWidth = 1.dp.toPx())
-                                    drawRoundRect(
-                                        color = dividerHandleColor,
-                                        topLeft = Offset(size.width / 2f - 2.dp.toPx(), size.height * 0.43f),
-                                        size = Size(4.dp.toPx(), size.height * 0.14f),
-                                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
-                                    )
-                                }
-                            }
-                            RuntimeTerminalPane(
-                                bridge = termuxBridge,
-                                runtimeManager = termuxRuntimeManager,
-                                runtimeStatus = termuxRuntimeStatus,
-                                externalOutput = terminal,
-                                transparency = paneOpacity,
-                                isScriptRunning = isRunning, isScriptPaused = isPaused,
-                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript,
-                                modifier = Modifier.weight(1f - splitRatio).fillMaxSize()
-                            )
-                        }
-                    }
-                } else if (isWide) {
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
-                        if (showEditor) {
-                            EditorPane(source, { source = it }, paneOpacity, Modifier.fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar,
-                                symbolsAtBottom = true, syntaxPalette = preset.syntax,
-                                isScriptRunning = isRunning, isScriptPaused = isPaused,
-                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript, onSave = onSaveDraft)
-                        } else {
-                            RuntimeTerminalPane(
-                                bridge = termuxBridge,
-                                runtimeManager = termuxRuntimeManager,
-                                runtimeStatus = termuxRuntimeStatus,
-                                externalOutput = terminal,
-                                transparency = paneOpacity,
-                                isScriptRunning = isRunning, isScriptPaused = isPaused,
-                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                } else {
-                    // Phone: editor and terminal are separate full-page destinations.
-                    // Keep only the selected workspace mounted so each gets the full usable height.
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp)
-                    ) {
-                        if (showEditor) {
-                            EditorPane(
-                                source, { source = it }, paneOpacity,
-                                Modifier.fillMaxSize(),
-                                editorFontSize, editorTabSize, editorSymbolBar,
-                                syntaxPalette = preset.syntax,
-                                isScriptRunning = isRunning, isScriptPaused = isPaused,
-                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript,
-                                onSave = onSaveDraft,
-                                onOpenExamples = { showExamples = true },
-                                onNewFile = { newFileName = ""; showNewFileDialog = true }
-                            )
-                        } else {
-                            RuntimeTerminalPane(
-                                bridge = termuxBridge,
-                                runtimeManager = termuxRuntimeManager,
-                                runtimeStatus = termuxRuntimeStatus,
-                                externalOutput = terminal,
-                                transparency = paneOpacity,
-                                isScriptRunning = isRunning, isScriptPaused = isPaused,
-                                onRunOrStopScript = onRunOrStopScript, onPauseOrResumeScript = onPauseOrResumeScript,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                }
+                            editorFontSize = editorFontSize,
+                            editorTabSize = editorTabSize,
+                            editorSymbolBar = editorSymbolBar,
+                            symbolsAtBottom = isWide,
+                            syntaxPalette = preset.syntax,
+                            isScriptRunning = isRunning,
+                            isScriptPaused = isPaused,
+                            onRunOrStopScript = onRunOrStopScript,
+                            onPauseOrResumeScript = onPauseOrResumeScript,
+                            onSave = onSaveDraft,
+                            onOpenExamples = { showExamples = true },
+                            onNewFile = { newFileName = ""; showNewFileDialog = true }
+                        )
+                    },
+                    terminalContent = {
+                        RuntimeTerminalPane(
+                            bridge = termuxBridge,
+                            runtimeManager = termuxRuntimeManager,
+                            runtimeStatus = termuxRuntimeStatus,
+                            externalOutput = terminal,
+                            transparency = paneOpacity,
+                            isScriptRunning = isRunning,
+                            isScriptPaused = isPaused,
+                            onRunOrStopScript = onRunOrStopScript,
+                            onPauseOrResumeScript = onPauseOrResumeScript,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    },
+                    splitEnabled = tabletSplitEnabled,
+                    splitRatio = splitRatio,
+                    onSplitRatioChange = { splitRatio = it },
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                        .padding(top = if (isWide) 5.dp else 6.dp)
+                )
 
                 if (!isWide) {
                     Row(
                         modifier = Modifier.fillMaxWidth()
-                            .padding(top = 6.dp, bottom = 2.dp),
+                            .height(64.dp)
+                            .padding(top = 4.dp, bottom = 4.dp),
                         horizontalArrangement = Arrangement.SpaceAround,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -911,21 +848,21 @@ private fun WorkspaceFoundation(
                                         3 -> showCrawlerBrowser = true
                                     }
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).height(56.dp)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
                                         listOf("</>", ">_", "▤", "◎")[index],
                                         color = if (selected) MaterialTheme.colorScheme.primary
                                             else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f),
-                                        fontSize = 18.sp,
+                                        fontSize = 21.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
                                         label,
                                         color = if (selected) MaterialTheme.colorScheme.primary
                                             else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f),
-                                        style = MaterialTheme.typography.labelSmall
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
                                     )
                                 }
                             }
