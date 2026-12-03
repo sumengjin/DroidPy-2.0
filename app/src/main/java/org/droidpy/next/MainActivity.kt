@@ -1009,7 +1009,7 @@ private fun WorkspaceFoundation(
                 locale = "zh-TW",
                 onClose = { settingsTool = null },
                 onRequestPermission = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && appContext.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.R) {
                         val intent = Intent(
                             Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                             Uri.parse("package:${appContext.packageName}")
