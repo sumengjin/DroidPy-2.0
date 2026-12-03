@@ -3512,10 +3512,11 @@ def clipboard_set(text):
             if (availableCommandShells().isEmpty()) {
                 stderrText = "[DroidPy] Bootstrap shell 尚未就緒：${shFile.absolutePath}"
             } else {
-                logFile = File.createTempFile("droidpy-shell-", ".log", logDir)
+                val outputLog = File.createTempFile("droidpy-shell-", ".log", logDir)
+                logFile = outputLog
                 proc = startShellProcess(normalizedCommand, executionEnv, "Buffered") { builder ->
                     builder.redirectErrorStream(true)
-                    builder.redirectOutput(logFile)
+                    builder.redirectOutput(outputLog)
                 }
                 val done = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     proc.waitFor(120, java.util.concurrent.TimeUnit.SECONDS)
