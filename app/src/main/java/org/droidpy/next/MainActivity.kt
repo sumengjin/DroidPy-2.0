@@ -14,6 +14,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
@@ -680,6 +681,18 @@ private fun WorkspaceFoundation(
     }
 
     BoxWithAdaptiveLayout { isWide ->
+        BackHandler(
+            enabled = showNewFileDialog || showCrawlerBrowser || showExamples || showSettings || (!isWide && !showEditor),
+            onBack = {
+                when {
+                    showNewFileDialog -> showNewFileDialog = false
+                    showExamples -> showExamples = false
+                    showCrawlerBrowser -> showCrawlerBrowser = false
+                    showSettings -> showSettings = false
+                    !isWide && !showEditor -> showEditor = true
+                }
+            }
+        )
         val gestureCoordinator = remember { GestureCoordinator() }
         val gestureLifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(gestureLifecycleOwner, gestureCoordinator) {
