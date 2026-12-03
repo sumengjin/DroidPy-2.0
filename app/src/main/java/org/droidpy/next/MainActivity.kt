@@ -1819,19 +1819,19 @@ private fun EditorPane(
             }
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (isScriptRunning) {
-                    DroidPyActionButton(onClick = onPauseOrResumeScript) {
-                        Text(if (isScriptPaused) "▶ 繼續" else "Ⅱ 暫停")
-                    }
-                }
                 DroidPyActionButton(
                     enabled = isScriptRunning || source.isNotBlank(),
                     onClick = onRunOrStopScript
                 ) {
                     Text(if (isScriptRunning) "■ 停止" else "▶ 執行", fontWeight = FontWeight.SemiBold)
+                }
+                if (isScriptRunning) {
+                    DroidPyActionButton(onClick = onPauseOrResumeScript) {
+                        Text(if (isScriptPaused) "▶ 繼續" else "Ⅱ 暫停")
+                    }
                 }
             }
             OutlinedTextField(
