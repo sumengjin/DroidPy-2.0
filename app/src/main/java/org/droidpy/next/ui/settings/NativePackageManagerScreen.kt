@@ -347,12 +347,12 @@ fun NativePackageManagerScreen(
                             style = MaterialTheme.typography.titleSmall)
                         if (source == "pip") {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
+                                TextButton(
                                     enabled = !busy && !loading,
                                     modifier = Modifier.weight(1f),
                                     onClick = ::checkOutdatedPip
                                 ) { Text(if (zh) "檢查更新" else "Check updates") }
-                                Button(
+                                TextButton(
                                     enabled = !busy && !loading && pipPackages.isNotEmpty(),
                                     modifier = Modifier.weight(1f),
                                     onClick = ::upgradeAllPip
@@ -387,7 +387,7 @@ fun NativePackageManagerScreen(
                                 "Update Termux system packages and dependencies.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Button(
+                            TextButton(
                                 enabled = !busy && !loading && aptPackages.isNotEmpty(),
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = { confirmUpgradeApt = true }
@@ -420,7 +420,7 @@ fun NativePackageManagerScreen(
                         }
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
+                        TextButton(
                             enabled = !busy && validPackage,
                             modifier = Modifier.weight(1.15f).heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
@@ -439,7 +439,7 @@ fun NativePackageManagerScreen(
                                 }
                             }
                         ) { Text(if (zh) "搜尋庫" else "Search") }
-                        Button(
+                        TextButton(
                             enabled = !busy && validPackage,
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
@@ -453,7 +453,7 @@ fun NativePackageManagerScreen(
                                 }
                             }
                         ) { Text(if (zh) "安裝" else "Install") }
-                        OutlinedButton(
+                        TextButton(
                             enabled = !busy && validPackage,
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
@@ -585,7 +585,7 @@ fun NativePackageManagerScreen(
                                         )
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                             if (targetInstalled) {
-                                                OutlinedButton(
+                                                TextButton(
                                                     enabled = !busy && !protectedTarget,
                                                     onClick = {
                                                         packageName = actionTarget
@@ -595,7 +595,7 @@ fun NativePackageManagerScreen(
                                                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
                                                 ) { Text(if (zh) "移除" else "Remove") }
                                             } else {
-                                                Button(
+                                                TextButton(
                                                     enabled = !busy && !loading,
                                                     onClick = {
                                                         source = if (item.mode == "pkg") "apt" else "pip"
