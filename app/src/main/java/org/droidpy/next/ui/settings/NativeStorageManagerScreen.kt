@@ -72,7 +72,7 @@ private fun currentPathIsInsideDroidPy(path: String): Boolean {
 fun NativeStorageManagerScreen(
     endpoint: String, token: String, locale: String, onClose: () -> Unit,
     onRequestPermission: () -> Unit, refreshKey: Int,
-    initialPath: String = "DroidPy",
+    initialPath: String = "",
     screenTitle: String? = null,
     showStorageTools: Boolean = true,
     onOpenPythonFile: ((NativePythonFile) -> Unit)? = null,
@@ -82,7 +82,7 @@ fun NativeStorageManagerScreen(
     val zh = locale.startsWith("zh")
     val scope = rememberCoroutineScope()
     var currentPath by remember(initialPath) { mutableStateOf(initialPath) }
-    val canMutateCurrentPath = currentPathIsInsideDroidPy(currentPath)
+    val canMutateCurrentPath = currentPath.isNotBlank()
     var entries by remember { mutableStateOf(emptyList<StorageEntry>()) }
     var rootPath by remember { mutableStateOf("") }
     var granted by remember { mutableStateOf(false) }
@@ -204,7 +204,7 @@ fun NativeStorageManagerScreen(
                                 if (!entry.directory) Text(storageBytes(entry.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             TextButton(
-                                enabled = !busy && currentPathIsInsideDroidPy(entry.path),
+                                enabled = !busy && entry.path.isNotBlank(),
                                 onClick = { deleteTarget = entry }
                             ) { Text(if (zh) "刪除" else "Delete") }
                         }
@@ -257,7 +257,7 @@ fun NativeStorageManagerScreen(
                 Text(editorPath ?: "", style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(editorText, { editorText = it }, Modifier.weight(1f).fillMaxWidth(), minLines = 8)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !busy && currentPathIsInsideDroidPy(editorPath ?: ""), onClick = {
+                    Button(enabled = !busy && !editorPath.isNullOrBlank(), onClick = {
                         val path = editorPath ?: return@Button
                         scope.launch { perform("/sdcard/write", JSONObject().put("path", path).put("content", editorText), if (zh) "檔案已儲存" else "File saved") }
                     }) { Text(if (zh) "儲存" else "Save") }
