@@ -772,11 +772,14 @@ class EmbeddedTermuxBridge(
         // when mode bits are 0755. Expose these wrappers as shell functions so commands
         // are interpreted by the platform shell instead of executing the script file.
         val shellRc = File(homeDir, ".droidpy_shellrc").apply {
-            writeText(
-                """# DroidPy managed command launchers
-pkg() { /system/bin/sh "${'
-                Charsets.UTF_8
-            )
+            val rcText = listOf(
+                "# DroidPy managed command launchers",
+                "pkg() { /system/bin/sh \"\\$HOME/.droidpy_bin/pkg\" \"\\$@\"; }",
+                "pip() { /system/bin/sh \"\\$HOME/.droidpy_bin/pip\" \"\\$@\"; }",
+                "pip3() { /system/bin/sh \"\\$HOME/.droidpy_bin/pip3\" \"\\$@\"; }",
+                "make() { /system/bin/sh \"\\$HOME/.droidpy_bin/make\" \"\\$@\"; }"
+            ).joinToString("\\n") + "\\n"
+            writeText(rcText, Charsets.UTF_8)
             setReadable(true, false)
         }
         appendNativeLog("Runtime", "Shell command fallback configured rc=${shellRc.absolutePath}")
