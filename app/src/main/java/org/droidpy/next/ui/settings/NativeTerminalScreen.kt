@@ -253,9 +253,6 @@ fun NativeTerminalScreen(
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val ja = locale == "ja"
     val title = when { zh -> "原生終端機"; ja -> "ネイティブ端末"; else -> "Native terminal" }
-    val stopLabel = when { zh -> "終止工作階段"; ja -> "セッション終了"; else -> "End session" }
-    val pauseLabel = when { zh -> "暫停"; ja -> "一時停止"; else -> "Pause" }
-    val resumeLabel = when { zh -> "繼續"; ja -> "再開"; else -> "Resume" }
     val readyLabel = when { zh -> "正在啟動 PTY…"; ja -> "PTY を起動中…"; else -> "Starting PTY…" }
     val runningLabel = when { zh -> "PTY 已連線"; ja -> "PTY 接続済み"; else -> "PTY connected" }
     val endedLabel = when { zh -> "工作階段已結束"; ja -> "セッション終了"; else -> "Session ended" }
@@ -265,7 +262,6 @@ fun NativeTerminalScreen(
     var session by remember(bridge) { mutableStateOf<TerminalSession?>(null) }
     var status by remember(bridge) { mutableStateOf(readyLabel) }
     var errorText by remember(bridge) { mutableStateOf<String?>(null) }
-    var paused by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
     var showPackageDialog by remember { mutableStateOf(false) }
     var showMoreActions by remember { mutableStateOf(false) }
@@ -323,7 +319,6 @@ fun NativeTerminalScreen(
             }
             override fun onSessionFinished(finishedSession: TerminalSession) {
                 status = endedLabel
-                paused = false
             }
             override fun onCopyTextToClipboard(session: TerminalSession, text: String) {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -563,32 +558,6 @@ fun NativeTerminalScreen(
                                     packageOutput = "[DroidPy] 正在同步套件備份…"
                                     try { packageOutput = saveBridgeBackup(endpoint, token) }
                                     catch (error: Exception) { packageOutput = "套件備份失敗：${error.message}" }
-                                }
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (paused) resumeLabel else pauseLabel) },
-                            enabled = session?.getPid()?.let { it > 0 } == true,
-                            onClick = {
-                                showMoreActions = false
-                                scope.launch {
-                                    try {
-                                        terminalControl(endpoint, token, if (paused) "/resume" else "/pause")
-                                        paused = !paused
-                                    } catch (error: Exception) { errorText = error.message ?: unavailableLabel }
-                                }
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stopLabel) },
-                            enabled = session?.getPid()?.let { it > 0 } == true,
-                            onClick = {
-                                showMoreActions = false
-                                scope.launch {
-                                    try {
-                                        terminalControl(endpoint, token, "/stop")
-                                        status = endedLabel
-                                    } catch (error: Exception) { errorText = error.message ?: unavailableLabel }
                                 }
                             }
                         )
