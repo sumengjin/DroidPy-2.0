@@ -597,7 +597,7 @@ private fun WorkspaceFoundation(
                         },
                         modifier = Modifier.size(44.dp)
                     ) {
-                        Text("⚙", color = MaterialTheme.colorScheme.onBackground, fontSize = 23.sp)
+                        Text("⚙", color = MaterialTheme.colorScheme.primary, fontSize = 23.sp)
                     }
                     if (!isWide) {
                         Column(
@@ -636,7 +636,7 @@ private fun WorkspaceFoundation(
                                     }
                                 }) {
                                     Text(label, color = if ((index == 0 && showEditor) || (index == 1 && !showEditor))
-                                        MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground)
+                                        MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary)
                                 }
                             }
                             DroidPyActionButton(onClick = { tabletSplitEnabled = !tabletSplitEnabled }) {
@@ -663,7 +663,7 @@ private fun WorkspaceFoundation(
                                 }
                             }
                         }
-                    ) { Text("儲存", color = MaterialTheme.colorScheme.onBackground) }
+                    ) { Text("儲存", color = MaterialTheme.colorScheme.primary) }
                     if (isRunning) {
                         DroidPyActionButton(
                             onClick = {
@@ -682,7 +682,7 @@ private fun WorkspaceFoundation(
                                     }
                                 }
                             }
-                        ) { Text(if (isPaused) "▶ 繼續" else "Ⅱ 暫停", color = MaterialTheme.colorScheme.onBackground) }
+                        ) { Text(if (isPaused) "▶ 繼續" else "Ⅱ 暫停", color = MaterialTheme.colorScheme.primary) }
                     }
                     DroidPyActionButton(
                         enabled = isRunning || (termuxBridge != null && workspaceState != null),
