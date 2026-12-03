@@ -786,6 +786,7 @@ private fun WorkspaceFoundation(
                             isScriptPaused = isPaused,
                             onRunOrStopScript = onRunOrStopScript,
                             onPauseOrResumeScript = onPauseOrResumeScript,
+                            showExecutionControls = !isWide,
                             modifier = Modifier.fillMaxSize()
                         )
                     },
@@ -1949,7 +1950,7 @@ private fun RuntimeTerminalPane(
             isScriptPaused = isScriptPaused,
             onRunOrStopScript = onRunOrStopScript,
             onPauseOrResumeScript = onPauseOrResumeScript,
-            showExecutionControls = false
+            showExecutionControls = showExecutionControls
         )
     }
 }
