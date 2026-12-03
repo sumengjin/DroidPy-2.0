@@ -237,6 +237,9 @@ class EmbeddedTermuxBridge(
                 put("TERM", "xterm-256color")
                 put("COLORTERM", "truecolor")
                 put("TERM_PROGRAM", "DroidPy")
+                // Suppress Bash/sh prompts completely; DroidPy renders a single blinking bar cursor.
+                put("PS1", "")
+                put("PROMPT_COMMAND", "")
             }
             // canExecute() only checks mode bits. On Android it does not prove that
             // execve() will work; a stale mount/SELinux denial otherwise creates a
