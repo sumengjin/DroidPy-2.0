@@ -1866,20 +1866,26 @@ private fun EditorPane(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
+                TextButton(
                     enabled = isScriptRunning || source.isNotBlank(),
                     onClick = onRunOrStopScript,
-                    modifier = Modifier.size(36.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Icon(if (isScriptRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow,
-                        contentDescription = if (isScriptRunning) "停止" else "執行",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                    Text(
+                        if (isScriptRunning) "■ 停止" else "▶ 執行",
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
                 if (isScriptRunning) {
-                    IconButton(onClick = onPauseOrResumeScript, modifier = Modifier.size(36.dp)) {
-                        Icon(if (isScriptPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                            contentDescription = if (isScriptPaused) "繼續" else "暫停",
-                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                    TextButton(
+                        onClick = onPauseOrResumeScript,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            if (isScriptPaused) "▶ 繼續" else "⏸ 暫停",
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
