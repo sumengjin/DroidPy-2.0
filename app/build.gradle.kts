@@ -30,7 +30,7 @@ android {
         create("beta") {
             dimension = "channel"
             applicationIdSuffix = ".beta"
-            versionCode = 20002
+            versionCode = 20003
             versionName = "2.0.0-Beta"
             // Termux executes native binaries from files/usr. Android 10 blocks
             // execve() from an app's writable home directory for targetSdk 29+,
