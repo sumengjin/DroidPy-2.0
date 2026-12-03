@@ -610,14 +610,11 @@ fun NativeTerminalScreen(
                         style = MaterialTheme.typography.labelSmall)
                 }
                 if (isTerminalSelectingText && showNativePty) {
-                    TextButton(onClick = {
-                        val selected = terminalViewRef.value?.getSelectedText().orEmpty()
-                        if (selected.isNotBlank()) {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal selection", selected))
-                        }
-                        terminalViewRef.value?.stopTextSelectionMode()
-                    }) { Text("複製選取") }
+                    Text(
+                        "長按選取文字後，使用系統選單的「複製／貼上」",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall
+                    )
                     TextButton(onClick = {
                         val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                             .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
