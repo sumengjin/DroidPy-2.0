@@ -14,6 +14,8 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -464,6 +466,9 @@ private fun WorkspaceFoundation(
     var settingsInitialCategory by remember { mutableStateOf("外觀與背景") }
     var settingsTool by remember { mutableStateOf<String?>(null) }
     var storageRefreshKey by remember { mutableStateOf(0) }
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { storageRefreshKey++ }
     var updaterDownloadState by remember { mutableStateOf(NativeUpdaterDownloadState()) }
     var downloadedApkName by remember { mutableStateOf<String?>(null) }
     var newFileName by remember { mutableStateOf("") }
@@ -1010,6 +1015,13 @@ private fun WorkspaceFoundation(
                         catch (_: Exception) {
                             appContext.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
                         }
+                    } else {
+                        storagePermissionLauncher.launch(
+                            arrayOf(
+                                android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                                android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                            )
+                        )
                     }
                 },
                 refreshKey = storageRefreshKey,
