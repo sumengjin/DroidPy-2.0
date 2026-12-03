@@ -8,18 +8,6 @@ import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -62,7 +50,6 @@ import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.terminal.TextStyle
-import kotlinx.coroutines.channels.Channel
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
 import kotlinx.coroutines.Dispatchers
@@ -126,31 +113,6 @@ private suspend fun saveBridgeBackup(endpoint: String, token: String): String = 
     } finally { connection.disconnect() }
 }
 
-private data class TerminalInputDelivery(val delivered: Boolean, val echoedByPty: Boolean)
-
-private suspend fun sendTerminalInput(endpoint: String, token: String, text: String): TerminalInputDelivery = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + "/stdin").openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 5000
-        readTimeout = 8000
-        setRequestProperty("X-DroidPy-Token", token)
-        setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        doOutput = true
-    }
-    try {
-        val payload = JSONObject().put("data", text).put("appendNewline", false)
-        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-        val code = connection.responseCode
-        if (code == 409) return@withContext TerminalInputDelivery(false, false)
-        if (code !in 200..299) {
-            val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            error("Terminal input failed (HTTP $code): $detail")
-        }
-        val result = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-        TerminalInputDelivery(true, result.optBoolean("pty", false))
-    } finally { connection.disconnect() }
-}
-
 private suspend fun terminalControl(endpoint: String, token: String, path: String) = withContext(Dispatchers.IO) {
     val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
@@ -187,11 +149,6 @@ fun NativeTerminalScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val terminalInputFocusRequester = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
-    var terminalInput by remember(bridge) { mutableStateOf("") }
-    var terminalCommandHistory by remember(bridge) { mutableStateOf(emptyList<String>()) }
-    var terminalHistoryIndex by remember(bridge) { mutableStateOf(-1) }
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val ja = locale == "ja"
     val title = when { zh -> "原生終端機"; ja -> "ネイティブ端末"; else -> "Native terminal" }
@@ -226,15 +183,6 @@ fun NativeTerminalScreen(
             colors[TextStyle.COLOR_INDEX_BACKGROUND] = android.graphics.Color.TRANSPARENT
         }
         terminalView?.invalidate()
-    }
-    val terminalInputQueue = remember(bridge) { Channel<Pair<String, String>>(Channel.UNLIMITED) }
-    fun submitTerminalLine() {
-        val value = terminalInput
-        if (value.isBlank()) return
-        terminalCommandHistory = (listOf(value) + terminalCommandHistory).take(30)
-        terminalHistoryIndex = -1
-        terminalInput = ""
-        terminalInputQueue.trySend((value + "\r") to "terminal-input")
     }
     // A recreated PTY session has a fresh scrollback; reset both append cursors
     // with the session so the visible transcript is restored into that one terminal.
@@ -280,17 +228,17 @@ fun NativeTerminalScreen(
         }
     }
 
-    val viewClient = remember(context, terminalInputFocusRequester) {
+    val viewClient = remember(context) {
         object : TerminalViewClient {
             override fun onScale(scale: Float): Float = scale.coerceIn(0.65f, 2.5f)
             override fun onSingleTapUp(e: MotionEvent) {
                 val host = terminalInputHostRef.value ?: return
                 host.post {
-                    // Legacy DroidPy behavior: the terminal surface focuses its
-                    // single shared command/stdin field instead of opening a
-                    // separate modifier-key row or an invisible IME connection.
-                    terminalInputFocusRequester.requestFocus()
-                    keyboardController?.show()
+                    // The terminal surface itself owns the IME connection.
+                    // Focus its input host so keyboard commits go straight to this PTY.
+                    host.requestFocus()
+                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                    imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
                 }
             }
             override fun shouldBackButtonBeMappedToEscape(): Boolean = true
@@ -311,7 +259,7 @@ fun NativeTerminalScreen(
                 terminalViewRef.value?.post {
                     enforceTransparentTerminalBackground(session)
                     terminalViewRef.value?.onScreenUpdated()
-                    // Keep PTY rendering attached; Compose owns the shared input field.
+                    // Keep PTY rendering and the terminal-owned IME connection attached.
                 }
             }
             override fun logError(tag: String, message: String) {}
@@ -338,29 +286,6 @@ fun NativeTerminalScreen(
         // after it is created and registered.
         val sessionToRelease = session
         onDispose { sessionToRelease?.let(bridge::finishNativeTerminalSession) }
-    }
-
-    LaunchedEffect(session, endpoint, token) {
-        val activeSession = session ?: return@LaunchedEffect
-        for ((input, source) in terminalInputQueue) {
-            try {
-                val delivery = sendTerminalInput(endpoint, token, input)
-                if (delivery.delivered) {
-                    if (!delivery.echoedByPty) {
-                        val emulator = activeSession.getEmulator()
-                        val echo = input.replace("\r\n", "\n").replace('\r', '\n').toByteArray(Charsets.UTF_8)
-                        if (echo.isNotEmpty()) emulator.append(echo, echo.size)
-                        terminalViewRef.value?.onScreenUpdated()
-                    }
-                } else {
-                    val normalized = input.replace("\r\n", "\n").replace('\n', '\r')
-                    val bytes = normalized.toByteArray(Charsets.UTF_8)
-                    if (bytes.isNotEmpty() && activeSession.getPid() > 0) activeSession.write(bytes, 0, bytes.size)
-                }
-            } catch (error: Exception) {
-                errorText = "輸入傳送失敗（$source）：${error.message ?: error.javaClass.simpleName}"
-            }
-        }
     }
 
     LaunchedEffect(session, externalOutput) {
@@ -523,9 +448,8 @@ fun NativeTerminalScreen(
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         isClickable = true
                     }
-                    val host = DroidPyTerminalInputHost(viewContext, terminalView, { session }) { text, source ->
-                        terminalInputQueue.trySend(text to source).isSuccess
-                    }.apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
+                    val host = DroidPyTerminalInputHost(viewContext, terminalView, { session })
+                        .apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
                     terminalViewRef.value = terminalView
                     terminalInputHostRef.value = host
                     host
@@ -559,67 +483,10 @@ fun NativeTerminalScreen(
                     errorText = error.message ?: unavailableLabel
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                Text(
-                    "$",
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                BasicTextField(
-                    value = terminalInput,
-                    onValueChange = { terminalInput = it },
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)
-                        .focusRequester(terminalInputFocusRequester)
-                        .onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            when (event.key) {
-                                Key.DirectionUp -> {
-                                    if (terminalCommandHistory.isNotEmpty()) {
-                                        terminalHistoryIndex = (terminalHistoryIndex + 1)
-                                            .coerceAtMost(terminalCommandHistory.lastIndex)
-                                        terminalInput = terminalCommandHistory[terminalHistoryIndex]
-                                    }
-                                    true
-                                }
-                                Key.DirectionDown -> {
-                                    if (terminalHistoryIndex > 0) {
-                                        terminalHistoryIndex -= 1
-                                        terminalInput = terminalCommandHistory[terminalHistoryIndex]
-                                    } else {
-                                        terminalHistoryIndex = -1
-                                        terminalInput = ""
-                                    }
-                                    true
-                                }
-                                else -> false
-                            }
-                        },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { submitTerminalLine() }),
-                    decorationBox = { innerTextField ->
-                        if (terminalInput.isEmpty()) {
-                            Text("輸入命令或回應 Python input()…", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                        innerTextField()
-                    }
-                )
-                TextButton(
-                    onClick = { submitTerminalLine(); terminalInputFocusRequester.requestFocus() }
-                ) { Text("送出") }
-            }
             errorText?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
+
                 }
             }
         }
