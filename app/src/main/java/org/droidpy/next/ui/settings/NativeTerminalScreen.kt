@@ -227,8 +227,8 @@ private fun cleanTerminalDisplayText(value: String): String {
         .replace(Regex("[\\u001B\\u009B\\u25A1\\u25A0\\uFFFD]\\[[0-?]*[ -/]*[@-~]"), "")
         .replace(Regex("\\u001B\\][^\\u0007]*(?:\\u0007|\\u001B\\\\)"), "")
         .replace(Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]"), "")
-        .replace("\\r\\n", "\\n")
-        .replace('\\r', '\\n')
+        .replace("\r\n", "\n")
+        .replace('\r', '\n')
 }
 
 @Composable
