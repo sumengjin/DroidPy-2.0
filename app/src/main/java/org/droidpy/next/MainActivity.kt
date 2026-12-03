@@ -1302,13 +1302,7 @@ private fun DynamicSceneBackground(scene: ScenePreset) {
         }
         else -> if (season == ScenePreset.WINTER) 1 else 4
     }
-    val seasonColors = when (season) {
-        ScenePreset.SPRING -> listOf(Color(0xFF343E72), Color(0xFFF2B8CC), Color(0xFF496E86), Color(0xFFE7AFC8))
-        ScenePreset.SUMMER -> listOf(Color(0xFF17628A), Color(0xFF9BD8E7), Color(0xFF267D86), Color(0xFFFFE29A))
-        ScenePreset.AUTUMN -> listOf(Color(0xFF4B3458), Color(0xFFE6A16B), Color(0xFF65475A), Color(0xFFE0A05D))
-        ScenePreset.WINTER -> listOf(Color(0xFF172C50), Color(0xFFAABBD0), Color(0xFF344D6A), Color(0xFFDDEBFA))
-        ScenePreset.AUTO -> listOf(Color(0xFF343E72), Color(0xFFF2B8CC), Color(0xFF496E86), Color(0xFFE7AFC8))
-    }
+    val seasonColors = season.colors
     val skyTop = when (phase) {
         0 -> Color(0xFF5C527F)
         1 -> seasonColors[0]
