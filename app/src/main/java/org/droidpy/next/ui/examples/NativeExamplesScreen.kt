@@ -214,4 +214,12 @@ fun NativeExamplesScreen(
             selectedLabelColor = MaterialTheme.colorScheme.primary
         ),
         border = null
-    )
+    ,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color.Transparent,
+                            labelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                            selectedContainerColor = Color.Transparent,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = null
+                    )
