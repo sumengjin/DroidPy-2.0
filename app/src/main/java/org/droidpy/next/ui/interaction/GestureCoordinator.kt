@@ -10,6 +10,25 @@ import androidx.compose.runtime.setValue
  * giving the native Compose surfaces the same explicit arbitration rules.
  * Higher priority may preempt lower priority; release is owner-scoped.
  */
+enum class GestureAxis { HORIZONTAL, VERTICAL, UNDETERMINED }
+
+/** Shared touch thresholds, aligned with the original DroidPy interaction contract. */
+object GesturePolicy {
+    const val TAP_SLOP_DP = 8f
+    const val AXIS_LOCK_SLOP_DP = 10f
+    const val LONG_PRESS_DELAY_MS = 480L
+    const val DOUBLE_TAP_DELAY_MS = 300L
+    const val EDGE_BACK_WIDTH_DP = 24f
+    const val MINIMUM_TOUCH_TARGET_DP = 48
+}
+
+fun resolveGestureAxis(deltaX: Float, deltaY: Float, threshold: Float = GesturePolicy.AXIS_LOCK_SLOP_DP): GestureAxis {
+    val x = kotlin.math.abs(deltaX)
+    val y = kotlin.math.abs(deltaY)
+    if (maxOf(x, y) < threshold || x == y) return GestureAxis.UNDETERMINED
+    return if (x > y) GestureAxis.HORIZONTAL else GestureAxis.VERTICAL
+}
+
 enum class GestureOwner(val priority: Int) {
     WORKSPACE_NAVIGATION(10),
     TERMINAL_CONTENT(40),
