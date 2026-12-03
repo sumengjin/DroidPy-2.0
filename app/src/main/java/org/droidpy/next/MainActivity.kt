@@ -765,7 +765,7 @@ private fun WorkspaceFoundation(
                             horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             EditorPane(source, { source = it }, paneOpacity,
-                                Modifier.weight(splitRatio).fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar, symbolsAtBottom = true)
+                                Modifier.weight(splitRatio).fillMaxSize(), editorFontSize, editorTabSize, editorSymbolBar, symbolsAtBottom = true, syntaxPalette = preset.syntax)
                             Box(
                                 modifier = Modifier.width(18.dp).fillMaxHeight()
                                     .pointerInput(totalWidthPx) {
@@ -827,7 +827,8 @@ private fun WorkspaceFoundation(
                             EditorPane(
                                 source, { source = it }, paneOpacity,
                                 Modifier.fillMaxSize(),
-                                editorFontSize, editorTabSize, editorSymbolBar
+                                editorFontSize, editorTabSize, editorSymbolBar,
+                                syntaxPalette = preset.syntax
                             )
                         } else {
                             RuntimeTerminalPane(
@@ -1553,10 +1554,17 @@ private class PythonSyntaxTransformation(
     private val stringColor: Color,
     private val numberColor: Color,
     private val commentColor: Color,
-    private val builtinColor: Color
+    private val builtinColor: Color,
+    private val functionColor: Color,
+    private val booleanColor: Color,
+    private val operatorColor: Color,
+    private val defaultColor: Color
 ) : androidx.compose.ui.text.input.VisualTransformation {
+    // Keep token classes visually distinct, following the old CodeMirror editor:
+    // keywords, strings, numbers, comments, built-ins, calls and operators each
+    // have their own color instead of tinting every token with the UI theme.
     private val tokens = Regex(
-        """(?s)("{3}.*?"{3}|'{3}.*?'{3}|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(#[^\r\n]*)|\b(?:False|True|None)\b|\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\b|\b\d+(?:\.\d+)?\b|\b(?:print|len|range|str|int|float|list|dict|set|tuple|bool|open|enumerate|zip|map|filter|sum|min|max|abs|super|self)\b"""
+        """(?s)("{3}.*?"{3}|'{3}.*?'{3}|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(#[^\\r\\n]*)|(\\b(?:False|True|None)\\b)|(\\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\\b)|(\\b\\d+(?:\\.\\d+)?\\b)|(\\b(?:print|len|range|str|int|float|list|dict|set|tuple|bool|open|enumerate|zip|map|filter|sum|min|max|abs|super|self)\\b)|(\\b[A-Za-z_]\\w*(?=\\s*\\())|([+*/%=<>!&|^~:-]+)"""
     )
 
     override fun filter(text: androidx.compose.ui.text.AnnotatedString): androidx.compose.ui.text.input.TransformedText {
@@ -1568,10 +1576,13 @@ private class PythonSyntaxTransformation(
                 val color = when {
                     match.groups[1] != null -> stringColor
                     match.groups[2] != null -> commentColor
-                    token == "True" || token == "False" || token == "None" -> numberColor
-                    token.firstOrNull()?.isDigit() == true -> numberColor
-                    token in setOf("print", "len", "range", "str", "int", "float", "list", "dict", "set", "tuple", "bool", "open", "enumerate", "zip", "map", "filter", "sum", "min", "max", "abs", "super", "self") -> builtinColor
-                    else -> keywordColor
+                    match.groups[3] != null -> booleanColor
+                    match.groups[4] != null -> keywordColor
+                    match.groups[5] != null -> numberColor
+                    match.groups[6] != null -> builtinColor
+                    match.groups[7] != null -> functionColor
+                    match.groups[8] != null -> operatorColor
+                    else -> defaultColor
                 }
                 pushStyle(androidx.compose.ui.text.SpanStyle(color = color))
                 append(token)
@@ -1658,7 +1669,8 @@ private fun EditorPane(
     editorFontSize: Int = 14,
     editorTabSize: Int = 4,
     editorSymbolBar: Boolean = true,
-    symbolsAtBottom: Boolean = false
+    symbolsAtBottom: Boolean = false,
+    syntaxPalette: SyntaxPalette
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -1699,17 +1711,17 @@ private fun EditorPane(
     val textBeforeCursor = editorValue.text.substring(0, cursorOffset)
     val cursorLine = textBeforeCursor.count { it == '\n' } + 1
     val cursorColumn = textBeforeCursor.length - (textBeforeCursor.lastIndexOf('\n') + 1) + 1
-    val syntaxColors = MaterialTheme.colorScheme
-    val syntaxTransformation = remember(
-        syntaxColors.primary, syntaxColors.secondary, syntaxColors.tertiary,
-        syntaxColors.onSurfaceVariant, syntaxColors.onSurface
-    ) {
+    val syntaxTransformation = remember(syntaxPalette) {
         PythonSyntaxTransformation(
-            keywordColor = syntaxColors.primary,
-            stringColor = syntaxColors.secondary,
-            numberColor = syntaxColors.tertiary,
-            commentColor = syntaxColors.onSurfaceVariant,
-            builtinColor = syntaxColors.onSurface
+            keywordColor = syntaxPalette.keyword,
+            stringColor = syntaxPalette.string,
+            numberColor = syntaxPalette.number,
+            commentColor = syntaxPalette.comment,
+            builtinColor = syntaxPalette.builtin,
+            functionColor = syntaxPalette.function,
+            booleanColor = syntaxPalette.boolean,
+            operatorColor = syntaxPalette.operator,
+            defaultColor = MaterialTheme.colorScheme.onBackground
         )
     }
 
@@ -1778,9 +1790,10 @@ private fun EditorPane(
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth().focusRequester(focusRequester),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = editorFontSize.sp
+                    fontSize = editorFontSize.sp,
+                    lineHeight = (editorFontSize * 1.65f).sp
                 ),
                 placeholder = { Text("Python 程式碼") },
                 visualTransformation = syntaxTransformation,
