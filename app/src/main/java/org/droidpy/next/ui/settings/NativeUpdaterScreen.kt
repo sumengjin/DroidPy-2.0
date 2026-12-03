@@ -9,11 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,7 +71,7 @@ fun NativeUpdaterScreen(
                 }
             }
 
-            Button(
+            TextButton(
                 onClick = {
                     checking = true
                     checkError = ""
@@ -129,7 +129,7 @@ fun NativeUpdaterScreen(
                                     )
                                 } else {
                                     Text(asset.name, style = MaterialTheme.typography.bodySmall)
-                                    Button(
+                                    TextButton(
                                         onClick = { onDownloadApk(asset.downloadUrl, asset.name, asset.sha256, asset.sizeBytes) },
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -169,7 +169,7 @@ fun NativeUpdaterScreen(
                             Text(downloadState.message, color = if (downloadState.status == "error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (downloadState.status == "permission") {
-                            Button(onClick = onInstallDownloaded, modifier = Modifier.fillMaxWidth()) {
+                            TextButton(onClick = onInstallDownloaded, modifier = Modifier.fillMaxWidth()) {
                                 Text(if (zh) "繼續安裝" else "Continue installation")
                             }
                         }
@@ -178,7 +178,7 @@ fun NativeUpdaterScreen(
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
-                OutlinedButton(onClick = onClose) { Text(if (zh) "完成" else "Done") }
+                TextButton(onClick = onClose) { Text(if (zh) "完成" else "Done") }
             }
         }
     }
