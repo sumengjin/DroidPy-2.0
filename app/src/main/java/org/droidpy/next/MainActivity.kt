@@ -574,7 +574,7 @@ private fun WorkspaceFoundation(
     var tabletSplitEnabled by remember { mutableStateOf(true) }
     var splitRatio by remember { mutableStateOf(0.54f) }
     val dividerLineColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f)
-    val dividerHandleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.46f)
+    val dividerHandleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
 
     BoxWithAdaptiveLayout { isWide ->
         Box(modifier = Modifier.fillMaxSize()) {
@@ -615,7 +615,7 @@ private fun WorkspaceFoundation(
                             )
                             Text(
                                 "${workspaceState?.draft?.fileName ?: "main.py"} · $editorStatus",
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f),
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1
                             )
@@ -903,14 +903,14 @@ private fun WorkspaceFoundation(
                                     Text(
                                         listOf("</>", ">_", "▤", "◎")[index],
                                         color = if (selected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
+                                            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f),
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
                                         label,
                                         color = if (selected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+                                            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f),
                                         style = MaterialTheme.typography.labelSmall
                                     )
                                 }
@@ -2025,7 +2025,7 @@ private fun AppearanceChoice(
     val textColor = MaterialTheme.colorScheme.onBackground
     Text(
         text = label,
-        color = if (selected) accent else textColor.copy(alpha = 0.82f),
+        color = if (selected) accent else textColor.copy(alpha = 0.90f),
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         style = MaterialTheme.typography.labelLarge,
         modifier = Modifier
