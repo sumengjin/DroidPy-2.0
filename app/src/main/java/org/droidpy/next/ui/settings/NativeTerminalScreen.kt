@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -259,6 +260,7 @@ private fun LegacyTerminalOutputFeed(
         }
     }
     Column(modifier = modifier.fillMaxSize()) {
+        SelectionContainer {
         Column(
             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState)
                 .padding(horizontal = 12.dp, vertical = 12.dp),
@@ -307,6 +309,7 @@ private fun LegacyTerminalOutputFeed(
                     }
                 }
             }
+        }
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -400,6 +403,7 @@ fun NativeTerminalScreen(
     var packageMode by remember { mutableStateOf("pip") }
     var packageOutput by remember { mutableStateOf("") }
     var showNativePty by remember { mutableStateOf(true) }
+    var isTerminalSelectingText by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var logContent by remember { mutableStateOf("尚未載入日誌") }
     var loadingLogs by remember { mutableStateOf(false) }
@@ -494,7 +498,7 @@ fun NativeTerminalScreen(
             override fun shouldEnforceCharBasedInput(): Boolean = true
             override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
             override fun isTerminalViewSelected(): Boolean = true
-            override fun copyModeChanged(copyMode: Boolean) {}
+            override fun copyModeChanged(copyMode: Boolean) { isTerminalSelectingText = copyMode }
             override fun onKeyDown(keyCode: Int, e: AndroidKeyEvent, session: TerminalSession): Boolean = false
             override fun onKeyUp(keyCode: Int, e: AndroidKeyEvent): Boolean = false
             override fun onLongPress(event: MotionEvent): Boolean = false
@@ -605,6 +609,23 @@ fun NativeTerminalScreen(
                     Text(if (showNativePty) "輸出" else "Shell",
                         style = MaterialTheme.typography.labelSmall)
                 }
+                if (isTerminalSelectingText && showNativePty) {
+                    TextButton(onClick = {
+                        val selected = terminalViewRef.value?.getSelectedText().orEmpty()
+                        if (selected.isNotBlank()) {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal selection", selected))
+                        }
+                        terminalViewRef.value?.stopTextSelectionMode()
+                    }) { Text("複製選取") }
+                    TextButton(onClick = {
+                        val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                            .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                        if (clip.isNotEmpty()) session?.getEmulator()?.paste(clip)
+                        terminalViewRef.value?.stopTextSelectionMode()
+                    }) { Text("貼上") }
+                    TextButton(onClick = { terminalViewRef.value?.stopTextSelectionMode() }) { Text("完成") }
+                }
                 IconButton(onClick = {
                     val output = session?.getEmulator()?.screen?.transcriptText.orEmpty()
                     if (output.isNotBlank()) {
@@ -612,7 +633,7 @@ fun NativeTerminalScreen(
                         clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal", output))
                     }
                 }, enabled = session != null, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = "複製",
+                    Icon(Icons.Default.ContentCopy, contentDescription = "複製全部輸出",
                         tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
