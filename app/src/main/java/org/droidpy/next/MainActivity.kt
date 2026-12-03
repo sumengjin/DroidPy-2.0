@@ -731,6 +731,7 @@ private fun WorkspaceFoundation(
                             }
                         }
                     ) { Text("儲存", color = MaterialTheme.colorScheme.primary) }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth()
                         .padding(top = 2.dp, bottom = 5.dp)
@@ -2095,5 +2096,4 @@ private fun BoxWithAdaptiveLayout(content: @Composable (Boolean) -> Unit) {
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         content(maxWidth >= 700.dp)
     }
-}
 }
