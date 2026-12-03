@@ -3463,15 +3463,19 @@ def clipboard_set(text):
         var logFile: File? = null
         var proc: Process? = null
         try {
-            if (!shFile.isFile || !shFile.canExecute()) {
+            val executionEnv = buildEnv()
+            val commandShell = listOf(shFile, File(usrDir, "bin/dash"), File(usrDir, "bin/bash"), File("/system/bin/sh"))
+                .firstOrNull { it.isFile && it.canExecute() }
+            if (commandShell == null) {
                 stderrText = "[DroidPy] Bootstrap shell 尚未就緒：${shFile.absolutePath}"
             } else {
+                appendNativeLog("Runtime", "Buffered command shell=${commandShell.absolutePath}")
                 logFile = File.createTempFile("droidpy-shell-", ".log", logDir)
-                val pb = ProcessBuilder(shFile.absolutePath, "-c", normalizedCommand)
+                val pb = ProcessBuilder(commandShell.absolutePath, "-c", normalizedCommand)
                 pb.directory(workspaceDir)
                 pb.redirectErrorStream(true)
                 pb.redirectOutput(logFile)
-                pb.environment().putAll(buildEnv())
+                pb.environment().putAll(executionEnv)
                 proc = pb.start()
                 val done = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     proc.waitFor(120, java.util.concurrent.TimeUnit.SECONDS)
@@ -3895,7 +3899,20 @@ def clipboard_set(text):
             return
         }
 
-        if (!shFile.exists()) {
+        val executionEnv = try {
+            buildEnv()
+        } catch (error: Exception) {
+            appendNativeLog("Runtime", "Environment preparation failed: ${error.javaClass.simpleName}: ${error.message}")
+            emptyMap()
+        }
+        fun availableCommandShell(): File? = listOf(
+            shFile,
+            File(usrDir, "bin/dash"),
+            File(usrDir, "bin/bash"),
+            File("/system/bin/sh")
+        ).firstOrNull { it.isFile && it.canExecute() }
+        var commandShell = availableCommandShell()
+        if (commandShell == null) {
             try {
                 sendStdout("[DroidPy] Waiting for Termux bootstrap extraction...\n")
             } catch (_: Exception) {
@@ -3906,9 +3923,10 @@ def clipboard_set(text):
                 return
             }
             var waited = 0
-            while (!shFile.exists() && waited < 45000 && !activeProcessStopRequested) {
+            while (commandShell == null && waited < 45000 && !activeProcessStopRequested) {
                 try { Thread.sleep(250) } catch (_: InterruptedException) { break }
                 waited += 250
+                commandShell = availableCommandShell()
             }
         }
 
@@ -3926,10 +3944,10 @@ def clipboard_set(text):
         if (activeProcessStopRequested) {
             code = -1
             appendNativeLog("Exec", "Run request canceled before native process launch")
-        } else if (!shFile.exists()) {
-            appendNativeLog("Exec", "Bootstrap missing sh at ${shFile.absolutePath}")
+        } else if (commandShell == null) {
+            appendNativeLog("Exec", "Bootstrap has no executable shell under ${usrDir.absolutePath} or /system/bin/sh")
             try {
-                sendStdout("[DroidPy] Bootstrap not ready at ${shFile.absolutePath}\n")
+                sendStdout("[DroidPy] Bootstrap 尚無可執行 Shell：${shFile.absolutePath}\n")
             } catch (_: Exception) {
             }
         } else {
@@ -3938,10 +3956,11 @@ def clipboard_set(text):
                 activeProcessPidFile.parentFile?.mkdirs()
                 activeProcessPidFile.delete()
                 val wrappedCommand = "echo \$\$ > '${activeProcessPidFile.absolutePath}'; $normalizedCommand"
-                val pb = ProcessBuilder(shFile.absolutePath, "-c", wrappedCommand)
+                appendNativeLog("Runtime", "Stream command shell=${commandShell.absolutePath}")
+                val pb = ProcessBuilder(commandShell.absolutePath, "-c", wrappedCommand)
                 pb.directory(workspaceDir)
                 pb.redirectErrorStream(true)
-                pb.environment().putAll(buildEnv())
+                pb.environment().putAll(executionEnv)
 
                 val startedProcess = pb.start()
                 proc = startedProcess
