@@ -459,13 +459,13 @@ private fun WorkspaceFoundation(
     val autosaveDraft = workspaceState?.draft?.withContent(source)
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestAutosaveDraft = rememberUpdatedState(autosaveDraft)
+    var settingsTool by remember { mutableStateOf<String?>(null) }
     val latestSettingsTool = rememberUpdatedState(settingsTool)
     var showNewFileDialog by remember { mutableStateOf(false) }
     var showCrawlerBrowser by remember { mutableStateOf(false) }
     var showExamples by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var settingsInitialCategory by remember { mutableStateOf("外觀與背景") }
-    var settingsTool by remember { mutableStateOf<String?>(null) }
     var storageRefreshKey by remember { mutableStateOf(0) }
     val storagePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
