@@ -345,6 +345,7 @@ fun NativeTerminalScreen(
     enable3dBg: Boolean = true,
     isScriptRunning: Boolean = false,
     isScriptPaused: Boolean = false,
+    showExecutionControls: Boolean = true,
     onRunOrStopScript: () -> Unit = {},
     onPauseOrResumeScript: () -> Unit = {}
 ) {
@@ -578,7 +579,7 @@ fun NativeTerminalScreen(
                 ) {
             // One transparent legacy-style toolbar: status and the three original actions.
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 4.dp),
+                Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
@@ -658,6 +659,7 @@ fun NativeTerminalScreen(
                         )
                     }
                 }
+                if (showExecutionControls) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -681,6 +683,7 @@ fun NativeTerminalScreen(
                             Text(if (isScriptPaused) "▶ 繼續" else "⏸ 暫停", maxLines = 1)
                         }
                     }
+                }
                 }
             }
             Box(
