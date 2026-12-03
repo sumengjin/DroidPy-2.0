@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
@@ -151,21 +152,12 @@ fun NativeTerminalScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Terminal glyphs (especially Android's CJK fallback glyphs) look larger than
-    // editor text at the same nominal size. Use a device-width-aware compact scale,
-    // while still honoring the user's editor font preference and system font scale.
+    // Match the editor's configured size and Android's native system sans-serif face.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
         .getInt("font_size", 14).coerceIn(8, 40)
-    val screenWidthDp = context.resources.configuration.screenWidthDp.coerceAtLeast(320)
-    val terminalFontScale = when {
-        screenWidthDp < 360 -> 0.80f
-        screenWidthDp < 600 -> 0.83f
-        screenWidthDp < 840 -> 0.87f
-        else -> 0.90f
-    }
-    val terminalFontSizeSp = (editorFontSizeSp * terminalFontScale).coerceIn(9f, 18f)
-    val terminalTextSizePx = (terminalFontSizeSp * context.resources.displayMetrics.scaledDensity)
+    val terminalTextSizePx = (editorFontSizeSp * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
+    val terminalForeground = MaterialTheme.colorScheme.onSurface
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val ja = locale == "ja"
     val title = when { zh -> "原生終端機"; ja -> "ネイティブ端末"; else -> "Native terminal" }
@@ -199,6 +191,9 @@ fun NativeTerminalScreen(
         terminalView?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         activeSession?.getEmulator()?.mColors?.mCurrentColors?.let { colors ->
             colors[TextStyle.COLOR_INDEX_BACKGROUND] = android.graphics.Color.TRANSPARENT
+            // Use the active DroidPy theme's readable foreground over the live 3D scene.
+            // Glass transparency belongs to the workspace surface, not glyph opacity.
+            colors[TextStyle.COLOR_INDEX_FOREGROUND] = terminalForeground.toArgb()
         }
         terminalView?.invalidate()
     }
@@ -503,7 +498,7 @@ fun NativeTerminalScreen(
                         val terminalView = TerminalView(viewContext, null).apply {
                             setTerminalViewClient(viewClient)
                             setTextSize(terminalTextSizePx)
-                            setTypeface(Typeface.MONOSPACE)
+                            setTypeface(Typeface.DEFAULT)
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             isClickable = true
                         }
