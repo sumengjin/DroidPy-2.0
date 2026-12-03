@@ -11,6 +11,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -530,7 +533,32 @@ fun NativeTerminalScreen(
                 BasicTextField(
                     value = terminalInput,
                     onValueChange = { terminalInput = it },
-                    modifier = Modifier.weight(1f).focusRequester(terminalInputFocusRequester),
+                    modifier = Modifier.weight(1f)
+                        .focusRequester(terminalInputFocusRequester)
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionUp -> {
+                                    if (terminalCommandHistory.isNotEmpty()) {
+                                        terminalHistoryIndex = (terminalHistoryIndex + 1)
+                                            .coerceAtMost(terminalCommandHistory.lastIndex)
+                                        terminalInput = terminalCommandHistory[terminalHistoryIndex]
+                                    }
+                                    true
+                                }
+                                Key.DirectionDown -> {
+                                    if (terminalHistoryIndex > 0) {
+                                        terminalHistoryIndex -= 1
+                                        terminalInput = terminalCommandHistory[terminalHistoryIndex]
+                                    } else {
+                                        terminalHistoryIndex = -1
+                                        terminalInput = ""
+                                    }
+                                    true
+                                }
+                                else -> false
+                            }
+                        },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface,
