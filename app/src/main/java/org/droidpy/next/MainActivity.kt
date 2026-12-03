@@ -358,34 +358,10 @@ class MainActivity : ComponentActivity() {
                 }
                 startedBridge = readyBridge
 
-                // A fresh Termux bootstrap contains the shell and package manager,
-                // not Python itself. Install Python/pip automatically on first launch
-                // so the editor's Run action works without a hidden manual setup step.
-                val pythonMarker = java.io.File(
-                    filesDir,
-                    "usr/var/lib/droidpy/python-initialized"
-                )
-                if (!pythonMarker.isFile) {
-                    termuxRuntimeStatus = "Termux 已啟動，正在首次安裝 Python 與 pip…"
-                    val exitCode = streamNativePython(
-                        termuxRuntimeManager.endpoint,
-                        termuxRuntimeManager.token,
-                        "",
-                        JSONArray(),
-                        path = "/initialize-python"
-                    ) { output ->
-                        val progress = output.trim().takeLast(96)
-                        if (progress.isNotEmpty()) {
-                            termuxRuntimeStatus = "首次安裝 Python：$progress"
-                        }
-                    }
-                    if (exitCode != 0 || !pythonMarker.isFile) {
-                        error("Python 初始化未完成（Exit code: $exitCode）")
-                    }
-                }
-
+                // Start the bridge immediately. First-use Python installation is
+                // launched by the visible PTY terminal so all pkg output stays there.
                 termuxBridge = readyBridge
-                termuxRuntimeStatus = "Python 與 pip 已就緒"
+                termuxRuntimeStatus = "Termux 已就緒；首次 Python 初始化會直接顯示在終端機"
             } catch (error: Exception) {
                 // Keep the bridge available for a manual retry from Settings if
                 // package installation failed because the network was unavailable.
