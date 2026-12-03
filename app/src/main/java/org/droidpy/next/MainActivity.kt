@@ -712,55 +712,7 @@ private fun WorkspaceFoundation(
                             maxLines = 1
                         )
                     } else {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val destinations = listOf(
-                                Triple("編輯器", "</>", 0),
-                                Triple("終端機", ">_", 1),
-                                Triple("檔案", "▤", 2),
-                                Triple("瀏覽器", "◎", 3)
-                            )
-                            destinations.forEach { (label, glyph, index) ->
-                                val selected = (index == 0 && showEditor) || (index == 1 && !showEditor)
-                                DroidPyActionButton(
-                                    onClick = {
-                                        when (index) {
-                                            0 -> showEditor = true
-                                            1 -> showEditor = false
-                                            2 -> {
-                                                settingsInitialCategory = "專案檔案"
-                                                showSettings = true
-                                            }
-                                            3 -> showCrawlerBrowser = true
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Text(
-                                            glyph,
-                                            color = if (selected) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            label,
-                                            color = if (selected) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        Spacer(modifier = Modifier.weight(1f))
                         DroidPyActionButton(onClick = { tabletSplitEnabled = !tabletSplitEnabled }) {
                             Text(
                                 if (tabletSplitEnabled) "單窗" else "分割",
@@ -824,7 +776,6 @@ private fun WorkspaceFoundation(
                         .padding(top = if (isWide) 5.dp else 6.dp)
                 )
 
-                if (!isWide) {
                     Row(
                         modifier = Modifier.fillMaxWidth()
                             .height(64.dp)
@@ -870,7 +821,6 @@ private fun WorkspaceFoundation(
                             }
                         }
                     }
-                }
             }
         }
     }
@@ -1724,7 +1674,7 @@ private fun EditorPane(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    fileName,
+                    "$fileName  ·  行 $cursorLine 列 $cursorColumn",
                     modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -1765,40 +1715,31 @@ private fun EditorPane(
                     Icon(Icons.Filled.Save, contentDescription = "儲存",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
-            }
-            Row(
-                Modifier.fillMaxWidth().height(38.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "行 $cursorLine · 列 $cursorColumn",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall
-                )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(
                         enabled = isScriptRunning || source.isNotBlank(),
                         onClick = onRunOrStopScript,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
                     ) {
                         Text(
                             if (isScriptRunning) "■ 停止" else "▶ 執行",
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
                         )
                     }
                     if (isScriptRunning) {
                         TextButton(
                             onClick = onPauseOrResumeScript,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 if (isScriptPaused) "▶ 繼續" else "⏸ 暫停",
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1
                             )
                         }
                     }
@@ -2051,13 +1992,8 @@ private fun WorkspacePane(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    Column(
-        modifier = modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(title, color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Box(modifier = Modifier.weight(1f)) { content() }
+    Box(modifier = modifier.padding(horizontal = 4.dp)) {
+        content()
     }
 }
 
