@@ -103,7 +103,7 @@ private suspend fun fetchBridgeLogs(endpoint: String, token: String): String = w
 
 private fun redactDiagnosticText(value: String): String {
     val sensitive = Regex("(?i)(authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|api[_-]?key|password|passwd|secret)(\\s*[:=]\\s*)([^\\s,;]+)")
-    return value.lineSequence().joinToString("\\n") { line ->
+    return value.lineSequence().joinToString("\n") { line ->
         sensitive.replace(line) { match -> match.groupValues[1] + match.groupValues[2] + "[REDACTED]" }
     }
 }
@@ -130,12 +130,12 @@ private suspend fun writeDiagnosticArchive(
         if (nativeLog.isFile) addText("DroidPy-logs/native-log-file.txt", nativeLog.readText(Charsets.UTF_8))
         if (crashReport.isFile) addText("DroidPy-logs/latest-crash-report.txt", crashReport.readText(Charsets.UTF_8))
         val metadata = buildString {
-            append("DroidPy diagnostic archive\\n")
-            append("Created: ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US).format(java.util.Date())).append('\\n')
-            append("Android: ").append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\\n")
+            append("DroidPy diagnostic archive\n")
+            append("Created: ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US).format(java.util.Date())).append('\n')
+            append("Android: ").append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\n")
             append("Device: ").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL).append('\\n')
             append("Package: ").append(context.packageName).append('\\n')
-            append("Note: credentials and common token fields are redacted where detected.\\n")
+            append("Note: credentials and common token fields are redacted where detected.\n")
         }
         addText("DroidPy-logs/diagnostic-info.txt", metadata)
     }
