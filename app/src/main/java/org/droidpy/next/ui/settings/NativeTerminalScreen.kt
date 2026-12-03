@@ -149,6 +149,11 @@ fun NativeTerminalScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // Match the editor's saved SP font size, converted to the pixel size expected by Termux TerminalView.
+    val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
+        .getInt("font_size", 14).coerceIn(8, 40)
+    val terminalTextSizePx = (editorFontSizeSp * context.resources.displayMetrics.scaledDensity)
+        .toInt().coerceAtLeast(1)
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val ja = locale == "ja"
     val title = when { zh -> "原生終端機"; ja -> "ネイティブ端末"; else -> "Native terminal" }
@@ -443,7 +448,7 @@ fun NativeTerminalScreen(
                 factory = { viewContext ->
                     val terminalView = TerminalView(viewContext, null).apply {
                         setTerminalViewClient(viewClient)
-                        setTextSize(14)
+                        setTextSize(terminalTextSizePx)
                         setTypeface(Typeface.MONOSPACE)
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         isClickable = true
@@ -457,6 +462,7 @@ fun NativeTerminalScreen(
                 update = { host ->
                     terminalViewRef.value = host.terminalView
                     terminalInputHostRef.value = host
+                    host.terminalView.setTextSize(terminalTextSizePx)
                     session?.let { active ->
                         if (host.terminalView.mTermSession !== active) host.terminalView.attachSession(active)
                     }
