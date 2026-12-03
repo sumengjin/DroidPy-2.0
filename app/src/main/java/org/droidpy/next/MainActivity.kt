@@ -340,7 +340,8 @@ class MainActivity : ComponentActivity() {
                         },
                         termuxBridge = termuxBridge,
                         termuxRuntimeManager = termuxRuntimeManager,
-                        termuxRuntimeStatus = termuxRuntimeStatus
+                        termuxRuntimeStatus = termuxRuntimeStatus,
+                        onShareCrashReport = { shareCrashReport() }
                     )
                 }
             }
@@ -420,7 +421,8 @@ private fun WorkspaceFoundation(
     onPaneOpacityChange: (Float) -> Unit,
     termuxBridge: EmbeddedTermuxBridge?,
     termuxRuntimeManager: TermuxRuntimeManager,
-    termuxRuntimeStatus: String
+    termuxRuntimeStatus: String,
+    onShareCrashReport: () -> Unit
 ) {
     val defaultSource = "# 歡迎使用 DroidPy ${org.droidpy.next.BuildConfig.VERSION_NAME}\n\nprint(\"Hello, DroidPy!\")"
     val appContext = LocalContext.current
@@ -943,7 +945,7 @@ private fun WorkspaceFoundation(
                 locale = "zh-TW",
                 onClose = { settingsTool = null },
                 onOpenUpdater = { settingsTool = "updater" },
-                onShareCrashReport = { (appContext as? MainActivity)?.shareCrashReport() },
+                onShareCrashReport = onShareCrashReport,
                 modifier = Modifier.fillMaxSize()
             )
             "updater" -> NativeUpdaterScreen(
