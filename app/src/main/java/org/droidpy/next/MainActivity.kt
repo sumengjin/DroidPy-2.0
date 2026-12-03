@@ -459,6 +459,7 @@ private fun WorkspaceFoundation(
     val autosaveDraft = workspaceState?.draft?.withContent(source)
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestAutosaveDraft = rememberUpdatedState(autosaveDraft)
+    val latestSettingsTool = rememberUpdatedState(settingsTool)
     var showNewFileDialog by remember { mutableStateOf(false) }
     var showCrawlerBrowser by remember { mutableStateOf(false) }
     var showExamples by remember { mutableStateOf(false) }
@@ -491,6 +492,8 @@ private fun WorkspaceFoundation(
                         workspaceSession.persistDraft(draft)
                     }
                 }
+            } else if (event == Lifecycle.Event.ON_RESUME && latestSettingsTool.value == "storage") {
+                storageRefreshKey++
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
