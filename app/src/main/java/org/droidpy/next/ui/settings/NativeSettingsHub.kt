@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -165,13 +165,13 @@ fun NativeSettingsHub(
                     "Python 執行環境" -> {
                         Text("Termux 原生執行環境", style = MaterialTheme.typography.titleMedium)
                         Text(runtimeStatus, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        OutlinedButton(onClick = onOpenPackageManager, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = onOpenPackageManager, modifier = Modifier.fillMaxWidth()) {
                             Text("開啟套件管理器")
                         }
-                        OutlinedButton(onClick = onOpenPythonEnvironment, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = onOpenPythonEnvironment, modifier = Modifier.fillMaxWidth()) {
                             Text("Python 環境診斷")
                         }
-                        OutlinedButton(onClick = onOpenTerminal, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = onOpenTerminal, modifier = Modifier.fillMaxWidth()) {
                             Text("開啟終端機")
                         }
                         Text(
@@ -187,10 +187,10 @@ fun NativeSettingsHub(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        OutlinedButton(onClick = onOpenStorageManager, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = onOpenStorageManager, modifier = Modifier.fillMaxWidth()) {
                             Text("外部儲存與資料夾管理")
                         }
-                        Button(
+                        TextButton(
                             onClick = { fileNameInput = ""; showCreateDialog = true },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("新增 Python 檔案") }
@@ -234,7 +234,7 @@ fun NativeSettingsHub(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        OutlinedButton(onClick = onOpenAbout, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = onOpenAbout, modifier = Modifier.fillMaxWidth()) {
                             Text("版本資訊與更新")
                         }
                     }
