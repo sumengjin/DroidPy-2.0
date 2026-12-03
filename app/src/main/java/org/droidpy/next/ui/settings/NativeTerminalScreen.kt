@@ -352,6 +352,15 @@ fun NativeTerminalScreen(
             if (pid > 0) {
                 bridge.registerNativeTerminalPid(activeSession, pid)
                 status = runningLabel
+
+                // First-use Python setup runs inside this visible interactive PTY.
+                // Do not open a separate setup window or stream it through a side channel.
+                val pythonMarker = java.io.File(context.filesDir, "usr/var/lib/droidpy/python-initialized")
+                if (!pythonMarker.isFile) {
+                    val command = "echo '[DroidPy] 首次初始化 Python 與 pip…' && pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && mkdir -p \"\\$PREFIX/var/lib/droidpy\" && touch \"\\$PREFIX/var/lib/droidpy/python-initialized\" && echo '[DroidPy] Python 與 pip 初始化完成。'"
+                    val bytes = (command + "\\n").toByteArray(Charsets.UTF_8)
+                    activeSession.write(bytes, 0, bytes.size)
+                }
                 break
             }
             if (pid < 0) break
