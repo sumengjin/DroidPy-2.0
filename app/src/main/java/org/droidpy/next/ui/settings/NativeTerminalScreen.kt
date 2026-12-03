@@ -395,9 +395,22 @@ fun NativeTerminalScreen(
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
-            Modifier.fillMaxSize().padding(horizontal = DroidPySpace.medium, vertical = DroidPySpace.small),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // Keep the tablet terminal header and workspace spacing identical
+            // to the editor pane while preserving the legacy terminal controls.
+            Text(
+                "終端機",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                Column(
+                    Modifier.fillMaxSize().padding(horizontal = DroidPySpace.medium, vertical = DroidPySpace.small),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
             // Match the legacy DroidPy terminal: a compact status strip with
             // copy/log/clear actions, leaving almost all space for the PTY.
             Row(
@@ -583,6 +596,8 @@ fun NativeTerminalScreen(
             }
             errorText?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+                }
             }
         }
     }
