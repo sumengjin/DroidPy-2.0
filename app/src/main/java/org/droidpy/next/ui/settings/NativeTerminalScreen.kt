@@ -347,6 +347,11 @@ fun NativeTerminalScreen(
         lastPackageOutput = packageOutput
     }
 
+    LaunchedEffect(session, terminalForeground, workspaceTransparency, enable3dBg) {
+        // Re-apply colors when the user switches theme or glass transparency.
+        enforceTransparentTerminalBackground(session)
+    }
+
     LaunchedEffect(session) {
         val activeSession = session ?: return@LaunchedEffect
         while (true) {
