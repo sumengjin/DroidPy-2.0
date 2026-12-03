@@ -6,6 +6,17 @@ import androidx.compose.ui.graphics.Color
  * Extensible appearance catalogs. Add a preset here; UI screens consume semantic
  * tokens from the selected definition instead of embedding per-screen colors.
  */
+data class SyntaxPalette(
+    val keyword: Color,
+    val string: Color,
+    val number: Color,
+    val comment: Color,
+    val builtin: Color,
+    val function: Color,
+    val boolean: Color,
+    val operator: Color
+)
+
 data class ThemePreset(
     val name: String,
     val label: String,
@@ -17,6 +28,30 @@ data class ThemePreset(
     val onSurface: Color,
     val light: Boolean = false
 ) {
+    /**
+     * Syntax colors remain distinct from workspace UI colors. The active theme
+     * supplies only the keyword accent; each token class keeps its own role.
+     */
+    val syntax: SyntaxPalette
+        get() = if (light) SyntaxPalette(
+            keyword = primary,
+            string = Color(0xFFB45309),
+            number = Color(0xFF2563EB),
+            comment = Color(0xFF94A3B8),
+            builtin = Color(0xFF0F766E),
+            function = Color(0xFF0284C7),
+            boolean = Color(0xFFE11D48),
+            operator = Color(0xFF475569)
+        ) else SyntaxPalette(
+            keyword = primary,
+            string = Color(0xFFFBBF24),
+            number = Color(0xFF93C5FD),
+            comment = Color(0xFF7F8AA3),
+            builtin = Color(0xFF5EEAD4),
+            function = Color(0xFF38BDF8),
+            boolean = Color(0xFFFB7185),
+            operator = Color(0xFFA5B0D6)
+        )
     companion object {
         val entries: List<ThemePreset> = listOf(
             ThemePreset("ROSE", "櫻花蜜桃", Color(0xFFB94F78), Color(0xFFE6A0B7), Color(0xFFFFF7FA), Color(0xFFFFFBFC), Color(0xFF35212A), Color(0xFF35212A), true),
