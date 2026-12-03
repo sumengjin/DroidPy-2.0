@@ -3466,7 +3466,10 @@ def clipboard_set(text):
         var proc: Process? = null
         try {
             val executionEnv = buildEnv()
-            val commandShell = listOf(shFile, File(usrDir, "bin/dash"), File(usrDir, "bin/bash"), File("/system/bin/sh"))
+            // Prefer bash/dash before the sh symlink. Some OEM Android builds report
+            // a symlink as executable even though ProcessBuilder cannot exec its target.
+            // The native TerminalSession already uses bash first and succeeds on affected devices.
+            val commandShell = listOf(File(usrDir, "bin/bash"), File(usrDir, "bin/dash"), shFile, File("/system/bin/sh"))
                 .firstOrNull { it.isFile && it.canExecute() }
             if (commandShell == null) {
                 stderrText = "[DroidPy] Bootstrap shell 尚未就緒：${shFile.absolutePath}"
@@ -3908,9 +3911,11 @@ def clipboard_set(text):
             emptyMap()
         }
         fun availableCommandShell(): File? = listOf(
-            shFile,
-            File(usrDir, "bin/dash"),
+            // Keep the same known-good order as the native PTY terminal.
+            // Do not trust sh symlink canExecute() alone on OEM Android builds.
             File(usrDir, "bin/bash"),
+            File(usrDir, "bin/dash"),
+            shFile,
             File("/system/bin/sh")
         ).firstOrNull { it.isFile && it.canExecute() }
         var commandShell = availableCommandShell()
