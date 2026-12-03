@@ -225,7 +225,11 @@ fun NativeTerminalScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     workspaceTransparency: Int = 35,
-    enable3dBg: Boolean = true
+    enable3dBg: Boolean = true,
+    isScriptRunning: Boolean = false,
+    isScriptPaused: Boolean = false,
+    onRunOrStopScript: () -> Unit = {},
+    onPauseOrResumeScript: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -234,8 +238,10 @@ fun NativeTerminalScreen(
     // TerminalView may rebuild its renderer when a PTY session is attached.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
         .getInt("font_size", 14).coerceIn(8, 40)
-    val terminalTypeface = remember { Typeface.MONOSPACE }
-    val terminalTextSizePx = (editorFontSizeSp * context.resources.displayMetrics.scaledDensity)
+    // Use Android's dedicated monospace UI family (Roboto Mono on supported devices),
+    // rather than inheriting TerminalView's default bitmap-like fallback face.
+    val terminalTypeface = remember { Typeface.create("sans-serif-monospace", Typeface.NORMAL) }
+    val terminalTextSizePx = (editorFontSizeSp.coerceAtLeast(14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
     fun applyEditorTypography(view: TerminalView?) {
         view ?: return
@@ -595,8 +601,23 @@ fun NativeTerminalScreen(
                     }
                 }
             }
+            // Script controls belong to the terminal pane, independently of editor controls.
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp).padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isScriptRunning) {
+                    TextButton(onClick = onPauseOrResumeScript) {
+                        Text(if (isScriptPaused) "▶ 繼續" else "Ⅱ 暫停")
+                    }
+                }
+                TextButton(onClick = onRunOrStopScript, enabled = isScriptRunning || session?.getPid()?.let { it > 0 } == true) {
+                    Text(if (isScriptRunning) "■ 停止" else "▶ 執行", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                }
+            }
             Box(
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp, vertical = 3.dp),
                 contentAlignment = Alignment.Center
             ) {
                 AndroidView(
