@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,8 +60,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowRedo
-import androidx.compose.material.icons.filled.ArrowUndo
+import androidx.compose.material.icons.filled.Redo
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.FormatPaint
 import androidx.compose.material.icons.filled.Keyboard
@@ -1806,7 +1807,7 @@ private fun EditorPane(
                     },
                     modifier = Modifier.size(36.dp)
                 ) {
-                    Icon(Icons.Filled.ArrowUndo, contentDescription = "復原",
+                    Icon(Icons.Filled.Undo, contentDescription = "復原",
                         tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
                 IconButton(
@@ -1824,7 +1825,7 @@ private fun EditorPane(
                     },
                     modifier = Modifier.size(36.dp)
                 ) {
-                    Icon(Icons.Filled.ArrowRedo, contentDescription = "重做",
+                    Icon(Icons.Filled.Redo, contentDescription = "重做",
                         tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = { showSearchReplace = true; searchError = "" },
