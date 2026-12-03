@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -489,7 +490,7 @@ fun NativeTerminalScreen(
                 ) {
             // One transparent legacy-style toolbar: status and the three original actions.
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 4.dp),
+                Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
@@ -505,8 +506,9 @@ fun NativeTerminalScreen(
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal", output))
                     }
-                }, enabled = session != null) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = "複製", tint = MaterialTheme.colorScheme.primary)
+                }, enabled = session != null, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = "複製",
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = {
                     showLogsDialog = true
@@ -516,20 +518,23 @@ fun NativeTerminalScreen(
                         catch (error: Exception) { logContent = "讀取日誌失敗：${error.message}" }
                         finally { loadingLogs = false }
                     }
-                }) {
-                    Icon(Icons.Default.Description, contentDescription = "日誌", tint = MaterialTheme.colorScheme.primary)
+                }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Description, contentDescription = "日誌",
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = {
                     session?.let { active ->
                         val clear = byteArrayOf(12)
                         if (active.getPid() > 0) active.write(clear, 0, clear.size)
                     }
-                }, enabled = session?.getPid()?.let { it > 0 } == true) {
-                    Icon(Icons.Default.Delete, contentDescription = "清除", tint = MaterialTheme.colorScheme.primary)
+                }, enabled = session?.getPid()?.let { it > 0 } == true, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "清除",
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
                 Box {
-                    IconButton(onClick = { showMoreActions = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "更多終端操作", tint = MaterialTheme.colorScheme.primary)
+                    IconButton(onClick = { showMoreActions = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "更多終端操作",
+                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     }
                     DropdownMenu(expanded = showMoreActions, onDismissRequest = { showMoreActions = false }) {
                         DropdownMenuItem(
