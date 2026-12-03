@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -205,65 +206,12 @@ fun NativeExamplesScreen(
                         selected = category == item,
                         onClick = { category = item },
                         label = { Text(item) }
-                    )
-                }
-            }
-            LazyColumn(
-                Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(visible, key = { it.fileName }) { example ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            onUseExample(example.fileName, example.source)
-                        },
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        shape = MaterialTheme.shapes.large
-                    ) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(example.title, style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.weight(1f))
-                                Text(example.fileName, style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary)
-                            }
-                            Text(example.description, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("建立或開啟範例", style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun BookOpenMark(modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.primary
-    Canvas(modifier) {
-        val stroke = Stroke(width = 1.7.dp.toPx())
-        val half = size.width / 2f
-        val page = Path().apply {
-            moveTo(half, size.height * 0.22f)
-            cubicTo(size.width * 0.34f, size.height * 0.08f, size.width * 0.12f, size.height * 0.12f, size.width * 0.08f, size.height * 0.2f)
-            lineTo(size.width * 0.08f, size.height * 0.78f)
-            cubicTo(size.width * 0.25f, size.height * 0.7f, size.width * 0.39f, size.height * 0.73f, half, size.height * 0.84f)
-            close()
-        }
-        drawPath(page, color, style = stroke)
-        val other = Path().apply {
-            moveTo(half, size.height * 0.22f)
-            cubicTo(size.width * 0.66f, size.height * 0.08f, size.width * 0.88f, size.height * 0.12f, size.width * 0.92f, size.height * 0.2f)
-            lineTo(size.width * 0.92f, size.height * 0.78f)
-            cubicTo(size.width * 0.75f, size.height * 0.7f, size.width * 0.61f, size.height * 0.73f, half, size.height * 0.84f)
-            close()
-        }
-        drawPath(other, color, style = stroke)
-        drawLine(color, Offset(half, size.height * 0.22f), Offset(half, size.height * 0.84f), strokeWidth = stroke.width)
-    }
-}
+                    ,
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = Color.Transparent,
+            labelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+            selectedContainerColor = Color.Transparent,
+            selectedLabelColor = MaterialTheme.colorScheme.primary
+        ),
+        border = null
+    )
