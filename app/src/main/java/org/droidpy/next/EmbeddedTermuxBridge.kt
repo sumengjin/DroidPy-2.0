@@ -2342,6 +2342,8 @@ def clipboard_set(text):
                                 .put("pkgInventoryComplete", pkgInventory.complete)
                             .put("installedPipPackages", JSONArray(pipInventory.names))
                             .put("installedPkgPackages", JSONArray(pkgInventory.names))
+                            .put("installedPipPackages", JSONArray(pipInventory.names))
+                            .put("installedPkgPackages", JSONArray(pkgInventory.names))
                         )
                     } else {
                         savePackageBackupSnapshot(pipInventory, pkgInventory, forceShrink = true)
