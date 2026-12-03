@@ -8,6 +8,8 @@ import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +66,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.droidpy.next.EmbeddedTermuxBridge
 import org.droidpy.next.ui.theme.DroidPySpace
 
@@ -92,6 +97,47 @@ private suspend fun fetchBridgeLogs(endpoint: String, token: String): String = w
         }.takeLast(80000)
     } finally {
         connection.disconnect()
+    }
+}
+
+
+private fun redactDiagnosticText(value: String): String {
+    val sensitive = Regex("(?i)(authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|api[_-]?key|password|passwd|secret)(\\s*[:=]\\s*)([^\\s,;]+)")
+    return value.lineSequence().joinToString("\\n") { line ->
+        sensitive.replace(line) { match -> match.groupValues[1] + match.groupValues[2] + "[REDACTED]" }
+    }
+}
+
+private suspend fun writeDiagnosticArchive(
+    context: Context,
+    destination: android.net.Uri,
+    endpoint: String,
+    token: String
+) = withContext(Dispatchers.IO) {
+    val liveLogs = fetchBridgeLogs(endpoint, token)
+    val nativeLog = File(context.filesDir, "droidpy_native.log")
+    val crashReport = File(context.filesDir, "crash-reports/latest.txt")
+    val resolver = context.contentResolver
+    val output = resolver.openOutputStream(destination, "w")
+        ?: error("無法建立診斷檔案")
+    ZipOutputStream(output.buffered()).use { zip ->
+        fun addText(name: String, content: String) {
+            zip.putNextEntry(ZipEntry(name))
+            zip.write(redactDiagnosticText(content).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+        addText("DroidPy-logs/live-logs.txt", liveLogs)
+        if (nativeLog.isFile) addText("DroidPy-logs/native-log-file.txt", nativeLog.readText(Charsets.UTF_8))
+        if (crashReport.isFile) addText("DroidPy-logs/latest-crash-report.txt", crashReport.readText(Charsets.UTF_8))
+        val metadata = buildString {
+            append("DroidPy diagnostic archive\\n")
+            append("Created: ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US).format(java.util.Date())).append('\\n')
+            append("Android: ").append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\\n")
+            append("Device: ").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL).append('\\n')
+            append("Package: ").append(context.packageName).append('\\n')
+            append("Note: credentials and common token fields are redacted where detected.\\n")
+        }
+        addText("DroidPy-logs/diagnostic-info.txt", metadata)
     }
 }
 
@@ -193,6 +239,25 @@ fun NativeTerminalScreen(
     var showLogsDialog by remember { mutableStateOf(false) }
     var logContent by remember { mutableStateOf("尚未載入日誌") }
     var loadingLogs by remember { mutableStateOf(false) }
+    val exportLogsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { destination ->
+        if (destination != null) {
+            loadingLogs = true
+            scope.launch {
+                try {
+                    writeDiagnosticArchive(context, destination, endpoint, token)
+                    logContent = "診斷包已成功匯出。"
+                    android.widget.Toast.makeText(context, "DroidPy 診斷包已保存", android.widget.Toast.LENGTH_LONG).show()
+                } catch (error: Exception) {
+                    logContent = "匯出診斷包失敗：${error.message}"
+                    android.widget.Toast.makeText(context, "匯出失敗：${error.message}", android.widget.Toast.LENGTH_LONG).show()
+                } finally {
+                    loadingLogs = false
+                }
+            }
+        }
+    }
     val terminalViewRef = remember { mutableStateOf<TerminalView?>(null) }
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
     fun enforceTransparentTerminalBackground(activeSession: TerminalSession?) {
@@ -587,6 +652,9 @@ fun NativeTerminalScreen(
             },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        exportLogsLauncher.launch("DroidPy-Diagnostics-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())}.zip")
+                    }, enabled = !loadingLogs) { Text("匯出診斷包") }
                     TextButton(onClick = {
                         loadingLogs = true
                         scope.launch {
