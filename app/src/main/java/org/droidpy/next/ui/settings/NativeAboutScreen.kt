@@ -13,6 +13,7 @@ fun NativeAboutScreen(
     locale: String,
     onClose: () -> Unit,
     onOpenUpdater: () -> Unit,
+    onShareCrashReport: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val zh = locale.startsWith("zh")
@@ -43,6 +44,15 @@ fun NativeAboutScreen(
             )
             Button(onClick = onOpenUpdater, modifier = Modifier.fillMaxWidth()) {
                 Text(if (zh) "開啟更新器" else "Open updater")
+            }
+            Text(if (zh) "診斷與疑難排解" else "Diagnostics", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (zh) "若應用程式曾意外關閉，可分享系統提供的歷史閃退資訊，協助定位平板啟動問題。紀錄只會在你點擊分享後交給你選擇的應用程式。"
+                else "If the app closed unexpectedly, share Android's historical crash information to help diagnose startup issues. The report is shared only after you tap the button.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(onClick = onShareCrashReport, modifier = Modifier.fillMaxWidth()) {
+                Text(if (zh) "分享閃退診斷紀錄" else "Share crash report")
             }
         }
     }
