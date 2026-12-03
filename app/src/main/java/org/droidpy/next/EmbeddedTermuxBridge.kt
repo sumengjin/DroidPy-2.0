@@ -3452,6 +3452,49 @@ def clipboard_set(text):
         }
     }
 
+    /**
+     * File.canExecute() only checks mode bits, not whether execve will succeed.
+     * Retry every shell candidate and use filesDir as the initial cwd if the
+     * workspace cannot be used by ProcessBuilder; then cd to the workspace.
+     */
+    private fun availableCommandShells(): List<File> =
+        listOf(
+            File(usrDir, "bin/bash"),
+            File(usrDir, "bin/dash"),
+            File(usrDir, "bin/sh"),
+            File("/system/bin/sh")
+        ).filter { it.isFile && it.canExecute() }
+
+    private fun startShellProcess(
+        command: String,
+        env: Map<String, String>,
+        operation: String,
+        configure: (ProcessBuilder) -> Unit = {}
+    ): Process {
+        val shells = availableCommandShells()
+        if (shells.isEmpty()) throw java.io.IOException("No executable shell found")
+        val directories = listOf(workspaceDir, appContext.filesDir).distinctBy { it.absolutePath }
+        var lastError: java.io.IOException? = null
+        for (directory in directories) {
+            for (shell in shells) {
+                val actualCommand = if (directory == workspaceDir) command else
+                    "cd '${workspaceDir.absolutePath.replace("'", "'\\''")}' || exit $?; $command"
+                val builder = ProcessBuilder(shell.absolutePath, "-c", actualCommand).directory(directory)
+                builder.environment().putAll(env)
+                configure(builder)
+                try {
+                    val process = builder.start()
+                    appendNativeLog("Runtime", "$operation process started shell=${shell.absolutePath} cwd=${directory.absolutePath}")
+                    return process
+                } catch (error: java.io.IOException) {
+                    lastError = error
+                    appendNativeLog("Runtime", "$operation launch failed shell=${shell.absolutePath} cwd=${directory.absolutePath}: ${error.message}")
+                }
+            }
+        }
+        throw lastError ?: java.io.IOException("$operation could not start a shell process")
+    }
+
     private fun runBufferedShellCommand(command: String): JSONObject {
         val normalizedCommand = normalizeShellCommand(command)
         val t0 = System.currentTimeMillis()
@@ -3466,22 +3509,14 @@ def clipboard_set(text):
         var proc: Process? = null
         try {
             val executionEnv = buildEnv()
-            // Prefer bash/dash before the sh symlink. Some OEM Android builds report
-            // a symlink as executable even though ProcessBuilder cannot exec its target.
-            // The native TerminalSession already uses bash first and succeeds on affected devices.
-            val commandShell = listOf(File(usrDir, "bin/bash"), File(usrDir, "bin/dash"), shFile, File("/system/bin/sh"))
-                .firstOrNull { it.isFile && it.canExecute() }
-            if (commandShell == null) {
+            if (availableCommandShells().isEmpty()) {
                 stderrText = "[DroidPy] Bootstrap shell 尚未就緒：${shFile.absolutePath}"
             } else {
-                appendNativeLog("Runtime", "Buffered command shell=${commandShell.absolutePath}")
                 logFile = File.createTempFile("droidpy-shell-", ".log", logDir)
-                val pb = ProcessBuilder(commandShell.absolutePath, "-c", normalizedCommand)
-                pb.directory(workspaceDir)
-                pb.redirectErrorStream(true)
-                pb.redirectOutput(logFile)
-                pb.environment().putAll(executionEnv)
-                proc = pb.start()
+                proc = startShellProcess(normalizedCommand, executionEnv, "Buffered") { builder ->
+                    builder.redirectErrorStream(true)
+                    builder.redirectOutput(logFile)
+                }
                 val done = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     proc.waitFor(120, java.util.concurrent.TimeUnit.SECONDS)
                 } else {
@@ -3910,18 +3945,10 @@ def clipboard_set(text):
             appendNativeLog("Runtime", "Environment preparation failed: ${error.javaClass.simpleName}: ${error.message}")
             emptyMap()
         }
-        fun availableCommandShell(): File? = listOf(
-            // Keep the same known-good order as the native PTY terminal.
-            // Do not trust sh symlink canExecute() alone on OEM Android builds.
-            File(usrDir, "bin/bash"),
-            File(usrDir, "bin/dash"),
-            shFile,
-            File("/system/bin/sh")
-        ).firstOrNull { it.isFile && it.canExecute() }
-        var commandShell = availableCommandShell()
-        if (commandShell == null) {
+        var commandShells = availableCommandShells()
+        if (commandShells.isEmpty()) {
             try {
-                sendStdout("[DroidPy] Waiting for Termux bootstrap extraction...\n")
+                sendStdout("[DroidPy] Waiting for Termux bootstrap extraction...\\n")
             } catch (_: Exception) {
                 synchronized(activeProcessLock) {
                     activeProcessStarting = false
@@ -3930,10 +3957,10 @@ def clipboard_set(text):
                 return
             }
             var waited = 0
-            while (commandShell == null && waited < 45000 && !activeProcessStopRequested) {
+            while (commandShells.isEmpty() && waited < 45000 && !activeProcessStopRequested) {
                 try { Thread.sleep(250) } catch (_: InterruptedException) { break }
                 waited += 250
-                commandShell = availableCommandShell()
+                commandShells = availableCommandShells()
             }
         }
 
@@ -3951,7 +3978,7 @@ def clipboard_set(text):
         if (activeProcessStopRequested) {
             code = -1
             appendNativeLog("Exec", "Run request canceled before native process launch")
-        } else if (commandShell == null) {
+        } else if (commandShells.isEmpty()) {
             appendNativeLog("Exec", "Bootstrap has no executable shell under ${usrDir.absolutePath} or /system/bin/sh")
             try {
                 sendStdout("[DroidPy] Bootstrap 尚無可執行 Shell：${shFile.absolutePath}\n")
@@ -3963,13 +3990,9 @@ def clipboard_set(text):
                 activeProcessPidFile.parentFile?.mkdirs()
                 activeProcessPidFile.delete()
                 val wrappedCommand = "echo \$\$ > '${activeProcessPidFile.absolutePath}'; $normalizedCommand"
-                appendNativeLog("Runtime", "Stream command shell=${commandShell.absolutePath}")
-                val pb = ProcessBuilder(commandShell.absolutePath, "-c", wrappedCommand)
-                pb.directory(workspaceDir)
-                pb.redirectErrorStream(true)
-                pb.environment().putAll(executionEnv)
-
-                val startedProcess = pb.start()
+                val startedProcess = startShellProcess(wrappedCommand, executionEnv, "Stream") { builder ->
+                    builder.redirectErrorStream(true)
+                }
                 proc = startedProcess
                 val stopImmediately = synchronized(activeProcessLock) {
                     activeProcess = startedProcess
