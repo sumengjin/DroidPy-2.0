@@ -518,9 +518,8 @@ private fun WorkspaceFoundation(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    var terminal by remember {
-        mutableStateOf("DroidPy 原生工作空間已啟動。\n${org.droidpy.next.BuildConfig.VERSION_NAME} · Termux Python")
-    }
+    // Keep startup/version diagnostics out of the user's interactive terminal.
+    var terminal by remember { mutableStateOf("") }
     var isRunning by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
