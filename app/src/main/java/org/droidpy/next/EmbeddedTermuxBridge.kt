@@ -3949,7 +3949,7 @@ def clipboard_set(text):
         var commandShells = availableCommandShells()
         if (commandShells.isEmpty()) {
             try {
-                sendStdout("[DroidPy] Waiting for Termux bootstrap extraction...\\n")
+                sendStdout("[DroidPy] Waiting for Termux bootstrap extraction...\n")
             } catch (_: Exception) {
                 synchronized(activeProcessLock) {
                     activeProcessStarting = false
