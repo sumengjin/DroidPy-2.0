@@ -46,8 +46,8 @@ internal fun adjustedWorkspaceSplitRatio(
     dragDeltaPx: Float,
     availablePaneWidthPx: Float,
 ): Float {
-    if (!availablePaneWidthPx.isFinite() || availablePaneWidthPx <= 0f) return currentRatio.coerceIn(0.32f, 0.72f)
-    return (currentRatio + dragDeltaPx / availablePaneWidthPx).coerceIn(0.32f, 0.72f)
+    if (!availablePaneWidthPx.isFinite() || availablePaneWidthPx <= 0f) return currentRatio.coerceIn(0.25f, 0.75f)
+    return (currentRatio + dragDeltaPx / availablePaneWidthPx).coerceIn(0.25f, 0.75f)
 }
 
 @Composable
@@ -66,7 +66,7 @@ fun DroidPyAdaptiveWorkspace(
         val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val useSplit = splitEnabled && isLandscape && maxWidth >= 840.dp
         val workspaceHeight = maxHeight
-        var localSplitRatio by rememberSaveable { mutableFloatStateOf(splitRatio.coerceIn(0.32f, 0.72f)) }
+        var localSplitRatio by rememberSaveable { mutableFloatStateOf(splitRatio.coerceIn(0.25f, 0.75f)) }
         var committedRatio by rememberSaveable { mutableFloatStateOf(splitRatio.coerceIn(0.32f, 0.72f)) }
         val latestOnSplitRatioChange by rememberUpdatedState(onSplitRatioChange)
         val gestureCoordinator = remember { GestureCoordinator() }
