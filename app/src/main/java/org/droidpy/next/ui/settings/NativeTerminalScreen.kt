@@ -223,8 +223,10 @@ private suspend fun terminalControl(endpoint: String, token: String, path: Strin
 private fun LegacyTerminalOutputFeed(
     externalOutput: String,
     packageOutput: String,
+    session: TerminalSession?,
     modifier: Modifier = Modifier
 ) {
+    var command by remember { mutableStateOf("") }
     val content = buildString {
         if (externalOutput.isNotBlank()) append(externalOutput.trimEnd())
         if (packageOutput.isNotBlank()) {
@@ -236,53 +238,96 @@ private fun LegacyTerminalOutputFeed(
     LaunchedEffect(content) {
         if (content.isNotEmpty()) scrollState.animateScrollTo(scrollState.maxValue)
     }
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(scrollState)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (content.isBlank()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("終端機已就緒", color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.bodyMedium)
-                    Text("執行 Python 程式後，輸出會顯示在這裡。",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        } else {
-            content.split(Regex("\\n\\s*\\n")).forEach { block ->
-                val isError = Regex("(?i)(traceback|\\berror\\b|exception|failed|fatal)").containsMatchIn(block)
-                val isSystem = Regex("^\\[[0-9]{2}:[0-9]{2}").containsMatchIn(block.trimStart())
-                val isCommand = block.trimStart().startsWith("$ ") || block.trimStart().startsWith(">>> ")
-                val color = when {
-                    isCommand -> MaterialTheme.colorScheme.primary
-                    block.startsWith("[DroidPy 套件管理]") -> Color(0xFFFFC66D)
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-                if (isError) {
-                    Surface(color = MaterialTheme.colorScheme.error.copy(alpha = 0.09f),
-                        shape = RoundedCornerShape(10.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("錯誤訊息", color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.labelSmall)
-                            Text(block, color = MaterialTheme.colorScheme.error,
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                fontSize = 13.sp, lineHeight = 19.5.sp, softWrap = true)
-                        }
+    fun submitCommand() {
+        val value = command
+        if (value.isNotBlank()) {
+            val bytes = (value + "\n").toByteArray(Charsets.UTF_8)
+            session?.write(bytes, 0, bytes.size)
+            command = ""
+        }
+    }
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (content.isBlank()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("終端機已就緒", color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.bodyMedium)
+                        Text("執行 Python 程式後，輸出會顯示在這裡。",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall)
                     }
-                } else {
-                    Text(block,
-                        color = if (isSystem) MaterialTheme.colorScheme.onSurfaceVariant else color,
-                        fontFamily = if (isSystem) androidx.compose.ui.text.font.FontFamily.SansSerif
-                            else androidx.compose.ui.text.font.FontFamily.Monospace,
-                        fontSize = if (isSystem) 12.sp else 13.sp,
-                        lineHeight = if (isSystem) 18.sp else 19.5.sp,
-                        softWrap = true)
+                }
+            } else {
+                content.split(Regex("\\n\\s*\\n")).forEach { block ->
+                    val isError = Regex("(?i)(traceback|\\berror\\b|exception|failed|fatal)").containsMatchIn(block)
+                    val isSystem = Regex("^\\[[0-9]{2}:[0-9]{2}").containsMatchIn(block.trimStart())
+                    val isCommand = block.trimStart().startsWith("$ ") || block.trimStart().startsWith(">>> ")
+                    val color = when {
+                        isCommand -> MaterialTheme.colorScheme.primary
+                        block.startsWith("[DroidPy 套件管理]") -> Color(0xFFFFC66D)
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
+                    if (isError) {
+                        Surface(color = MaterialTheme.colorScheme.error.copy(alpha = 0.09f),
+                            shape = RoundedCornerShape(10.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("錯誤訊息", color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.labelSmall)
+                                Text(block, color = MaterialTheme.colorScheme.error,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    fontSize = 13.sp, lineHeight = 19.5.sp, softWrap = true)
+                            }
+                        }
+                    } else {
+                        Text(block,
+                            color = if (isSystem) MaterialTheme.colorScheme.onSurfaceVariant else color,
+                            fontFamily = if (isSystem) androidx.compose.ui.text.font.FontFamily.SansSerif
+                                else androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontSize = if (isSystem) 12.sp else 13.sp,
+                            lineHeight = if (isSystem) 18.sp else 19.5.sp,
+                            softWrap = true)
+                    }
                 }
             }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("$", color = MaterialTheme.colorScheme.primary,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            androidx.compose.foundation.text.BasicTextField(
+                value = command,
+                onValueChange = { command = it },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                ),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Send
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                    onSend = { submitCommand() }
+                ),
+                decorationBox = { inner ->
+                    Box {
+                        if (command.isEmpty()) Text("輸入指令或 Python input…",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        inner()
+                    }
+                }
+            )
+            TextButton(onClick = { submitCommand() }) { Text("送出") }
         }
     }
 }
@@ -677,6 +722,7 @@ fun NativeTerminalScreen(
                     LegacyTerminalOutputFeed(
                         externalOutput = externalOutput,
                         packageOutput = packageOutput,
+                        session = session,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
