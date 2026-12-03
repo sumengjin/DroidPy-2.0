@@ -47,6 +47,12 @@ data class ScenePreset(val name: String, val label: String, val rendererIndex: I
             ScenePreset("AUTUMN", "秋", 3),
             ScenePreset("WINTER", "冬", 4)
         )
+        // Stable named accessors keep existing renderer/UI references working
+        // while the catalog itself remains data-driven and easy to extend.
         val AUTO: ScenePreset get() = entries.first { it.name == "AUTO" }
+        val SPRING: ScenePreset get() = entries.first { it.name == "SPRING" }
+        val SUMMER: ScenePreset get() = entries.first { it.name == "SUMMER" }
+        val AUTUMN: ScenePreset get() = entries.first { it.name == "AUTUMN" }
+        val WINTER: ScenePreset get() = entries.first { it.name == "WINTER" }
     }
 }
