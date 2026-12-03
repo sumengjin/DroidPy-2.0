@@ -72,7 +72,7 @@ fun DroidPyAdaptiveWorkspace(
         val gestureCoordinator = remember { GestureCoordinator() }
         var dividerGestureOwned by remember { mutableStateOf(false) }
         LaunchedEffect(splitRatio) {
-            localSplitRatio = splitRatio.coerceIn(0.32f, 0.72f)
+            localSplitRatio = splitRatio.coerceIn(0.25f, 0.75f)
         }
 
         if (useSplit) {
