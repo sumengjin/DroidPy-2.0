@@ -1681,38 +1681,6 @@ private fun EditorPane(
                 text = source,
                 selection = androidx.compose.ui.text.TextRange(source.length)
             )
-            if (symbolsAtBottom && editorSymbolBar) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf("()", "[]", "{}", ":", "=", "==", "->", "#", "⇥").forEach { symbol ->
-                        TextButton(
-                            onClick = {
-                                val insertion = if (symbol == "⇥") " ".repeat(editorTabSize) else symbol
-                                val current = editorValue
-                                val start = current.selection.min.coerceIn(0, current.text.length)
-                                val end = current.selection.max.coerceIn(start, current.text.length)
-                                val updatedText = current.text.replaceRange(start, end, insertion)
-                                val cursor = start + insertion.length
-                                editorValue = androidx.compose.ui.text.input.TextFieldValue(
-                                    text = updatedText,
-                                    selection = androidx.compose.ui.text.TextRange(cursor)
-                                )
-                                pushHistory(updatedText)
-                                onSourceChange(updatedText)
-                                focusRequester.requestFocus()
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                                containerColor = Color.Transparent,
-                                contentColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) { Text(symbol) }
-                    }
-                }
-            }
         }
     }
     var showSearchReplace by remember { mutableStateOf(false) }
@@ -1821,6 +1789,38 @@ private fun EditorPane(
                     disabledContainerColor = Color.Transparent
                 )
             )
+            if (symbolsAtBottom && editorSymbolBar) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf("()", "[]", "{}", ":", "=", "==", "->", "#", "⇥").forEach { symbol ->
+                        TextButton(
+                            onClick = {
+                                val insertion = if (symbol == "⇥") " ".repeat(editorTabSize) else symbol
+                                val current = editorValue
+                                val start = current.selection.min.coerceIn(0, current.text.length)
+                                val end = current.selection.max.coerceIn(start, current.text.length)
+                                val updatedText = current.text.replaceRange(start, end, insertion)
+                                val cursor = start + insertion.length
+                                editorValue = androidx.compose.ui.text.input.TextFieldValue(
+                                    text = updatedText,
+                                    selection = androidx.compose.ui.text.TextRange(cursor)
+                                )
+                                pushHistory(updatedText)
+                                onSourceChange(updatedText)
+                                focusRequester.requestFocus()
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = MaterialTheme.colorScheme.primary
+                            )
+                        ) { Text(symbol) }
+                    }
+                }
+            }
         }
     }
 
