@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -783,10 +784,10 @@ private fun WorkspaceFoundation(
                             newFileName = ""
                             showNewFileDialog = true
                         },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = "新增 Python 檔案",
-                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     }
                     DroidPyActionButton(onClick = { showExamples = true }) {
                         BookOpenMark(Modifier.size(18.dp))
@@ -1808,7 +1809,7 @@ private fun EditorPane(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(Icons.Filled.Undo, contentDescription = "復原",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
                 IconButton(
                     enabled = historyIndex < editHistory.lastIndex,
@@ -1826,12 +1827,12 @@ private fun EditorPane(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(Icons.Filled.Redo, contentDescription = "重做",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = { showSearchReplace = true; searchError = "" },
-                    modifier = Modifier.size(36.dp)) {
+                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Filled.Search, contentDescription = "搜尋／取代",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
                     if (source.isNotEmpty()) {
@@ -1839,20 +1840,20 @@ private fun EditorPane(
                         val cleaned = source.lines().joinToString("\n") { it.trimEnd() }
                         onSourceChange(cleaned.trimEnd() + if (hadFinalNewline) "\n" else "")
                     }
-                }, modifier = Modifier.size(36.dp)) {
+                }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Filled.FormatPaint, contentDescription = "格式整理",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
                     focusRequester.requestFocus()
                     keyboardController?.show()
-                }, modifier = Modifier.size(36.dp)) {
+                }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Filled.Keyboard, contentDescription = "鍵盤",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
-                IconButton(onClick = onSave, enabled = true, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onSave, enabled = true, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Filled.Save, contentDescription = "儲存",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
