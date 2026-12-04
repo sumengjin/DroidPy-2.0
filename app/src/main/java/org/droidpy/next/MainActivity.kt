@@ -1668,30 +1668,30 @@ private fun EditorPane(
                     }
                 }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Brush, contentDescription = "格式整理",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = { showSearchReplace = true; searchError = "" },
                     modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Search, contentDescription = "搜尋／取代",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onOpenExamples, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Outlined.FolderOpen, contentDescription = "範例", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.FolderOpen, contentDescription = "範例", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onNewFile, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Add, contentDescription = "新增 Python 檔案",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
                     focusRequester.requestFocus()
                     keyboardController?.show()
                 }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Keyboard, contentDescription = "鍵盤",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onSave, enabled = true, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Save, contentDescription = "儲存",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
                 }
                 if (showExecutionControls) {
                 Row(
