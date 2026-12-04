@@ -63,6 +63,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.ViewColumn
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.PlayArrow as PlayArrowOutline
+import androidx.compose.material.icons.outlined.Pause as PauseOutline
+import androidx.compose.material.icons.outlined.Stop as StopOutline
+import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.Search as SearchOutline
+import androidx.compose.material.icons.outlined.BookOpen
+import androidx.compose.material.icons.outlined.Add as AddOutline
+import androidx.compose.material.icons.outlined.Keyboard as KeyboardOutline
+import androidx.compose.material.icons.outlined.Save as SaveOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.Undo
@@ -768,16 +783,14 @@ private fun WorkspaceFoundation(
                         },
                         modifier = Modifier.size(36.dp)
                     ) {
-                        Text("⚙", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
+                        Icon(Icons.Outlined.Settings, contentDescription = "設定", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
                     if (isWide) {
                         DroidPyActionButton(
                             onClick = { tabletSplitEnabled = !tabletSplitEnabled },
                             contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
                         ) {
-                            Text(if (tabletSplitEnabled) "單窗" else "分割",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelSmall)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {\n                                Icon(Icons.Outlined.ViewColumn, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))\n                                Text(if (tabletSplitEnabled) "單窗" else "分割", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)\n                            }
                         }
                     }
                     listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
@@ -804,13 +817,9 @@ private fun WorkspaceFoundation(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Text(listOf("</>", ">_", "▤", "◎")[index],
-                                    color = if (selected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f),
-                                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                Icon(when (index) { 0 -> Icons.Outlined.Code; 1 -> Icons.Outlined.Terminal; 2 -> Icons.Outlined.FolderOpen; else -> Icons.Outlined.Language }, contentDescription = null, tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
                                 Text(label,
-                                    color = if (selected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f),
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
                         }
@@ -822,8 +831,7 @@ private fun WorkspaceFoundation(
                             if (isRunning) {
                                 TextButton(onClick = onPauseOrResumeScript,
                                     contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
-                                    Text(if (isPaused) "繼續" else "暫停",
-                                        color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isPaused) PlayArrowOutline else PauseOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp)); Text(if (isPaused) "繼續" else "暫停", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
                                 }
                             }
                             TextButton(
@@ -831,9 +839,7 @@ private fun WorkspaceFoundation(
                                 onClick = onRunOrStopScript,
                                 contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
                             ) {
-                                Text(if (isRunning) "■ 停止" else "▶ 執行",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) StopOutline else PlayArrowOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else "執行", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                             }
                         }
                     }
@@ -1773,30 +1779,30 @@ private fun EditorPane(
                         onSourceChange(cleaned.trimEnd() + if (hadFinalNewline) "\n" else "")
                     }
                 }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.FormatPaint, contentDescription = "格式整理",
+                    Icon(Icons.Outlined.Brush, contentDescription = "格式整理",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = { showSearchReplace = true; searchError = "" },
                     modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.Search, contentDescription = "搜尋／取代",
+                    Icon(SearchOutline, contentDescription = "搜尋／取代",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onOpenExamples, modifier = Modifier.size(36.dp)) {
-                    BookOpenMark(Modifier.size(16.dp))
+                    Icon(BookOpen, contentDescription = "範例", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onNewFile, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.Add, contentDescription = "新增 Python 檔案",
+                    Icon(AddOutline, contentDescription = "新增 Python 檔案",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
                     focusRequester.requestFocus()
                     keyboardController?.show()
                 }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.Keyboard, contentDescription = "鍵盤",
+                    Icon(KeyboardOutline, contentDescription = "鍵盤",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onSave, enabled = true, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.Save, contentDescription = "儲存",
+                    Icon(SaveOutline, contentDescription = "儲存",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 if (showExecutionControls) {
@@ -1811,7 +1817,7 @@ private fun EditorPane(
                         ) {
                             Text(
                                 if (isScriptPaused) "繼續" else "暫停",
-                                color = MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
                             )
                         }
@@ -1822,9 +1828,9 @@ private fun EditorPane(
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            if (isScriptRunning) "■ 停止" else "▶ 執行",
+                            if (isScriptRunning) "停止" else "執行",
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
                         )
                     }
