@@ -5,6 +5,14 @@ import org.junit.Test
 
 class AdaptiveWorkspaceLayoutTest {
     @Test
+    fun onlyWideLandscapeWithSplitEnabledUsesTwoPaneProfile() {
+        assertEquals(true, shouldUseLandscapeSplit(isWide = true, splitEnabled = true, isLandscape = true))
+        assertEquals(false, shouldUseLandscapeSplit(isWide = true, splitEnabled = true, isLandscape = false))
+        assertEquals(false, shouldUseLandscapeSplit(isWide = false, splitEnabled = true, isLandscape = true))
+        assertEquals(false, shouldUseLandscapeSplit(isWide = true, splitEnabled = false, isLandscape = true))
+    }
+
+    @Test
     fun dividerMovementUsesPaneWidthExcludingTouchHandle() {
         // A 1000px window with a 48px divider has 952px shared by both panes.
         val next = adjustedWorkspaceSplitRatio(
