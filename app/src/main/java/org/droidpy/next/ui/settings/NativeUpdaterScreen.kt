@@ -1,6 +1,6 @@
 package org.droidpy.next.ui.settings
 
-import androidx.activity.compose.BackHandler
+import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,7 +50,7 @@ fun NativeUpdaterScreen(
     var checking by remember { mutableStateOf(false) }
     var checkError by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<NativeUpdateCheckResult?>(null) }
-    BackHandler(onBack = onClose)
+    WorkspaceBackHandler(onBack = onClose)
 
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
