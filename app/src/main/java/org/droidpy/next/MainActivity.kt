@@ -1197,6 +1197,7 @@ private fun WorkspaceFoundation(
             onOpenStorageManager = { settingsTool = "storage"; storageRefreshKey++ },
             onOpenAbout = { settingsTool = "about" },
             onClose = { settingsTool = null; showSettings = false },
+            gestureCoordinator = gestureCoordinator,
             modifier = Modifier.fillMaxSize()
         )
         }
