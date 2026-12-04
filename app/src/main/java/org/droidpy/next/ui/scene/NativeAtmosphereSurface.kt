@@ -407,12 +407,21 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 vec3 cloudColor = mix(cloudShadow, cloudLight, cloudLightFactor);
                 color = mix(color, cloudColor, cloudAlpha);
 
-                vec2 sunPos = vec2(0.72, 0.29 + max(sunHeight, 0.0) * 0.30);
+                // The sun travels across the horizon during the day; its halo,
+                // glare and soft shafts share the same moving light source.
+                float solarProgress = clamp((hour - 6.0) / 12.0, 0.0, 1.0);
+                vec2 sunPos = vec2(mix(0.08, 0.92, solarProgress),
+                    0.16 + max(sunHeight, 0.0) * 0.48);
                 float sunDist = length((uv - sunPos) * vec2(aspect, 1.0));
-                float halo = exp(-sunDist * 5.5) * (0.12 + daylight * 0.20);
-                float glare = exp(-sunDist * 22.0) * daylight * 0.16;
+                float solarVisibility = max(daylight, twilight * 0.45);
+                float halo = exp(-sunDist * 5.5) * solarVisibility * 0.24;
+                float glare = exp(-sunDist * 22.0) * daylight * 0.20;
                 float disc = 1.0 - smoothstep(0.018, 0.024, sunDist);
-                color += vec3(1.0, 0.72, 0.48) * (halo + glare + disc * daylight * 0.78);
+                float rayAngle = atan(uv.y - sunPos.y, (uv.x - sunPos.x) * aspect);
+                float rayNoise = fbm(vec2(rayAngle * 2.5, sunDist * 5.0 - uTime * 0.012));
+                float sunRays = pow(max(0.0, cos(rayAngle * 8.0 + rayNoise * 1.4)), 14.0) *
+                    exp(-sunDist * 2.4) * daylight * 0.035;
+                color += vec3(1.0, 0.72, 0.48) * (halo + glare + disc * daylight * 0.78 + sunRays);
 
                 // Layered terrain uses low-frequency silhouettes plus fine ridged detail.
                 float nFar = fbm(vec2(uv.x * 4.0, 1.7));
@@ -438,6 +447,10 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 vec3 midRock = mix(vec3(0.055, 0.105, 0.16), seasonalRock * 0.72, fbm(uv * 24.0));
                 vec3 nearGround = mix(seasonalRock * 0.28, seasonalRock * 0.62, rockGrain);
                 nearGround += vec3(0.045, 0.055, 0.06) * rockRidge * 0.18;
+                float cloudShadowFactor = smoothstep(0.43, 0.74, cloudBase) * daylight * 0.16;
+                farRock *= 1.0 - cloudShadowFactor * 0.72;
+                midRock *= 1.0 - cloudShadowFactor;
+                nearGround *= 1.0 - cloudShadowFactor * 0.85;
                 color = mix(color, farRock, farMask * 0.72);
                 color = mix(color, midRock, midMask * 0.88);
                 color = mix(color, nearGround, nearMask * 0.98);

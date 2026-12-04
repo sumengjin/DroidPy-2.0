@@ -493,7 +493,7 @@ private fun DroidPyTheme(
     val muted = compositeColor(foreground, effectiveBackground, 0.76f)
     val primary = ensureReadableAccent(preset.primary, effectiveBackground, preset.onBackground)
     val secondary = ensureReadableAccent(preset.secondary, effectiveBackground, preset.onBackground)
-    val adaptiveSurface = if (effectiveLight) Color(0xFFFAFAFC) else Color(0xFF141821)
+    val adaptiveSurface = preset.surface
     val readableOutline = compositeColor(foreground, adaptiveSurface, 0.30f)
     val readableOutlineVariant = compositeColor(foreground, adaptiveSurface, 0.17f)
 
@@ -574,6 +574,40 @@ private fun WorkspaceFoundation(
     onShareCrashReport: () -> Unit
 ) {
     val effectiveLight = colorLuminance(adaptiveWorkspaceBackground(preset, scenePreset.colors, paneOpacity)) >= 0.179f
+    // The renderer exposes separate scene palette stops. Give the editor and
+    // terminal their own regional foreground/accent profile instead of making
+    // both panes inherit one averaged screen-wide foreground.
+    val editorSceneColor = scenePreset.colors.getOrNull(1) ?: preset.background
+    val terminalSceneColor = scenePreset.colors.getOrNull(2) ?: preset.background
+    val editorEffectiveBackground = adaptiveWorkspaceBackground(preset, listOf(editorSceneColor), paneOpacity)
+    val terminalEffectiveBackground = adaptiveWorkspaceBackground(preset, listOf(terminalSceneColor), paneOpacity)
+    val editorForeground = readableThemeForeground(preset.onBackground, editorEffectiveBackground)
+    val terminalForeground = readableThemeForeground(preset.onBackground, terminalEffectiveBackground)
+    val baseColorScheme = MaterialTheme.colorScheme
+    val editorPrimary = ensureReadableAccent(preset.primary, editorEffectiveBackground, preset.onBackground)
+    val terminalPrimary = ensureReadableAccent(preset.primary, terminalEffectiveBackground, preset.onBackground)
+    val editorColors = baseColorScheme.copy(
+        primary = editorPrimary,
+        onPrimary = bestReadableForeground(editorPrimary),
+        secondary = ensureReadableAccent(preset.secondary, editorEffectiveBackground, preset.onBackground),
+        onBackground = editorForeground,
+        onSurface = editorForeground,
+        onSurfaceVariant = compositeColor(editorForeground, editorEffectiveBackground, 0.76f),
+        background = editorEffectiveBackground,
+        outline = compositeColor(editorForeground, editorEffectiveBackground, 0.30f),
+        outlineVariant = compositeColor(editorForeground, editorEffectiveBackground, 0.17f)
+    )
+    val terminalColors = baseColorScheme.copy(
+        primary = terminalPrimary,
+        onPrimary = bestReadableForeground(terminalPrimary),
+        secondary = ensureReadableAccent(preset.secondary, terminalEffectiveBackground, preset.onBackground),
+        onBackground = terminalForeground,
+        onSurface = terminalForeground,
+        onSurfaceVariant = compositeColor(terminalForeground, terminalEffectiveBackground, 0.76f),
+        background = terminalEffectiveBackground,
+        outline = compositeColor(terminalForeground, terminalEffectiveBackground, 0.30f),
+        outlineVariant = compositeColor(terminalForeground, terminalEffectiveBackground, 0.17f)
+    )
     val defaultSource = "# 歡迎使用 DroidPy ${org.droidpy.next.BuildConfig.VERSION_NAME}\n\nprint(\"Hello, DroidPy!\")"
     val appContext = LocalContext.current
     val workspaceSession = remember(appContext) { NativeWorkspaceSession(appContext) }
@@ -940,6 +974,7 @@ private fun WorkspaceFoundation(
                 DroidPyAdaptiveWorkspace(
                     activePane = if (showEditor) DroidPyWorkspacePane.EDITOR else DroidPyWorkspacePane.TERMINAL,
                     editorContent = {
+                        MaterialTheme(colorScheme = editorColors) {
                         EditorPane(
                             source = source,
                             fileName = workspaceState?.draft?.fileName ?: "main.py",
@@ -950,7 +985,7 @@ private fun WorkspaceFoundation(
                             editorTabSize = editorTabSize,
                             editorSymbolBar = editorSymbolBar,
                             symbolsAtBottom = isWide,
-                            syntaxPalette = preset.syntaxFor(effectiveLight).copy(keyword = ensureReadableAccent(preset.primary, adaptiveWorkspaceBackground(preset, scenePreset.colors, paneOpacity), preset.onBackground)),
+                            syntaxPalette = preset.syntaxFor(colorLuminance(editorEffectiveBackground) >= 0.179f).copy(keyword = editorPrimary),
                             isScriptRunning = isRunning,
                             isScriptPaused = isPaused,
                             showExecutionControls = !isWide,
@@ -960,8 +995,10 @@ private fun WorkspaceFoundation(
                             onOpenExamples = { showExamples = true },
                             onNewFile = { newFileName = ""; showNewFileDialog = true }
                         )
+                        }
                     },
                     terminalContent = {
+                        MaterialTheme(colorScheme = terminalColors) {
                         RuntimeTerminalPane(
                             bridge = termuxBridge,
                             runtimeManager = termuxRuntimeManager,
@@ -975,6 +1012,7 @@ private fun WorkspaceFoundation(
                             showExecutionControls = !isWide,
                             modifier = Modifier.fillMaxSize()
                         )
+                        }
                     },
                     splitEnabled = tabletSplitEnabled,
                     splitRatio = splitRatio,
