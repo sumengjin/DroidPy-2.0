@@ -31,8 +31,9 @@ jobs:
             selectolax trafilatura cloudscraper fake-useragent feedparser curl-cffi \
             pandas matplotlib scipy scikit-learn sympy openpyxl polars networkx tabulate mpmath jmespath \
             yt-dlp qrcode pypdf mutagen python-barcode ascii-magic markdown jinja2 bottle websockets starlette pyjwt \
-            tqdm faker thefuzz pyfiglet colorama arrow pendulum humanize schedule loguru icecream symspellpy pypinyin jieba art pyyaml python-dotenv \
+            tqdm faker thefuzz pyfiglet colorama arrow pendulum humanize schedule loguru icecream symspellpy pypinyin art pyyaml python-dotenv \
             psutil msgpack grpcio brotli bcrypt pycryptodomex apsw
+          python -m pip install jieba  # pure-Python sdist; no native compilation
           python -m pip check
       - name: Import and exercise the catalog package set
         env:
