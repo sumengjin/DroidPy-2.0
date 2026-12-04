@@ -19,7 +19,7 @@ object GesturePolicy {
     const val LONG_PRESS_DELAY_MS = 480L
     const val DOUBLE_TAP_DELAY_MS = 300L
     const val EDGE_BACK_WIDTH_DP = 24f
-
+    const val NAVIGATION_SWIPE_THRESHOLD_DP = 72f
     /** True when a horizontal drag begins in Android's reserved system-back edge region. */
     fun isSystemBackEdge(startX: Float, containerWidth: Float, edgeWidthPx: Float): Boolean =
         startX <= edgeWidthPx || startX >= containerWidth - edgeWidthPx
@@ -72,5 +72,30 @@ class GestureCoordinator {
 
     fun cancelAll() {
         activeOwner = null
+    }
+}
+
+
+/**
+ * Shared two-step exit gate for both Android Back and the workspace back-swipe.
+ * Uses monotonic elapsed-realtime values supplied by the Android host.
+ */
+class DoubleBackExitGate(private val timeoutMs: Long = 2_000L) {
+    private var firstBackAtMs: Long? = null
+
+    @Synchronized
+    fun registerBack(nowMs: Long): Boolean {
+        val previous = firstBackAtMs
+        if (previous != null && nowMs >= previous && nowMs - previous <= timeoutMs) {
+            firstBackAtMs = null
+            return true
+        }
+        firstBackAtMs = nowMs
+        return false
+    }
+
+    @Synchronized
+    fun reset() {
+        firstBackAtMs = null
     }
 }
