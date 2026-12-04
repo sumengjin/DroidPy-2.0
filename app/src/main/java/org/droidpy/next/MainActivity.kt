@@ -601,11 +601,11 @@ private fun DroidPyTheme(
     // Standard native screens use opaque theme surfaces; their semantic text colors
     // must be contrasted against those surfaces, not the changing scenic backdrop.
     val surfaceForeground = readableThemeForeground(preset.onSurface, listOf(adaptiveSurface))
-    val surfaceMuted = readableThemeForegroundAcross(preset.onSurfaceVariant, listOf(adaptiveSurface))
+    val surfaceMuted = readableThemeForegroundAcross(preset.onSurface, listOf(adaptiveSurface))
     val primary = ensureReadableAccentAcross(preset.primary, listOf(adaptiveSurface), surfaceForeground)
     val secondary = ensureReadableAccentAcross(preset.secondary, listOf(adaptiveSurface), surfaceForeground)
-    val primaryContainerColor = compositeColor(primary, adaptiveSurface, if (preset.isDark) 0.28f else 0.16f)
-    val secondaryContainerColor = compositeColor(secondary, adaptiveSurface, if (preset.isDark) 0.30f else 0.20f)
+    val primaryContainerColor = compositeColor(primary, adaptiveSurface, if (!preset.light) 0.28f else 0.16f)
+    val secondaryContainerColor = compositeColor(secondary, adaptiveSurface, if (!preset.light) 0.30f else 0.20f)
     val onPrimaryContainerColor = readableThemeForegroundAcross(preset.onSurface, listOf(primaryContainerColor))
     val onSecondaryContainerColor = readableThemeForegroundAcross(preset.onSurface, listOf(secondaryContainerColor))
     val readableOutline = compositeColor(surfaceForeground, adaptiveSurface, 0.42f)
@@ -699,8 +699,8 @@ private fun WorkspaceFoundation(
     val terminalSamples = workspaceBackgroundSamples(preset, listOf(terminalSceneColor), paneOpacity)
     val editorForeground = readableThemeForegroundAcross(preset.onBackground, editorSamples)
     val terminalForeground = readableThemeForegroundAcross(preset.onBackground, terminalSamples)
-    val editorMuted = readableThemeForegroundAcross(preset.onSurfaceVariant, editorSamples)
-    val terminalMuted = readableThemeForegroundAcross(preset.onSurfaceVariant, terminalSamples)
+    val editorMuted = readableThemeForegroundAcross(preset.onSurface, editorSamples)
+    val terminalMuted = readableThemeForegroundAcross(preset.onSurface, terminalSamples)
     val baseColorScheme = MaterialTheme.colorScheme
     val editorPrimary = ensureReadableAccentAcross(preset.primary, editorSamples, editorForeground)
     val terminalPrimary = ensureReadableAccentAcross(preset.primary, terminalSamples, terminalForeground)
@@ -1034,7 +1034,7 @@ private fun WorkspaceFoundation(
                     preset.onBackground
                 )
                 val topNavigationUnselected = readableThemeForegroundAcross(
-                    preset.onSurfaceVariant,
+                    preset.onSurface,
                     topNavigationSamples
                 )
                 Row(
