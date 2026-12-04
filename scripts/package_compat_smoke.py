@@ -15,6 +15,7 @@ MODULES = {
     "httpx": "httpx",
     "aiohttp": "aiohttp",
     "parsel": "parsel",
+    "python-lxml": "lxml",
     "w3lib": "w3lib",
     "html5lib": "html5lib",
     "cssselect2": "cssselect2",
