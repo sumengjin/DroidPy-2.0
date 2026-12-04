@@ -2,7 +2,6 @@ package org.droidpy.next.ui.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,12 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.awaitFirstDown
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
-import org.droidpy.next.ui.interaction.GestureCoordinator
-import org.droidpy.next.ui.interaction.GestureOwner
 
 data class NativeSettingsFileItem(
     val id: String,
@@ -46,7 +40,6 @@ data class NativeSettingsFileItem(
 
 @Composable
 fun NativeSettingsHub(
-    gestureCoordinator: GestureCoordinator,
     initialCategory: String = "外觀與背景",
     themeOptions: List<String>,
     selectedTheme: String,
@@ -87,28 +80,7 @@ fun NativeSettingsHub(
     var fileNameInput by remember { mutableStateOf("") }
     BackHandler(enabled = true, onBack = onClose)
 
-    Surface(
-        modifier.fillMaxSize().pointerInput(gestureCoordinator) {
-            awaitEachGesture {
-                awaitFirstDown(
-                    requireUnconsumed = false,
-                    pass = PointerEventPass.Initial
-                )
-                // Settings is a full-screen overlay. Claim the shared highest-priority
-                // owner for the duration of each touch sequence so workspace swipes,
-                // editor gestures, and the tablet divider cannot compete with it.
-                val acquired = gestureCoordinator.tryAcquire(GestureOwner.OVERLAY)
-                try {
-                    do {
-                        val event = awaitPointerEvent(PointerEventPass.Final)
-                    } while (event.changes.any { it.pressed })
-                } finally {
-                    if (acquired) gestureCoordinator.release(GestureOwner.OVERLAY)
-                }
-            }
-        },
-        color = MaterialTheme.colorScheme.surface
-    ) {
+    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
