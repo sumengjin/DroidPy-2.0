@@ -183,7 +183,7 @@ fun NativeSettingsHub(
     deleteTarget?.let { target -> AlertDialog(
         onDismissRequest = { deleteTarget = null },
         title = { Text("刪除 Python 檔案？") },
-        text = { Text("確定刪除「\${target.name}」？此操作無法復原。") },
+        text = { Text("確定刪除「${target.name}」？此操作無法復原。") },
         confirmButton = { TextButton(onClick = { deleteTarget = null; onDeleteFile(target.id) }) { Text("刪除") } },
         dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("取消") } }
     ) }
@@ -234,12 +234,28 @@ private fun SettingsContent(
                 }
                 Section("動態背景")
                 scenes.forEach { label -> RadioChoice(label, selectedScene == label) { onScene(label) } }
-                Section("工作區透明度：\${opacity.toInt()}%")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Section("工作區透明度")
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "${opacity.toInt()}%",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 Slider(opacity, onOpacity, valueRange = 0f..100f)
                 Hint("調整編輯器與終端機表面的透光程度，讓動態背景保持可見。")
             }
             "編輯器" -> {
-                Section("字體大小：\${fontSize} sp")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Section("字體大小")
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "${fontSize} sp",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 Slider(fontSize.toFloat(), { onFontSize(it.toInt().coerceIn(11, 22)) }, valueRange = 11f..22f, steps = 10)
                 Section("縮排空格")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
