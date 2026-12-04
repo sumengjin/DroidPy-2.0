@@ -964,12 +964,13 @@ private fun WorkspaceFoundation(
         val hostActivity = LocalContext.current as? ComponentActivity
         val appContext = LocalContext.current
         val rootExitGate = remember { DoubleBackExitGate() }
+        val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val useLandscapeSplit = isWide && tabletSplitEnabled && isLandscape
         LaunchedEffect(showNewFileDialog, showExamples, showCrawlerBrowser, settingsTool, showSettings, showEditor) {
             rootExitGate.reset()
         }
         // Back first closes the active surface / returns from terminal to editor.
         // Only two consecutive Back presses at the root workspace exit the app.
-        val useLandscapeSplit = isWide && tabletSplitEnabled && isLandscape
         WorkspaceBackHandler(enabled = true) {
             when {
                 showNewFileDialog -> { showNewFileDialog = false; rootExitGate.reset() }
@@ -995,7 +996,6 @@ private fun WorkspaceFoundation(
         var navigationDragDistance by remember { mutableStateOf(0f) }
         var navigationDragHandled by remember { mutableStateOf(false) }
         val navigationDragThreshold = with(LocalDensity.current) { GesturePolicy.NAVIGATION_SWIPE_THRESHOLD_DP.dp.toPx() }
-        val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         Box(
             modifier = Modifier.fillMaxSize().pointerInput(isWide, tabletSplitEnabled, systemBackEdgeWidthPx, isLandscape, useLandscapeSplit) {
                 detectHorizontalDragGestures(
