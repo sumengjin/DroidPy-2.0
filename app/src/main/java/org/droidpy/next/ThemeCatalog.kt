@@ -32,25 +32,28 @@ data class ThemePreset(
      * Syntax colors remain distinct from workspace UI colors. The active theme
      * supplies only the keyword accent; each token class keeps its own role.
      */
-    val syntax: SyntaxPalette
-        get() = if (light) SyntaxPalette(
+    val syntax: SyntaxPalette get() = syntaxFor(light)
+
+    /** Syntax token colors follow the actual glass-composited workspace brightness. */
+    fun syntaxFor(lightSurface: Boolean): SyntaxPalette =
+        if (lightSurface) SyntaxPalette(
             keyword = primary,
-            string = Color(0xFFB45309),
-            number = Color(0xFF2563EB),
-            comment = Color(0xFF94A3B8),
-            builtin = Color(0xFF0F766E),
-            function = Color(0xFF0284C7),
-            boolean = Color(0xFFE11D48),
+            string = Color(0xFF9A4B00),
+            number = Color(0xFF174EA6),
+            comment = Color(0xFF64748B),
+            builtin = Color(0xFF087567),
+            function = Color(0xFF006B9A),
+            boolean = Color(0xFFB4234D),
             operator = Color(0xFF475569)
         ) else SyntaxPalette(
             keyword = primary,
-            string = Color(0xFFFBBF24),
-            number = Color(0xFF93C5FD),
-            comment = Color(0xFF7F8AA3),
-            builtin = Color(0xFF5EEAD4),
-            function = Color(0xFF38BDF8),
-            boolean = Color(0xFFFB7185),
-            operator = Color(0xFFA5B0D6)
+            string = Color(0xFFFFD166),
+            number = Color(0xFFA8CCFF),
+            comment = Color(0xFFB0B9CC),
+            builtin = Color(0xFF75E7D5),
+            function = Color(0xFF79D4FF),
+            boolean = Color(0xFFFF91A9),
+            operator = Color(0xFFD0D8EF)
         )
     companion object {
         val entries: List<ThemePreset> = listOf(
