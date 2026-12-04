@@ -492,7 +492,7 @@ private fun DroidPyTheme(
     val foreground = readableThemeForeground(preset.onBackground, effectiveBackground)
     val muted = compositeColor(foreground, effectiveBackground, 0.76f)
     val primary = ensureReadableAccent(preset.primary, effectiveBackground, preset.onBackground)
-    val secondary = ensureReadableAccent(preset.secondary, effectiveBackground)
+    val secondary = ensureReadableAccent(preset.secondary, effectiveBackground, preset.onBackground)
     val adaptiveSurface = if (effectiveLight) Color(0xFFFAFAFC) else Color(0xFF141821)
     val readableOutline = compositeColor(foreground, adaptiveSurface, 0.30f)
     val readableOutlineVariant = compositeColor(foreground, adaptiveSurface, 0.17f)
