@@ -1085,9 +1085,7 @@ private fun WorkspaceFoundation(
                                     3 -> showCrawlerBrowser = true
                                 }
                             },
-                            modifier = if (selected) Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(topNavigationAccent.copy(alpha = 0.16f)) else Modifier,
+                            modifier = Modifier,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Row(
