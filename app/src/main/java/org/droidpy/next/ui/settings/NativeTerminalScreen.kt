@@ -52,10 +52,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.ui.viewinterop.AndroidView
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
@@ -587,8 +590,8 @@ fun NativeTerminalScreen(
                         clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal", output))
                     }
                 }, enabled = session != null, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = "複製全部輸出",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = "複製全部輸出",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
                     showLogsDialog = true
@@ -599,8 +602,8 @@ fun NativeTerminalScreen(
                         finally { loadingLogs = false }
                     }
                 }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Default.Description, contentDescription = "日誌",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Description, contentDescription = "日誌",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
                     session?.let { active ->
@@ -608,13 +611,13 @@ fun NativeTerminalScreen(
                         if (active.getPid() > 0) active.write(clear, 0, clear.size)
                     }
                 }, enabled = session?.getPid()?.let { it > 0 } == true, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Default.Delete, contentDescription = "清除",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "清除",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 Box {
                     IconButton(onClick = { showMoreActions = true }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "更多終端操作",
-                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "更多終端操作",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                     }
                     DropdownMenu(expanded = showMoreActions, onDismissRequest = { showMoreActions = false }) {
                         DropdownMenuItem(
@@ -656,7 +659,11 @@ fun NativeTerminalScreen(
                             onClick = onPauseOrResumeScript,
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 2.dp)
                         ) {
-                            Text(if (isScriptPaused) "繼續" else "暫停", maxLines = 1)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Icon(if (isScriptPaused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+                                    contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                                Text(if (isScriptPaused) "繼續" else "暫停", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
                         }
                     }
                     TextButton(
@@ -665,9 +672,14 @@ fun NativeTerminalScreen(
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            if (isScriptRunning) "■ 停止" else "▶ 執行",
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                            maxLines = 1
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Icon(if (isScriptRunning) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                                    contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                                Text(if (isScriptRunning) "停止" else "執行",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    maxLines = 1)
+                            }
                         )
                     }
                 }
