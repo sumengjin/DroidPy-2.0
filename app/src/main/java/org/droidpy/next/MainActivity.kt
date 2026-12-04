@@ -679,6 +679,19 @@ private fun WorkspaceFoundation(
         }
     }
 
+    // One coordinator arbitrates gestures across the workspace and every settings surface.
+    val gestureCoordinator = remember { GestureCoordinator() }
+    DisposableEffect(lifecycleOwner, gestureCoordinator) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) gestureCoordinator.cancelAll()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            gestureCoordinator.cancelAll()
+        }
+    }
+
     BoxWithAdaptiveLayout { isWide ->
         BackHandler(
             enabled = showNewFileDialog || showCrawlerBrowser || showExamples || showSettings || (!isWide && !showEditor),
@@ -692,18 +705,6 @@ private fun WorkspaceFoundation(
                 }
             }
         )
-        val gestureCoordinator = remember { GestureCoordinator() }
-        val gestureLifecycleOwner = LocalLifecycleOwner.current
-        DisposableEffect(gestureLifecycleOwner, gestureCoordinator) {
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_STOP) gestureCoordinator.cancelAll()
-            }
-            gestureLifecycleOwner.lifecycle.addObserver(observer)
-            onDispose {
-                gestureLifecycleOwner.lifecycle.removeObserver(observer)
-                gestureCoordinator.cancelAll()
-            }
-        }
         var navigationDragOwned by remember { mutableStateOf(false) }
         var navigationDragDistance by remember { mutableStateOf(0f) }
         var navigationDragHandled by remember { mutableStateOf(false) }
@@ -1060,6 +1061,7 @@ private fun WorkspaceFoundation(
                 modifier = Modifier.fillMaxSize()
             )
             else -> NativeSettingsHub(
+            gestureCoordinator = gestureCoordinator,
             initialCategory = settingsInitialCategory,
             themeOptions = ThemePreset.entries.map { it.label },
             selectedTheme = preset.label,
