@@ -399,7 +399,7 @@ private fun DroidPyActionButton(
 }
 
 private fun colorLuminance(color: Color): Float {
-    fun channel(value: Float): Float = if (value <= 0.04045f) value / 12.92f else kotlin.math.pow((value + 0.055f) / 1.055f, 2.4f)
+    fun channel(value: Float): Float = if (value <= 0.04045f) value / 12.92f else Math.pow(((value + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
     return 0.2126f * channel(color.red) + 0.7152f * channel(color.green) + 0.0722f * channel(color.blue)
 }
 
@@ -477,22 +477,22 @@ private fun DroidPyTheme(
             primary = primary,
             onPrimary = onAccent,
             primaryContainer = primary.copy(alpha = 0.18f),
-            onPrimaryContainer = preset.onSurface,
+            onPrimaryContainer = bestReadableForeground(primary),
             secondary = secondary,
-            onSecondary = preset.onSurface,
+            onSecondary = bestReadableForeground(secondary),
             secondaryContainer = secondary.copy(alpha = 0.22f),
-            onSecondaryContainer = preset.onSurface,
+            onSecondaryContainer = bestReadableForeground(adaptiveSurface),
             tertiary = secondary,
-            onTertiary = preset.onSurface,
+            onTertiary = bestReadableForeground(secondary),
             background = effectiveBackground,
             onBackground = foreground,
             surface = adaptiveSurface,
-            onSurface = foreground,
+            onSurface = bestReadableForeground(adaptiveSurface),
             surfaceVariant = adaptiveSurface.copy(alpha = 0.96f),
             onSurfaceVariant = readableMuted,
             surfaceTint = primary,
-            inverseSurface = preset.onSurface,
-            inverseOnSurface = preset.surface,
+            inverseSurface = bestReadableForeground(adaptiveSurface),
+            inverseOnSurface = adaptiveSurface,
             error = errorColor,
             onError = Color.White,
             outline = outline,
@@ -500,25 +500,25 @@ private fun DroidPyTheme(
         )
     } else {
         darkColorScheme(
-            primary = preset.primary,
+            primary = primary,
             onPrimary = onAccent,
             primaryContainer = primary.copy(alpha = 0.24f),
-            onPrimaryContainer = preset.onSurface,
-            secondary = preset.secondary,
+            onPrimaryContainer = bestReadableForeground(primary),
+            secondary = secondary,
             onSecondary = onAccent,
             secondaryContainer = secondary.copy(alpha = 0.20f),
-            onSecondaryContainer = preset.onSurface,
-            tertiary = preset.secondary,
+            onSecondaryContainer = bestReadableForeground(adaptiveSurface),
+            tertiary = secondary,
             onTertiary = onAccent,
-            background = preset.background,
-            onBackground = preset.onBackground,
-            surface = preset.surface,
+            background = effectiveBackground,
+            onBackground = foreground,
+            surface = adaptiveSurface,
             onSurface = preset.onSurface,
-            surfaceVariant = preset.surface.copy(alpha = 0.94f),
+            surfaceVariant = adaptiveSurface.copy(alpha = 0.96f),
             onSurfaceVariant = readableMuted,
-            surfaceTint = preset.primary,
-            inverseSurface = preset.onSurface,
-            inverseOnSurface = preset.surface,
+            surfaceTint = primary,
+            inverseSurface = bestReadableForeground(adaptiveSurface),
+            inverseOnSurface = adaptiveSurface,
             error = errorColor,
             onError = Color.White,
             outline = outline,
@@ -541,6 +541,7 @@ private fun WorkspaceFoundation(
     termuxRuntimeStatus: String,
     onShareCrashReport: () -> Unit
 ) {
+    val effectiveLight = colorLuminance(adaptiveWorkspaceBackground(preset, scenePreset.colors, paneOpacity)) >= 0.48f
     val defaultSource = "# 歡迎使用 DroidPy ${org.droidpy.next.BuildConfig.VERSION_NAME}\n\nprint(\"Hello, DroidPy!\")"
     val appContext = LocalContext.current
     val workspaceSession = remember(appContext) { NativeWorkspaceSession(appContext) }
