@@ -28,7 +28,8 @@ on:
 
 concurrency:
   group: droidpy-android-build-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep a validation/build run alive while follow-up commits are pushed.
+  cancel-in-progress: false
 
 permissions:
   contents: read
