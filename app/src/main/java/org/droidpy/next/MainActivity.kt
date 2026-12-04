@@ -1014,9 +1014,20 @@ private fun WorkspaceFoundation(
                                 showEditor = true
                                 navigationDragHandled = true
                             } else if (navigationDragDistance >= navigationDragThreshold && showEditor) {
-                                // A second back-swipe from the root workspace exits directly.
+                                // Root back-swipes follow the same two-step exit rule as Android Back.
                                 navigationDragHandled = true
-                                hostActivity?.moveTaskToBack(true)
+                                val now = SystemClock.elapsedRealtime()
+                                if (now - lastRootBackPressAt in 1..2000L) {
+                                    lastRootBackPressAt = 0L
+                                    hostActivity?.moveTaskToBack(true)
+                                } else {
+                                    lastRootBackPressAt = now
+                                    android.widget.Toast.makeText(
+                                        appContext,
+                                        "再按一次返回即可退出",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             }
                             change.consume()
                         }
