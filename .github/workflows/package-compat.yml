@@ -1,0 +1,41 @@
+name: Package compatibility matrix
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "app/src/main/java/org/droidpy/next/ui/settings/NativePackageCatalog.kt"
+      - "app/src/main/assets/python/**"
+      - "scripts/package_compat_smoke.py"
+      - ".github/workflows/package-compat.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pypi-catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Resolve catalog PyPI packages using the bundled Frostwork seed
+        env:
+          PYTHONPATH: \${{ github.workspace }}/app/src/main/assets/python
+          MPLBACKEND: Agg
+        run: |
+          python -m pip install --only-binary=:all: \
+            requests beautifulsoup4 httpx aiohttp parsel w3lib html5lib cssselect2 elementpath charset-normalizer cssselect \
+            selectolax trafilatura cloudscraper fake-useragent feedparser curl-cffi \
+            pandas matplotlib scipy scikit-learn sympy openpyxl polars networkx tabulate mpmath jmespath \
+            yt-dlp qrcode pypdf mutagen python-barcode ascii-magic markdown jinja2 bottle websockets starlette pyjwt \
+            tqdm faker thefuzz pyfiglet colorama arrow pendulum humanize schedule loguru icecream symspellpy pypinyin jieba art pyyaml python-dotenv \
+            psutil msgpack grpcio brotli bcrypt pycryptodomex apsw
+          python -m pip check
+      - name: Import and exercise the catalog package set
+        env:
+          PYTHONPATH: \${{ github.workspace }}/app/src/main/assets/python
+          MPLBACKEND: Agg
+        run: python scripts/package_compat_smoke.py
