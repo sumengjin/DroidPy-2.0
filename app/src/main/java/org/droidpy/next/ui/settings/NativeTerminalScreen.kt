@@ -236,10 +236,8 @@ private fun cleanTerminalDisplayText(value: String): String {
 private fun LegacyTerminalOutputFeed(
     externalOutput: String,
     packageOutput: String,
-    session: TerminalSession?,
     modifier: Modifier = Modifier
 ) {
-    var command by remember { mutableStateOf("") }
     val content = buildString {
         if (externalOutput.isNotBlank()) append(cleanTerminalDisplayText(externalOutput).trimEnd())
         if (packageOutput.isNotBlank()) {
@@ -250,14 +248,6 @@ private fun LegacyTerminalOutputFeed(
     val scrollState = rememberScrollState()
     LaunchedEffect(content) {
         if (content.isNotEmpty()) scrollState.animateScrollTo(scrollState.maxValue)
-    }
-    fun submitCommand() {
-        val value = command
-        if (value.isNotBlank()) {
-            val bytes = (value + "\n").toByteArray(Charsets.UTF_8)
-            session?.write(bytes, 0, bytes.size)
-            command = ""
-        }
     }
     Column(modifier = modifier.fillMaxSize()) {
         SelectionContainer {
@@ -310,39 +300,6 @@ private fun LegacyTerminalOutputFeed(
                 }
             }
         }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text("\\$", color = MaterialTheme.colorScheme.primary,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-            androidx.compose.foundation.text.BasicTextField(
-                value = command,
-                onValueChange = { command = it },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-                ),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                    imeAction = androidx.compose.ui.text.input.ImeAction.Send
-                ),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                    onSend = { submitCommand() }
-                ),
-                decorationBox = { inner ->
-                    Box {
-                        if (command.isEmpty()) Text("輸入指令或 Python input…",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        inner()
-                    }
-                }
-            )
-            TextButton(onClick = { submitCommand() }) { Text("送出") }
         }
     }
 }
@@ -694,6 +651,14 @@ fun NativeTerminalScreen(
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (isScriptRunning) {
+                        TextButton(
+                            onClick = onPauseOrResumeScript,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            Text(if (isScriptPaused) "繼續" else "暫停", maxLines = 1)
+                        }
+                    }
                     TextButton(
                         onClick = onRunOrStopScript,
                         enabled = isScriptRunning || session?.getPid()?.let { it > 0 } == true,
@@ -704,14 +669,6 @@ fun NativeTerminalScreen(
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                             maxLines = 1
                         )
-                    }
-                    if (isScriptRunning) {
-                        TextButton(
-                            onClick = onPauseOrResumeScript,
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 2.dp)
-                        ) {
-                            Text(if (isScriptPaused) "▶ 繼續" else "⏸ 暫停", maxLines = 1)
-                        }
                     }
                 }
                 }
@@ -755,7 +712,6 @@ fun NativeTerminalScreen(
                     LegacyTerminalOutputFeed(
                         externalOutput = externalOutput,
                         packageOutput = packageOutput,
-                        session = session,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
