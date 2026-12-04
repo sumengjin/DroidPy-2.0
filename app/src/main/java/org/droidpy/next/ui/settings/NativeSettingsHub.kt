@@ -1,6 +1,6 @@
 package org.droidpy.next.ui.settings
 
-import androidx.activity.compose.BackHandler
+import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -61,7 +61,7 @@ fun NativeSettingsHub(
     var settingsSwipeDistance by remember { mutableStateOf(0f) }
     var settingsSwipeHandled by remember { mutableStateOf(false) }
 
-    BackHandler {
+    WorkspaceBackHandler {
         if (!isWideLayout && detailVisible) detailVisible = false else onClose()
     }
 
