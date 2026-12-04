@@ -21,6 +21,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -116,6 +117,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
@@ -964,6 +967,21 @@ private fun WorkspaceFoundation(
     }
 
     if (showSettings) {
+        Box(
+            Modifier.fillMaxSize().pointerInput(gestureCoordinator) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val acquired = gestureCoordinator.tryAcquire(GestureOwner.OVERLAY)
+                    try {
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Final)
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        if (acquired) gestureCoordinator.release(GestureOwner.OVERLAY)
+                    }
+                }
+            }
+        ) {
         when (settingsTool) {
             "packages" -> NativePackageManagerScreen(
                 endpoint = termuxRuntimeManager.endpoint,
@@ -1063,7 +1081,6 @@ private fun WorkspaceFoundation(
                 modifier = Modifier.fillMaxSize()
             )
             else -> NativeSettingsHub(
-            gestureCoordinator = gestureCoordinator,
             initialCategory = settingsInitialCategory,
             themeOptions = ThemePreset.entries.map { it.label },
             selectedTheme = preset.label,
@@ -1182,6 +1199,7 @@ private fun WorkspaceFoundation(
             onClose = { settingsTool = null; showSettings = false },
             modifier = Modifier.fillMaxSize()
         )
+        }
         }
     }
 
