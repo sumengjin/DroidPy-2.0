@@ -12,7 +12,7 @@
 
 **65 / 74 catalog entries (87.8%) have a passing CPython 3.14 Linux install/import smoke test.**
 
-The `.github/workflows/package-compat.yml` workflow installs the PyPI side using binary wheels only, with the exception of `jieba`, which is a pure-Python source distribution. It then imports the package modules and exercises representative data, HTML, selector, and encoding APIs.
+The `.github/workflows/package-compat.yml` workflow installs the PyPI side using binary wheels only, with the exception of `jieba`, which is a pure-Python source distribution. It then imports the package modules and exercises representative data, HTML, selector, and encoding APIs. A second job checks the current official Termux and TUR build-recipe paths for the Android-native catalog entries.
 
 The test set includes the crawler stack (requests, httpx, aiohttp, BeautifulSoup, Parsel, w3lib, Scrapy dependencies), the Frostwork 0.3.1+android seed, data libraries (pandas, matplotlib, SciPy, scikit-learn, SymPy, OpenPyXL, Polars, NetworkX), and common utility, media, database, and web packages.
 
