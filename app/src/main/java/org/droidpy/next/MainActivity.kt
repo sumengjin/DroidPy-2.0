@@ -1,6 +1,7 @@
 package org.droidpy.next
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.FileProvider
@@ -958,19 +959,32 @@ private fun WorkspaceFoundation(
         // Resolve the hosting Activity from the current Android context. This
         // composable is a top-level function, not a MainActivity member.
         val hostActivity = LocalContext.current as? ComponentActivity
-        // Keep a root callback active so Android's native edge-back gesture has
-        // an explicit destination even on the main editor/terminal workspace.
-        // More deeply composed screens register their own callbacks and handle
-        // their local back stack first.
+        val appContext = LocalContext.current
+        var lastRootBackPressAt by remember { mutableStateOf(0L) }
+        // Back first closes the active surface / returns from terminal to editor.
+        // Only two consecutive Back presses at the root workspace exit the app.
         BackHandler(enabled = true) {
             when {
-                showNewFileDialog -> showNewFileDialog = false
-                showExamples -> showExamples = false
-                showCrawlerBrowser -> showCrawlerBrowser = false
-                settingsTool != null -> settingsTool = null
-                showSettings -> showSettings = false
-                !isWide && !showEditor -> showEditor = true
-                else -> hostActivity?.moveTaskToBack(true)
+                showNewFileDialog -> { showNewFileDialog = false; lastRootBackPressAt = 0L }
+                showExamples -> { showExamples = false; lastRootBackPressAt = 0L }
+                showCrawlerBrowser -> { showCrawlerBrowser = false; lastRootBackPressAt = 0L }
+                settingsTool != null -> { settingsTool = null; lastRootBackPressAt = 0L }
+                showSettings -> { showSettings = false; lastRootBackPressAt = 0L }
+                !isWide && !showEditor -> { showEditor = true; lastRootBackPressAt = 0L }
+                else -> {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastRootBackPressAt in 1..2000L) {
+                        lastRootBackPressAt = 0L
+                        hostActivity?.moveTaskToBack(true)
+                    } else {
+                        lastRootBackPressAt = now
+                        android.widget.Toast.makeText(
+                            appContext,
+                            "再按一次返回鍵即可退出",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
             }
         }
         var navigationDragOwned by remember { mutableStateOf(false) }
