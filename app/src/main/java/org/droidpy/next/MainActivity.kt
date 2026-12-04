@@ -600,7 +600,7 @@ private fun DroidPyTheme(
     val adaptiveSurface = preset.surface
     // Standard native screens use opaque theme surfaces; their semantic text colors
     // must be contrasted against those surfaces, not the changing scenic backdrop.
-    val surfaceForeground = readableThemeForeground(preset.onSurface, listOf(adaptiveSurface))
+    val surfaceForeground = readableThemeForeground(preset.onSurface, adaptiveSurface)
     val surfaceMuted = readableThemeForegroundAcross(preset.onSurface, listOf(adaptiveSurface))
     val primary = ensureReadableAccentAcross(preset.primary, listOf(adaptiveSurface), surfaceForeground)
     val secondary = ensureReadableAccentAcross(preset.secondary, listOf(adaptiveSurface), surfaceForeground)
