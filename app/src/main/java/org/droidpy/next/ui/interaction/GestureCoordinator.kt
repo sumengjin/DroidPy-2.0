@@ -36,6 +36,7 @@ enum class GestureOwner(val priority: Int) {
     EDITOR_SYMBOL_STRIP(70),
     TABLET_DIVIDER(70),
     OVERLAY(100),
+    SETTINGS_NAVIGATION(110),
 
     // Compatibility aliases for existing native call sites.
     WORKSPACE(10),
