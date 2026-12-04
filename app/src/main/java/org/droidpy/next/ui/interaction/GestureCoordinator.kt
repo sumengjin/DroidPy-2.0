@@ -23,13 +23,17 @@ object GesturePolicy {
     /** True when a horizontal drag begins in Android's reserved system-back edge region. */
     fun isSystemBackEdge(startX: Float, containerWidth: Float, edgeWidthPx: Float): Boolean =
         startX <= edgeWidthPx || startX >= containerWidth - edgeWidthPx
+
+    fun canStartWorkspaceNavigation(startX: Float, containerWidth: Float, edgeWidthPx: Float): Boolean =
+        containerWidth > edgeWidthPx * 2f &&
+            !isSystemBackEdge(startX, containerWidth, edgeWidthPx)
     const val MINIMUM_TOUCH_TARGET_DP = 48
 }
 
-fun resolveGestureAxis(deltaX: Float, deltaY: Float, threshold: Float = GesturePolicy.AXIS_LOCK_SLOP_DP): GestureAxis {
+fun resolveGestureAxis(deltaX: Float, deltaY: Float, thresholdPx: Float = GesturePolicy.AXIS_LOCK_SLOP_DP): GestureAxis {
     val x = kotlin.math.abs(deltaX)
     val y = kotlin.math.abs(deltaY)
-    if (maxOf(x, y) < threshold || x == y) return GestureAxis.UNDETERMINED
+    if (maxOf(x, y) < thresholdPx || x == y) return GestureAxis.UNDETERMINED
     return if (x > y) GestureAxis.HORIZONTAL else GestureAxis.VERTICAL
 }
 
@@ -57,7 +61,7 @@ class GestureCoordinator {
 
     fun tryAcquire(owner: GestureOwner): Boolean {
         val current = activeOwner
-        if (current == null || current == owner || owner.priority > current.priority) {
+        if (current == null || owner.priority > current.priority) {
             activeOwner = owner
             return true
         }
