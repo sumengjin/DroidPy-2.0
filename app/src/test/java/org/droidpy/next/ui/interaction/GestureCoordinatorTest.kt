@@ -33,6 +33,29 @@ class GestureCoordinatorTest {
     }
 
     @Test
+    fun workspaceNavigationRejectsBothSystemBackEdgesAndNarrowTargets() {
+        assertFalse(GesturePolicy.canStartWorkspaceNavigation(12f, 1000f, 24f))
+        assertFalse(GesturePolicy.canStartWorkspaceNavigation(988f, 1000f, 24f))
+        assertFalse(GesturePolicy.canStartWorkspaceNavigation(12f, 40f, 24f))
+        assertTrue(GesturePolicy.canStartWorkspaceNavigation(500f, 1000f, 24f))
+    }
+
+    @Test
+    fun gestureAxisLocksOnlyAfterSharedSlop() {
+        assertEquals(GestureAxis.UNDETERMINED, resolveGestureAxis(6f, 5f, 10f))
+        assertEquals(GestureAxis.HORIZONTAL, resolveGestureAxis(14f, 4f, 10f))
+        assertEquals(GestureAxis.VERTICAL, resolveGestureAxis(3f, 12f, 10f))
+    }
+
+    @Test
+    fun sameOwnerCannotAcquireTheSameGestureTwice() {
+        val coordinator = GestureCoordinator()
+        assertTrue(coordinator.tryAcquire(GestureOwner.EDITOR_CONTENT))
+        assertFalse(coordinator.tryAcquire(GestureOwner.EDITOR_CONTENT))
+        assertTrue(coordinator.owns(GestureOwner.EDITOR_CONTENT))
+    }
+
+    @Test
     fun overlayPreemptsDividerAndDividerCannotReleaseOverlay() {
         val coordinator = GestureCoordinator()
         assertTrue(coordinator.tryAcquire(GestureOwner.TABLET_DIVIDER))
