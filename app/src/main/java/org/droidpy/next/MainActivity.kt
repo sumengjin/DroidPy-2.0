@@ -970,7 +970,7 @@ private fun WorkspaceFoundation(
                 settingsTool != null -> settingsTool = null
                 showSettings -> showSettings = false
                 !isWide && !showEditor -> showEditor = true
-                else -> hostActivity?.finish()
+                else -> hostActivity?.moveTaskToBack(true)
             }
         }
         var navigationDragOwned by remember { mutableStateOf(false) }
@@ -1002,7 +1002,7 @@ private fun WorkspaceFoundation(
                             } else if (navigationDragDistance >= navigationDragThreshold && showEditor) {
                                 // A second back-swipe from the root workspace exits directly.
                                 navigationDragHandled = true
-                                hostActivity?.finish()
+                                hostActivity?.moveTaskToBack(true)
                             }
                             change.consume()
                         }
