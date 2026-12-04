@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,11 +69,19 @@ fun DroidPyAdaptiveWorkspace(
         val useSplit = splitEnabled && isLandscape && maxWidth >= 700.dp
         val workspaceHeight = maxHeight
         var localSplitRatio by rememberSaveable { mutableFloatStateOf(splitRatio.coerceIn(0.25f, 0.75f)) }
-        var committedRatio by rememberSaveable { mutableFloatStateOf(splitRatio.coerceIn(0.25f, 0.75f)) }
         val latestOnSplitRatioChange by rememberUpdatedState(onSplitRatioChange)
         var dividerGestureOwned by remember { mutableStateOf(false) }
         LaunchedEffect(splitRatio) {
             localSplitRatio = splitRatio.coerceIn(0.25f, 0.75f)
+        }
+        LaunchedEffect(useSplit) {
+            if (!useSplit && dividerGestureOwned) {
+                gestureCoordinator.release(GestureOwner.TABLET_DIVIDER)
+                dividerGestureOwned = false
+            }
+        }
+        DisposableEffect(gestureCoordinator) {
+            onDispose { gestureCoordinator.release(GestureOwner.TABLET_DIVIDER) }
         }
 
         if (useSplit) {
@@ -103,11 +112,9 @@ fun DroidPyAdaptiveWorkspace(
                             orientation = Orientation.Horizontal,
                             onDragStarted = {
                                 dividerGestureOwned = gestureCoordinator.tryAcquire(GestureOwner.TABLET_DIVIDER)
-                                if (dividerGestureOwned) committedRatio = localSplitRatio
                             },
                             onDragStopped = {
                                 if (dividerGestureOwned) {
-                                    committedRatio = localSplitRatio
                                     gestureCoordinator.release(GestureOwner.TABLET_DIVIDER)
                                     dividerGestureOwned = false
                                 }
