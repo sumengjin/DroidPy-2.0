@@ -240,6 +240,7 @@ private fun SettingsContent(
                     Text(
                         "${opacity.toInt()}%",
                         style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 12.dp),
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -253,6 +254,7 @@ private fun SettingsContent(
                     Text(
                         "${fontSize} sp",
                         style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 12.dp),
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
