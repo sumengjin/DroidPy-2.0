@@ -996,8 +996,13 @@ private fun WorkspaceFoundation(
                                 showEditor = false
                                 navigationDragHandled = true
                             } else if (navigationDragDistance >= navigationDragThreshold && !showEditor) {
+                                // First back-swipe from the terminal returns to the editor.
                                 showEditor = true
                                 navigationDragHandled = true
+                            } else if (navigationDragDistance >= navigationDragThreshold && showEditor) {
+                                // A second back-swipe from the root workspace exits directly.
+                                navigationDragHandled = true
+                                hostActivity?.finish()
                             }
                             change.consume()
                         }
