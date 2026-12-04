@@ -1,6 +1,6 @@
 package org.droidpy.next.ui.settings
 
-import androidx.activity.compose.BackHandler
+import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -91,7 +91,7 @@ fun NativeWorkspaceFilesScreen(
         }
     }
 
-    BackHandler(enabled = true, onBack = onClose)
+    WorkspaceBackHandler(enabled = true, onBack = onClose)
 
     LaunchedEffect(snapshotFile.absolutePath, liveSnapshotRevision, refreshKey) {
         loading = true
