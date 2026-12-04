@@ -321,7 +321,16 @@ class MainActivity : ComponentActivity() {
                 } ?: ScenePreset.AUTO)
             }
             var paneOpacity by remember { mutableStateOf(preferences.getFloat("paper_opacity_percent", 18f)) }
-            DroidPyTheme(selectedTheme, paneOpacity, scenePreset.colors) {
+            var sceneLightingColors by remember(scenePreset) {
+                mutableStateOf(sceneColorsForSolarTime(scenePreset, LocalDateTime.now()))
+            }
+            LaunchedEffect(scenePreset) {
+                while (true) {
+                    sceneLightingColors = sceneColorsForSolarTime(scenePreset, LocalDateTime.now())
+                    delay(60_000L)
+                }
+            }
+            DroidPyTheme(selectedTheme, paneOpacity, sceneLightingColors) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = Color.Transparent,
@@ -334,6 +343,7 @@ class MainActivity : ComponentActivity() {
                             preferences.edit().putString("theme_preset", it.name).apply()
                         },
                         scenePreset = scenePreset,
+                        sceneColors = sceneLightingColors,
                         onSceneChange = {
                             scenePreset = it
                             preferences.edit().putString("scene_preset", it.name).apply()
@@ -461,6 +471,40 @@ private fun ensureReadableAccent(accent: Color, background: Color, themeForegrou
  * as interchangeable. The pane value is opacity (not transparency), matching
  * the alpha applied to the real Compose glass sheet below the controls.
  */
+private fun sceneColorsForSolarTime(scenePreset: ScenePreset, now: LocalDateTime): List<Color> {
+    val seasonalPreset = if (scenePreset.name == "AUTO") {
+        val seasonName = when (now.monthValue) {
+            in 3..5 -> "SPRING"
+            in 6..8 -> "SUMMER"
+            in 9..11 -> "AUTUMN"
+            else -> "WINTER"
+        }
+        ScenePreset.entries.first { it.name == seasonName }
+    } else scenePreset
+    val base = seasonalPreset.colors
+    if (base.isEmpty()) return emptyList()
+
+    val hour = now.hour + now.minute / 60f + now.second / 3600f
+    fun smooth(edge0: Float, edge1: Float, value: Float): Float {
+        val t = ((value - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+    val daylight = smooth(4.8f, 8.2f, hour) * (1f - smooth(16.8f, 20.8f, hour))
+    val twilight = maxOf(1f - smooth(4.8f, 8.8f, hour), smooth(16.2f, 20.4f, hour))
+    val night = 1f - daylight
+    val nightTones = listOf(
+        Color(0xFF081327), Color(0xFF192338),
+        Color(0xFF111C29), Color(0xFF071824)
+    )
+    val duskTone = if (seasonalPreset.name == "AUTUMN") Color(0xFFB96E58) else Color(0xFFB875A0)
+    return base.mapIndexed { index, color ->
+        val nightAmount = night * if (index == 0) 0.78f else 0.66f
+        val nightColor = compositeColor(nightTones.getOrElse(index) { nightTones.last() }, color, nightAmount)
+        val duskAmount = twilight * if (index == 1 || index == 3) 0.22f else 0.10f
+        compositeColor(duskTone, nightColor, duskAmount)
+    }
+}
+
 private fun adaptiveWorkspaceBackground(preset: ThemePreset, sceneColors: List<Color>, paneOpacity: Float): Color {
     val backdrop = when {
         sceneColors.isEmpty() -> preset.background
@@ -565,6 +609,7 @@ private fun WorkspaceFoundation(
     preset: ThemePreset,
     onPresetChange: (ThemePreset) -> Unit,
     scenePreset: ScenePreset,
+    sceneColors: List<Color>,
     onSceneChange: (ScenePreset) -> Unit,
     paneOpacity: Float,
     onPaneOpacityChange: (Float) -> Unit,
@@ -573,12 +618,12 @@ private fun WorkspaceFoundation(
     termuxRuntimeStatus: String,
     onShareCrashReport: () -> Unit
 ) {
-    val effectiveLight = colorLuminance(adaptiveWorkspaceBackground(preset, scenePreset.colors, paneOpacity)) >= 0.179f
+    val effectiveLight = colorLuminance(adaptiveWorkspaceBackground(preset, sceneColors, paneOpacity)) >= 0.179f
     // The renderer exposes separate scene palette stops. Give the editor and
     // terminal their own regional foreground/accent profile instead of making
     // both panes inherit one averaged screen-wide foreground.
-    val editorSceneColor = scenePreset.colors.getOrNull(1) ?: preset.background
-    val terminalSceneColor = scenePreset.colors.getOrNull(2) ?: preset.background
+    val editorSceneColor = sceneColors.getOrNull(1) ?: preset.background
+    val terminalSceneColor = sceneColors.getOrNull(2) ?: preset.background
     val editorEffectiveBackground = adaptiveWorkspaceBackground(preset, listOf(editorSceneColor), paneOpacity)
     val terminalEffectiveBackground = adaptiveWorkspaceBackground(preset, listOf(terminalSceneColor), paneOpacity)
     val editorForeground = readableThemeForeground(preset.onBackground, editorEffectiveBackground)

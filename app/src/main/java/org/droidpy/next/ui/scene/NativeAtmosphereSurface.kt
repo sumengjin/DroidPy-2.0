@@ -418,7 +418,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 float glare = exp(-sunDist * 22.0) * daylight * 0.20;
                 float disc = 1.0 - smoothstep(0.018, 0.024, sunDist);
                 float rayAngle = atan(uv.y - sunPos.y, (uv.x - sunPos.x) * aspect);
-                float rayNoise = fbm(vec2(rayAngle * 2.5, sunDist * 5.0 - uTime * 0.012));
+                float rayNoise = noise(vec2(rayAngle * 2.5, sunDist * 5.0 - uTime * 0.012));
                 float sunRays = pow(max(0.0, cos(rayAngle * 8.0 + rayNoise * 1.4)), 14.0) *
                     exp(-sunDist * 2.4) * daylight * 0.035;
                 color += vec3(1.0, 0.72, 0.48) * (halo + glare + disc * daylight * 0.78 + sunRays);
