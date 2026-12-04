@@ -55,7 +55,7 @@ fun NativeSettingsHub(
     var deleteTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
     var fileName by remember { mutableStateOf("") }
     val isWideLayout = LocalConfiguration.current.screenWidthDp >= 720
-    val swipeThreshold = with(LocalDensity.current) { 64.dp.toPx() }
+    val swipeThreshold = with(LocalDensity.current) { GesturePolicy.NAVIGATION_SWIPE_THRESHOLD_DP.dp.toPx() }
     val systemBackEdgeWidthPx = with(LocalDensity.current) { GesturePolicy.EDGE_BACK_WIDTH_DP.dp.toPx() }
     var settingsSwipeOwned by remember { mutableStateOf(false) }
     var settingsSwipeDistance by remember { mutableStateOf(0f) }
