@@ -814,6 +814,13 @@ private fun WorkspaceFoundation(
                     if (isWide) {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically) {
+                            if (isRunning) {
+                                TextButton(onClick = onPauseOrResumeScript,
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
+                                    Text(if (isPaused) "繼續" else "暫停",
+                                        color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                                }
+                            }
                             TextButton(
                                 enabled = isRunning || source.isNotBlank(),
                                 onClick = onRunOrStopScript,
@@ -822,13 +829,6 @@ private fun WorkspaceFoundation(
                                 Text(if (isRunning) "■ 停止" else "▶ 執行",
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
-                            if (isRunning) {
-                                TextButton(onClick = onPauseOrResumeScript,
-                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
-                                    Text(if (isPaused) "▶ 繼續" else "⏸ 暫停",
-                                        color = MaterialTheme.colorScheme.primary, maxLines = 1)
-                                }
                             }
                         }
                     }
@@ -1782,6 +1782,18 @@ private fun EditorPane(
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (isScriptRunning) {
+                        TextButton(
+                            onClick = onPauseOrResumeScript,
+                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                if (isScriptPaused) "繼續" else "暫停",
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1
+                            )
+                        }
+                    }
                     TextButton(
                         enabled = isScriptRunning || source.isNotBlank(),
                         onClick = onRunOrStopScript,
@@ -1793,18 +1805,6 @@ private fun EditorPane(
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1
                         )
-                    }
-                    if (isScriptRunning) {
-                        TextButton(
-                            onClick = onPauseOrResumeScript,
-                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                if (isScriptPaused) "▶ 繼續" else "⏸ 暫停",
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1
-                            )
-                        }
                     }
                 }
                 }
