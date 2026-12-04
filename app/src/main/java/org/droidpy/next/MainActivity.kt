@@ -885,6 +885,9 @@ private fun WorkspaceFoundation(
         val systemBackEdgeWidthPx = with(LocalDensity.current) {
             GesturePolicy.EDGE_BACK_WIDTH_DP.dp.toPx()
         }
+        // Resolve the hosting Activity from the current Android context. This
+        // composable is a top-level function, not a MainActivity member.
+        val hostActivity = LocalContext.current as? ComponentActivity
         // Keep a root callback active so Android's native edge-back gesture has
         // an explicit destination even on the main editor/terminal workspace.
         // More deeply composed screens register their own callbacks and handle
@@ -897,7 +900,7 @@ private fun WorkspaceFoundation(
                 settingsTool != null -> settingsTool = null
                 showSettings -> showSettings = false
                 !isWide && !showEditor -> showEditor = true
-                else -> this@MainActivity.finish()
+                else -> hostActivity?.finish()
             }
         }
         var navigationDragOwned by remember { mutableStateOf(false) }

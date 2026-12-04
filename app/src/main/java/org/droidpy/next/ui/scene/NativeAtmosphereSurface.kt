@@ -3,6 +3,8 @@ package org.droidpy.next.ui.scene
 import android.graphics.PixelFormat
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +34,9 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier) {
     val currentSeason = rememberUpdatedState(season)
     val renderer = remember { AtmosphereRenderer(season) }
     val viewState = remember { mutableStateOf<GLSurfaceView?>(null) }
+    // The backdrop is ambience, not a game renderer: cap it at 30 FPS so
+    // Compose, the editor and Android's system transition keep GPU headroom.
+    val frameHandler = remember { Handler(Looper.getMainLooper()) }
 
     AndroidView(
         modifier = modifier,
@@ -47,7 +52,7 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier) {
                 // A media-overlay SurfaceView can cover native buttons and steal touch input.
                 setZOrderOnTop(false)
                 setRenderer(SafeAtmosphereRenderer(renderer))
-                renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 viewState.value = this
             }
@@ -60,20 +65,37 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier) {
 
     DisposableEffect(lifecycleOwner, viewState.value) {
         val glView = viewState.value
+        val ticker = object : Runnable {
+            override fun run() {
+                val activeView = glView ?: return
+                activeView.requestRender()
+                frameHandler.postDelayed(this, FRAME_INTERVAL_MS)
+            }
+        }
+        fun startRendering() {
+            glView?.onResume()
+            frameHandler.removeCallbacks(ticker)
+            glView?.requestRender()
+            frameHandler.postDelayed(ticker, FRAME_INTERVAL_MS)
+        }
+        fun stopRendering() {
+            frameHandler.removeCallbacks(ticker)
+            glView?.onPause()
+        }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> glView?.onResume()
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> glView?.onPause()
+                Lifecycle.Event.ON_RESUME -> startRendering()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> stopRendering()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            glView?.onResume()
+            startRendering()
         }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            glView?.onPause()
+            stopRendering()
         }
     }
 }
@@ -185,6 +207,8 @@ private class CompatibleEglConfigChooser : GLSurfaceView.EGLConfigChooser {
         throw IllegalStateException("No compatible OpenGL ES 2 window configuration is available")
     }
 }
+
+private const val FRAME_INTERVAL_MS = 33L // approximately 30 FPS
 
 private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     @Volatile private var season = initialSeason.coerceIn(0, 4)
