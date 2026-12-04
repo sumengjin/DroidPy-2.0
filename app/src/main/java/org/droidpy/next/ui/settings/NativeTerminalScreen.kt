@@ -262,7 +262,7 @@ private fun LegacyTerminalOutputFeed(
             if (content.isBlank()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("終端機已就緒", color = MaterialTheme.colorScheme.onSurface,
+                        Text("終端機已就緒", color = MaterialTheme.colorScheme.onBackground,
                             style = MaterialTheme.typography.bodyMedium)
                         Text("執行 Python 程式後，輸出會顯示在這裡。",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -274,7 +274,7 @@ private fun LegacyTerminalOutputFeed(
                     val isError = Regex("(?i)(traceback|\\berror\\b|exception|failed|fatal)").containsMatchIn(block)
                     val isSystem = Regex("^\\[[0-9]{2}:[0-9]{2}").containsMatchIn(block.trimStart())
                     // Keep all ordinary terminal output neutral; semantic errors remain distinct.
-                    val color = MaterialTheme.colorScheme.onSurface
+                    val color = MaterialTheme.colorScheme.onBackground
                     if (isError) {
                         Surface(color = MaterialTheme.colorScheme.error.copy(alpha = 0.09f),
                             shape = RoundedCornerShape(10.dp)) {
@@ -289,7 +289,7 @@ private fun LegacyTerminalOutputFeed(
                         }
                     } else {
                         Text(block,
-                            color = if (isSystem) MaterialTheme.colorScheme.onSurfaceVariant else color,
+                            color = if (isSystem) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f) else color,
                             fontFamily = if (isSystem) androidx.compose.ui.text.font.FontFamily.SansSerif
                                 else androidx.compose.ui.text.font.FontFamily.Monospace,
                             fontSize = if (isSystem) 12.sp else 13.sp,
@@ -339,7 +339,7 @@ fun NativeTerminalScreen(
         view.setTextSize(terminalTextSizePx)
         view.invalidate()
     }
-    val terminalForeground = MaterialTheme.colorScheme.onSurface
+    val terminalForeground = MaterialTheme.colorScheme.onBackground
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val ja = locale == "ja"
     val title = when { zh -> "原生終端機"; ja -> "ネイティブ端末"; else -> "Native terminal" }
