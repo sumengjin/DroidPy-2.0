@@ -69,15 +69,7 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.PlayArrow as PlayArrowOutline
-import androidx.compose.material.icons.outlined.Pause as PauseOutline
-import androidx.compose.material.icons.outlined.Stop as StopOutline
 import androidx.compose.material.icons.outlined.Brush
-import androidx.compose.material.icons.outlined.Search as SearchOutline
-import androidx.compose.material.icons.outlined.BookOpen
-import androidx.compose.material.icons.outlined.Add as AddOutline
-import androidx.compose.material.icons.outlined.Keyboard as KeyboardOutline
-import androidx.compose.material.icons.outlined.Save as SaveOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.Undo
@@ -117,7 +109,7 @@ import org.droidpy.next.ui.settings.NativeUpdaterDownloadState
 import org.droidpy.next.ui.settings.NativeSettingsFileItem
 import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
 import org.droidpy.next.ui.examples.NativeExamplesScreen
-import org.droidpy.next.ui.examples.BookOpenMark
+import org.droidpy.next.ui.examples.Icons.Outlined.MenuBookMark
 import org.droidpy.next.ui.scene.NativeAtmosphereSurface
 import org.droidpy.next.ui.layout.DroidPyAdaptiveWorkspace
 import org.droidpy.next.ui.layout.DroidPyWorkspacePane
