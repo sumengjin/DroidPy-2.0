@@ -1782,7 +1782,7 @@ private fun EditorPane(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onOpenExamples, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.MenuBook, contentDescription = "範例", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.FolderOpen, contentDescription = "範例", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onNewFile, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Filled.Add, contentDescription = "新增 Python 檔案",
