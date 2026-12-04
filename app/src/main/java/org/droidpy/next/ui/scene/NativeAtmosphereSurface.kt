@@ -221,6 +221,13 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     private var lastClockSecond = -1L
     private var cachedSolarHour = 12f
     private var cachedActiveSeason = initialSeason.coerceIn(0, 4)
+    // Keep the existing native 3D-style foreground/weather layers alive. They
+    // were accidentally detached from the renderer, leaving only the flat sky pass.
+    private val sakuraLayer = NativeSakuraPetalLayer()
+    private val mapleLayer = NativeMapleLeafLayer()
+    private val weatherLayer = NativeWeatherLayer()
+    private val waterLayer = NativeWaterLayer()
+    private val mistLayer = NativeMistLayer()
     private val viewport = IntArray(4)
     private lateinit var vertices: FloatBuffer
 
@@ -263,6 +270,11 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         vertices = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().apply { put(data); position(0) }
         startedAt = System.nanoTime()
+        safeLayerInit("sakura") { sakuraLayer.onSurfaceCreated() }
+        safeLayerInit("maple") { mapleLayer.onSurfaceCreated() }
+        safeLayerInit("weather") { weatherLayer.onSurfaceCreated() }
+        safeLayerInit("water") { waterLayer.onSurfaceCreated() }
+        safeLayerInit("mist") { mistLayer.onSurfaceCreated() }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -295,6 +307,32 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         GLES20.glVertexAttribPointer(position, 2, GLES20.GL_FLOAT, false, 8, vertices)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(position)
+
+        // Render low-count foreground elements after the atmospheric landscape.
+        // At 15 FPS these add depth and seasonal motion without a second renderer.
+        val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000f
+        val aspect = viewport[2].toFloat() / maxOf(viewport[3], 1).toFloat()
+        safeLayerDraw("water") { waterLayer.draw(elapsed, aspect) }
+        safeLayerDraw("mist") { mistLayer.draw(elapsed, aspect) }
+        safeLayerDraw("sakura") { sakuraLayer.draw(elapsed, cachedActiveSeason, aspect) }
+        safeLayerDraw("maple") { mapleLayer.draw(elapsed, cachedActiveSeason, aspect) }
+        safeLayerDraw("weather") { weatherLayer.draw(elapsed, cachedActiveSeason, aspect) }
+    }
+
+    private fun safeLayerInit(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (error: Throwable) {
+            android.util.Log.e("DroidPyAtmosphere", "Optional $name layer initialization failed; keeping workspace available.", error)
+        }
+    }
+
+    private fun safeLayerDraw(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (error: Throwable) {
+            android.util.Log.e("DroidPyAtmosphere", "Optional $name layer draw failed; skipping this frame.", error)
+        }
     }
 
     private fun compileShader(type: Int, source: String): Int {
