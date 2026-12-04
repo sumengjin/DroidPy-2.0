@@ -1970,16 +1970,13 @@ private fun RuntimeTerminalPane(
     if (bridge == null) {
         Box(
             modifier = modifier
-                .background(MaterialTheme.colorScheme.surface.copy(
-                    alpha = (transparency / 100f).coerceIn(0f, 1f)
-                ))
-                .padding(16.dp),
+                .background(Color.Transparent),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 runtimeStatus,
-                color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.bodyMedium
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+                style = MaterialTheme.typography.bodySmall
             )
         }
     } else {
