@@ -363,6 +363,20 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 float n = fbm(p);
                 return 1.0 - abs(n * 2.0 - 1.0);
             }
+            float forestSilhouette(vec2 uv, float baseY, float aspect) {
+                float cell = floor(uv.x * 62.0);
+                float localX = fract(uv.x * 62.0) - 0.5;
+                float seed = hash(vec2(cell, 19.73));
+                float height = 0.045 + seed * 0.105;
+                float base = baseY + (hash(vec2(cell, 4.17)) - 0.5) * 0.018;
+                float y = (uv.y - base) / height;
+                float taper = (1.0 - clamp(y, 0.0, 1.0)) * (0.22 + seed * 0.10) + 0.012;
+                float trunk = 1.0 - smoothstep(0.012, 0.024, abs(localX));
+                float crown = step(0.0, y) * (1.0 - step(1.0, y)) *
+                    (1.0 - smoothstep(taper - 0.012, taper + 0.012, abs(localX)));
+                float trunkMask = step(0.0, y) * (1.0 - step(0.20, y)) * trunk * 0.42;
+                return max(crown, trunkMask);
+            }
             void main() {
                 vec2 uv = vUv;
                 float aspect = uResolution.x / max(uResolution.y, 1.0);
@@ -411,16 +425,44 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 float midMask = 1.0 - smoothstep(ridgeMid - 0.006, ridgeMid + 0.006, uv.y);
                 float nearMask = 1.0 - smoothstep(ridgeNear - 0.006, ridgeNear + 0.006, uv.y);
                 float slopeFar = ridge(uv * vec2(18.0, 8.0));
+                vec3 springRock = vec3(0.20, 0.29, 0.29);
+                vec3 summerRock = vec3(0.075, 0.19, 0.16);
+                vec3 autumnRock = vec3(0.27, 0.15, 0.12);
+                vec3 winterRock = vec3(0.42, 0.49, 0.57);
+                vec3 seasonalRock = uSeason == 3.0 ? autumnRock :
+                    (uSeason == 4.0 ? winterRock : (uSeason == 2.0 ? summerRock : springRock));
+                float rockGrain = fbm(uv * vec2(78.0, 54.0));
+                float rockRidge = ridge(uv * vec2(34.0, 18.0));
                 vec3 farRock = mix(vec3(0.16, 0.23, 0.31), vec3(0.36, 0.43, 0.48), slopeFar * daylight);
-                vec3 midRock = mix(vec3(0.055, 0.105, 0.16), vec3(0.15, 0.25, 0.29), fbm(uv * 24.0));
-                vec3 nearGround = mix(vec3(0.018, 0.045, 0.062), vec3(0.075, 0.12, 0.105), fbm(uv * 42.0));
+                farRock = mix(farRock, seasonalRock, 0.16);
+                vec3 midRock = mix(vec3(0.055, 0.105, 0.16), seasonalRock * 0.72, fbm(uv * 24.0));
+                vec3 nearGround = mix(seasonalRock * 0.28, seasonalRock * 0.62, rockGrain);
+                nearGround += vec3(0.045, 0.055, 0.06) * rockRidge * 0.18;
                 color = mix(color, farRock, farMask * 0.72);
                 color = mix(color, midRock, midMask * 0.88);
                 color = mix(color, nearGround, nearMask * 0.98);
 
+                // A continuous near-field conifer line gives the terrain scale,
+                // depth and a recognisable forest edge instead of flat silhouettes.
+                float forestBase = ridgeNear + 0.008;
+                float forest = forestSilhouette(uv, forestBase, aspect);
+                vec3 forestGreen = uSeason == 3.0 ? vec3(0.31, 0.12, 0.055) :
+                    (uSeason == 4.0 ? vec3(0.16, 0.22, 0.29) :
+                    (uSeason == 2.0 ? vec3(0.018, 0.12, 0.075) : vec3(0.055, 0.16, 0.12)));
+                float forestLight = fbm(uv * vec2(120.0, 64.0));
+                forestGreen *= 0.78 + forestLight * 0.32;
+                color = mix(color, forestGreen, forest * smoothstep(0.18, 0.28, uv.y));
+
                 // Atmospheric perspective softens distant terrain at the horizon.
                 float haze = exp(-abs(uv.y - ridgeFar) * 18.0) * 0.30;
                 color = mix(color, horizon, haze);
+
+                // Winter snow catches light on the exposed upper ridges.
+                if (uSeason == 4.0) {
+                    float snowLine = ridgeFar + 0.018 + (fbm(uv * 31.0) - 0.5) * 0.035;
+                    float snow = farMask * smoothstep(snowLine - 0.012, snowLine + 0.012, uv.y);
+                    color = mix(color, vec3(0.78, 0.86, 0.94), snow * 0.58);
+                }
 
                 float waterY = 0.155;
                 float waterMask = 1.0 - smoothstep(waterY - 0.012, waterY + 0.012, uv.y);

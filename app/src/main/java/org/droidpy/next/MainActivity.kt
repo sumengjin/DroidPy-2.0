@@ -424,9 +424,27 @@ private fun contrastRatio(a: Color, b: Color): Float {
 private fun bestReadableForeground(background: Color): Color =
     if (contrastRatio(Color.White, background) >= contrastRatio(Color.Black, background)) Color.White else Color(0xFF101318)
 
-private fun ensureReadableAccent(accent: Color, background: Color): Color {
-    if (contrastRatio(accent, background) >= 4.5f) return accent
+/**
+ * Keep the active theme's own foreground hue instead of switching every label
+ * to generic black/white. Only move toward a neutral endpoint when the actual
+ * glass-composited scene would otherwise make the text fail WCAG contrast.
+ */
+private fun readableThemeForeground(preferred: Color, background: Color): Color {
+    if (contrastRatio(preferred, background) >= 4.5f) return preferred
     val target = bestReadableForeground(background)
+    var low = 0f
+    var high = 1f
+    repeat(18) {
+        val amount = (low + high) / 2f
+        val candidate = compositeColor(target, preferred, amount)
+        if (contrastRatio(candidate, background) >= 4.5f) high = amount else low = amount
+    }
+    return compositeColor(target, preferred, high)
+}
+
+private fun ensureReadableAccent(accent: Color, background: Color, themeForeground: Color): Color {
+    if (contrastRatio(accent, background) >= 4.5f) return accent
+    val target = readableThemeForeground(themeForeground, background)
     var low = 0f
     var high = 1f
     repeat(18) {
@@ -437,14 +455,28 @@ private fun ensureReadableAccent(accent: Color, background: Color): Color {
     return compositeColor(target, accent, high)
 }
 
-private fun adaptiveWorkspaceBackground(preset: ThemePreset, sceneColors: List<Color>, transparency: Float): Color {
-    val backdrop = if (sceneColors.isEmpty()) preset.background else Color(
-        red = sceneColors.map { it.red }.average().toFloat(),
-        green = sceneColors.map { it.green }.average().toFloat(),
-        blue = sceneColors.map { it.blue }.average().toFloat(),
-        alpha = 1f
-    )
-    val paperOpacity = 1f - transparency.coerceIn(0f, 100f) / 100f
+/**
+ * The four scene swatches represent sky, atmospheric light, terrain and water.
+ * Weight them by their approximate visible area rather than treating all four
+ * as interchangeable. The pane value is opacity (not transparency), matching
+ * the alpha applied to the real Compose glass sheet below the controls.
+ */
+private fun adaptiveWorkspaceBackground(preset: ThemePreset, sceneColors: List<Color>, paneOpacity: Float): Color {
+    val backdrop = when {
+        sceneColors.isEmpty() -> preset.background
+        sceneColors.size == 1 -> sceneColors.first()
+        else -> {
+            val weights = floatArrayOf(0.38f, 0.22f, 0.24f, 0.16f)
+            val total = weights.take(sceneColors.size.coerceAtMost(weights.size)).sum()
+            Color(
+                red = sceneColors.take(4).mapIndexed { index, color -> color.red * weights[index] }.sum() / total,
+                green = sceneColors.take(4).mapIndexed { index, color -> color.green * weights[index] }.sum() / total,
+                blue = sceneColors.take(4).mapIndexed { index, color -> color.blue * weights[index] }.sum() / total,
+                alpha = 1f
+            )
+        }
+    }
+    val paperOpacity = paneOpacity.coerceIn(0f, 100f) / 100f
     return compositeColor(preset.surface, backdrop, paperOpacity)
 }
 
@@ -457,9 +489,9 @@ private fun DroidPyTheme(
 ) {
     val effectiveBackground = adaptiveWorkspaceBackground(preset, sceneColors, paneTransparency)
     val effectiveLight = colorLuminance(effectiveBackground) >= 0.179f
-    val foreground = bestReadableForeground(effectiveBackground)
+    val foreground = readableThemeForeground(preset.onBackground, effectiveBackground)
     val muted = compositeColor(foreground, effectiveBackground, 0.76f)
-    val primary = ensureReadableAccent(preset.primary, effectiveBackground)
+    val primary = ensureReadableAccent(preset.primary, effectiveBackground, preset.onBackground)
     val secondary = ensureReadableAccent(preset.secondary, effectiveBackground)
     val adaptiveSurface = if (effectiveLight) Color(0xFFFAFAFC) else Color(0xFF141821)
     val readableOutline = compositeColor(foreground, adaptiveSurface, 0.30f)
@@ -481,17 +513,17 @@ private fun DroidPyTheme(
             secondary = secondary,
             onSecondary = bestReadableForeground(secondary),
             secondaryContainer = secondary.copy(alpha = 0.22f),
-            onSecondaryContainer = bestReadableForeground(adaptiveSurface),
+            onSecondaryContainer = readableThemeForeground(preset.onSurface, adaptiveSurface),
             tertiary = secondary,
             onTertiary = bestReadableForeground(secondary),
             background = effectiveBackground,
             onBackground = foreground,
             surface = adaptiveSurface,
-            onSurface = bestReadableForeground(adaptiveSurface),
+            onSurface = readableThemeForeground(preset.onSurface, adaptiveSurface),
             surfaceVariant = adaptiveSurface.copy(alpha = 0.96f),
             onSurfaceVariant = readableMuted,
             surfaceTint = primary,
-            inverseSurface = bestReadableForeground(adaptiveSurface),
+            inverseSurface = readableThemeForeground(preset.onSurface, adaptiveSurface),
             inverseOnSurface = adaptiveSurface,
             error = errorColor,
             onError = Color.White,
@@ -507,17 +539,17 @@ private fun DroidPyTheme(
             secondary = secondary,
             onSecondary = bestReadableForeground(secondary),
             secondaryContainer = secondary.copy(alpha = 0.20f),
-            onSecondaryContainer = bestReadableForeground(adaptiveSurface),
+            onSecondaryContainer = readableThemeForeground(preset.onSurface, adaptiveSurface),
             tertiary = secondary,
             onTertiary = bestReadableForeground(secondary),
             background = effectiveBackground,
             onBackground = foreground,
             surface = adaptiveSurface,
-            onSurface = bestReadableForeground(adaptiveSurface),
+            onSurface = readableThemeForeground(preset.onSurface, adaptiveSurface),
             surfaceVariant = adaptiveSurface.copy(alpha = 0.96f),
             onSurfaceVariant = readableMuted,
             surfaceTint = primary,
-            inverseSurface = bestReadableForeground(adaptiveSurface),
+            inverseSurface = readableThemeForeground(preset.onSurface, adaptiveSurface),
             inverseOnSurface = adaptiveSurface,
             error = errorColor,
             onError = Color.White,
@@ -918,7 +950,7 @@ private fun WorkspaceFoundation(
                             editorTabSize = editorTabSize,
                             editorSymbolBar = editorSymbolBar,
                             symbolsAtBottom = isWide,
-                            syntaxPalette = preset.syntaxFor(effectiveLight).copy(keyword = ensureReadableAccent(preset.primary, adaptiveWorkspaceBackground(preset, scenePreset.colors, paneOpacity))),
+                            syntaxPalette = preset.syntaxFor(effectiveLight).copy(keyword = ensureReadableAccent(preset.primary, adaptiveWorkspaceBackground(preset, scenePreset.colors, paneOpacity), preset.onBackground)),
                             isScriptRunning = isRunning,
                             isScriptPaused = isPaused,
                             showExecutionControls = !isWide,
