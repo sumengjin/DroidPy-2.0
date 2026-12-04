@@ -15,7 +15,6 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
@@ -118,6 +117,7 @@ import org.droidpy.next.ui.scene.NativeAtmosphereSurface
 import org.droidpy.next.ui.layout.DroidPyAdaptiveWorkspace
 import org.droidpy.next.ui.layout.DroidPyWorkspacePane
 import org.droidpy.next.ui.interaction.GestureCoordinator
+import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import org.droidpy.next.ui.interaction.DoubleBackExitGate
 import org.droidpy.next.ui.interaction.GestureOwner
 import org.droidpy.next.ui.interaction.GesturePolicy
@@ -969,14 +969,15 @@ private fun WorkspaceFoundation(
         }
         // Back first closes the active surface / returns from terminal to editor.
         // Only two consecutive Back presses at the root workspace exit the app.
-        BackHandler(enabled = true) {
+        val useLandscapeSplit = isWide && tabletSplitEnabled && isLandscape
+        WorkspaceBackHandler(enabled = true) {
             when {
                 showNewFileDialog -> { showNewFileDialog = false; rootExitGate.reset() }
                 showExamples -> { showExamples = false; rootExitGate.reset() }
                 showCrawlerBrowser -> { showCrawlerBrowser = false; rootExitGate.reset() }
                 settingsTool != null -> { settingsTool = null; rootExitGate.reset() }
                 showSettings -> { showSettings = false; rootExitGate.reset() }
-                !isWide && !showEditor -> { showEditor = true; rootExitGate.reset() }
+                !useLandscapeSplit && !showEditor -> { showEditor = true; rootExitGate.reset() }
                 else -> {
                     if (rootExitGate.registerBack(SystemClock.elapsedRealtime())) {
                         hostActivity?.moveTaskToBack(true)
@@ -996,13 +997,13 @@ private fun WorkspaceFoundation(
         val navigationDragThreshold = with(LocalDensity.current) { GesturePolicy.NAVIGATION_SWIPE_THRESHOLD_DP.dp.toPx() }
         val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         Box(
-            modifier = Modifier.fillMaxSize().pointerInput(isWide, tabletSplitEnabled, systemBackEdgeWidthPx) {
+            modifier = Modifier.fillMaxSize().pointerInput(isWide, tabletSplitEnabled, systemBackEdgeWidthPx, isLandscape) {
                 detectHorizontalDragGestures(
                     onDragStart = { start ->
                         navigationDragDistance = 0f
                         navigationDragHandled = false
                         navigationDragOwned = !GesturePolicy.isSystemBackEdge(start.x, size.width.toFloat(), systemBackEdgeWidthPx) &&
-                            (!isWide || !tabletSplitEnabled || !isLandscape) &&
+                            !useLandscapeSplit &&
                             gestureCoordinator.tryAcquire(GestureOwner.WORKSPACE_NAVIGATION)
                     },
                     onHorizontalDrag = { change, delta ->
