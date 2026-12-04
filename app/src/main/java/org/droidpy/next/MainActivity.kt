@@ -981,6 +981,17 @@ private fun WorkspaceFoundation(
                             }
                         }
                     }
+                    // The top bar sits over the sky, so calculate its accent against that local scene region.
+                    val topNavigationBackground = adaptiveWorkspaceBackground(
+                        preset,
+                        listOf(sceneColors.firstOrNull() ?: preset.background),
+                        paneOpacity
+                    )
+                    val topNavigationAccent = ensureReadableAccent(
+                        preset.primary,
+                        topNavigationBackground,
+                        preset.onBackground
+                    )
                     listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
                         val selected = when (index) {
                             0 -> showEditor
@@ -999,13 +1010,16 @@ private fun WorkspaceFoundation(
                                     3 -> showCrawlerBrowser = true
                                 }
                             },
+                            modifier = if (selected) Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(topNavigationAccent.copy(alpha = 0.16f)) else Modifier,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Icon(when (index) { 0 -> Icons.Outlined.Code; 1 -> Icons.Outlined.Terminal; 2 -> Icons.Outlined.FolderOpen; else -> Icons.Outlined.Language }, contentDescription = null, tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                                Icon(when (index) { 0 -> Icons.Outlined.Code; 1 -> Icons.Outlined.Terminal; 2 -> Icons.Outlined.FolderOpen; else -> Icons.Outlined.Language }, contentDescription = null, tint = if (selected) topNavigationAccent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
                                 Text(label,
                                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.labelSmall, maxLines = 1)
