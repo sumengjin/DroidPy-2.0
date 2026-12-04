@@ -513,7 +513,7 @@ private fun DroidPyTheme(
             background = effectiveBackground,
             onBackground = foreground,
             surface = adaptiveSurface,
-            onSurface = preset.onSurface,
+            onSurface = bestReadableForeground(adaptiveSurface),
             surfaceVariant = adaptiveSurface.copy(alpha = 0.96f),
             onSurfaceVariant = readableMuted,
             surfaceTint = primary,
