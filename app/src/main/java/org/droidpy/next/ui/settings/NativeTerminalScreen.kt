@@ -519,6 +519,8 @@ fun NativeTerminalScreen(
             val pid = activeSession.getPid()
             if (pid > 0) {
                 bridge.registerNativeTerminalPid(activeSession, pid)
+                enforceTransparentTerminalBackground(activeSession)
+                terminalViewReady = true
                 status = runningLabel
 
                 // First-use Python setup runs inside this visible interactive PTY.
