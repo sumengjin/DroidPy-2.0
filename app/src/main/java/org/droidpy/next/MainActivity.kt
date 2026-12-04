@@ -458,12 +458,12 @@ private fun DroidPyTheme(
     val effectiveBackground = adaptiveWorkspaceBackground(preset, sceneColors, paneTransparency)
     val effectiveLight = colorLuminance(effectiveBackground) >= 0.48f
     val foreground = bestReadableForeground(effectiveBackground)
-    val muted = compositeColor(effectiveBackground, foreground, 0.76f)
+    val muted = compositeColor(foreground, effectiveBackground, 0.76f)
     val primary = ensureReadableAccent(preset.primary, effectiveBackground)
     val secondary = ensureReadableAccent(preset.secondary, effectiveBackground)
     val adaptiveSurface = if (effectiveLight) Color(0xFFFAFAFC) else Color(0xFF141821)
-    val readableOutline = compositeColor(adaptiveSurface, foreground, 0.30f)
-    val readableOutlineVariant = compositeColor(adaptiveSurface, foreground, 0.17f)
+    val readableOutline = compositeColor(foreground, adaptiveSurface, 0.30f)
+    val readableOutlineVariant = compositeColor(foreground, adaptiveSurface, 0.17f)
 
     // Define the complete semantic palette instead of relying on Material defaults
     // for secondary/unselected controls. Every screen inherits the active preset.
@@ -918,7 +918,7 @@ private fun WorkspaceFoundation(
                             editorTabSize = editorTabSize,
                             editorSymbolBar = editorSymbolBar,
                             symbolsAtBottom = isWide,
-                            syntaxPalette = preset.syntaxFor(effectiveLight),
+                            syntaxPalette = preset.syntaxFor(effectiveLight).copy(keyword = ensureReadableAccent(preset.primary, adaptiveWorkspaceBackground(preset, scenePreset.colors, paneOpacity))),
                             isScriptRunning = isRunning,
                             isScriptPaused = isPaused,
                             showExecutionControls = !isWide,
