@@ -449,7 +449,8 @@ fun NativeTerminalScreen(
                     imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
                 }
             }
-            override fun shouldBackButtonBeMappedToEscape(): Boolean = true
+            // Android Back is owned by the workspace BackHandler; never inject it into the PTY as ESC.
+            override fun shouldBackButtonBeMappedToEscape(): Boolean = false
             override fun shouldEnforceCharBasedInput(): Boolean = true
             override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
             override fun isTerminalViewSelected(): Boolean = true
