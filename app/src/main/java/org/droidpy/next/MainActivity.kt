@@ -470,6 +470,61 @@ private fun ensureReadableAccent(accent: Color, background: Color, themeForegrou
     return compositeColor(target, accent, high)
 }
 
+/** Composite every representative scene region with the actual translucent paper opacity. */
+private fun workspaceBackgroundSamples(
+    preset: ThemePreset,
+    sceneColors: List<Color>,
+    paneOpacity: Float
+): List<Color> {
+    val opacity = paneOpacity.coerceIn(0f, 100f) / 100f
+    val backdrops = sceneColors.ifEmpty { listOf(preset.background) }
+    return backdrops.map { compositeColor(preset.surface, it, opacity) }
+}
+
+/** Select a theme-hued foreground that maximizes its worst contrast across all sampled regions. */
+private fun readableThemeForegroundAcross(
+    preferred: Color,
+    backgrounds: List<Color>,
+    minimumRatio: Float = 4.5f
+): Color {
+    if (backgrounds.isEmpty()) return preferred
+    fun worst(candidate: Color) = backgrounds.minOf { contrastRatio(candidate, it) }
+    if (worst(preferred) >= minimumRatio) return preferred
+    val black = Color(0xFF101318)
+    val white = Color.White
+    val target = if (worst(white) >= worst(black)) white else black
+    if (worst(target) < minimumRatio) return target
+    var low = 0f
+    var high = 1f
+    repeat(20) {
+        val amount = (low + high) / 2f
+        val candidate = compositeColor(target, preferred, amount)
+        if (worst(candidate) >= minimumRatio) high = amount else low = amount
+    }
+    return compositeColor(target, preferred, high)
+}
+
+/** Keep selected accents distinct from unselected text while meeting contrast in the target region. */
+private fun ensureReadableAccentAcross(
+    accent: Color,
+    backgrounds: List<Color>,
+    themeForeground: Color
+): Color {
+    if (backgrounds.isEmpty()) return accent
+    fun worst(candidate: Color) = backgrounds.minOf { contrastRatio(candidate, it) }
+    if (worst(accent) >= 4.5f) return accent
+    val target = readableThemeForegroundAcross(themeForeground, backgrounds)
+    if (worst(target) < 4.5f) return target
+    var low = 0f
+    var high = 1f
+    repeat(20) {
+        val amount = (low + high) / 2f
+        val candidate = compositeColor(target, accent, amount)
+        if (worst(candidate) >= 4.5f) high = amount else low = amount
+    }
+    return compositeColor(target, accent, high)
+}
+
 /**
  * The four scene swatches represent sky, atmospheric light, terrain and water.
  * Weight them by their approximate visible area rather than treating all four
@@ -539,14 +594,18 @@ private fun DroidPyTheme(
     content: @Composable () -> Unit
 ) {
     val effectiveBackground = adaptiveWorkspaceBackground(preset, sceneColors, paneTransparency)
+    val backgroundSamples = workspaceBackgroundSamples(preset, sceneColors, paneTransparency)
     val effectiveLight = colorLuminance(effectiveBackground) >= 0.179f
-    val foreground = readableThemeForeground(preset.onBackground, effectiveBackground)
-    val muted = compositeColor(foreground, effectiveBackground, 0.76f)
-    val primary = ensureReadableAccent(preset.primary, effectiveBackground, preset.onBackground)
-    val secondary = ensureReadableAccent(preset.secondary, effectiveBackground, preset.onBackground)
+    val foreground = readableThemeForegroundAcross(preset.onBackground, backgroundSamples)
     val adaptiveSurface = preset.surface
-    val readableOutline = compositeColor(foreground, adaptiveSurface, 0.30f)
-    val readableOutlineVariant = compositeColor(foreground, adaptiveSurface, 0.17f)
+    // Standard native screens use opaque theme surfaces; their semantic text colors
+    // must be contrasted against those surfaces, not the changing scenic backdrop.
+    val surfaceForeground = readableThemeForeground(preset.onSurface, listOf(adaptiveSurface))
+    val surfaceMuted = readableThemeForegroundAcross(preset.onSurfaceVariant, listOf(adaptiveSurface))
+    val primary = ensureReadableAccentAcross(preset.primary, listOf(adaptiveSurface), surfaceForeground)
+    val secondary = ensureReadableAccentAcross(preset.secondary, listOf(adaptiveSurface), surfaceForeground)
+    val readableOutline = compositeColor(surfaceForeground, adaptiveSurface, 0.42f)
+    val readableOutlineVariant = compositeColor(surfaceForeground, adaptiveSurface, 0.28f)
 
     // Define the complete semantic palette instead of relying on Material defaults
     // for secondary/unselected controls. Every screen inherits the active preset.
@@ -570,11 +629,11 @@ private fun DroidPyTheme(
             background = effectiveBackground,
             onBackground = foreground,
             surface = adaptiveSurface,
-            onSurface = readableThemeForeground(preset.onSurface, adaptiveSurface),
+            onSurface = surfaceForeground,
             surfaceVariant = adaptiveSurface.copy(alpha = 0.96f),
-            onSurfaceVariant = readableMuted,
+            onSurfaceVariant = surfaceMuted,
             surfaceTint = primary,
-            inverseSurface = readableThemeForeground(preset.onSurface, adaptiveSurface),
+            inverseSurface = surfaceForeground,
             inverseOnSurface = adaptiveSurface,
             error = errorColor,
             onError = Color.White,
@@ -633,18 +692,22 @@ private fun WorkspaceFoundation(
     val terminalSceneColor = sceneColors.getOrNull(2) ?: preset.background
     val editorEffectiveBackground = adaptiveWorkspaceBackground(preset, listOf(editorSceneColor), paneOpacity)
     val terminalEffectiveBackground = adaptiveWorkspaceBackground(preset, listOf(terminalSceneColor), paneOpacity)
-    val editorForeground = readableThemeForeground(preset.onBackground, editorEffectiveBackground)
-    val terminalForeground = readableThemeForeground(preset.onBackground, terminalEffectiveBackground)
+    val editorSamples = workspaceBackgroundSamples(preset, listOf(editorSceneColor), paneOpacity)
+    val terminalSamples = workspaceBackgroundSamples(preset, listOf(terminalSceneColor), paneOpacity)
+    val editorForeground = readableThemeForegroundAcross(preset.onBackground, editorSamples)
+    val terminalForeground = readableThemeForegroundAcross(preset.onBackground, terminalSamples)
+    val editorMuted = readableThemeForegroundAcross(preset.onSurfaceVariant, editorSamples)
+    val terminalMuted = readableThemeForegroundAcross(preset.onSurfaceVariant, terminalSamples)
     val baseColorScheme = MaterialTheme.colorScheme
-    val editorPrimary = ensureReadableAccent(preset.primary, editorEffectiveBackground, preset.onBackground)
-    val terminalPrimary = ensureReadableAccent(preset.primary, terminalEffectiveBackground, preset.onBackground)
+    val editorPrimary = ensureReadableAccentAcross(preset.primary, editorSamples, editorForeground)
+    val terminalPrimary = ensureReadableAccentAcross(preset.primary, terminalSamples, terminalForeground)
     val editorColors = baseColorScheme.copy(
         primary = editorPrimary,
         onPrimary = bestReadableForeground(editorPrimary),
         secondary = ensureReadableAccent(preset.secondary, editorEffectiveBackground, preset.onBackground),
         onBackground = editorForeground,
         onSurface = editorForeground,
-        onSurfaceVariant = compositeColor(editorForeground, editorEffectiveBackground, 0.76f),
+        onSurfaceVariant = editorMuted,
         background = editorEffectiveBackground,
         outline = compositeColor(editorForeground, editorEffectiveBackground, 0.30f),
         outlineVariant = compositeColor(editorForeground, editorEffectiveBackground, 0.17f)
@@ -655,7 +718,7 @@ private fun WorkspaceFoundation(
         secondary = ensureReadableAccent(preset.secondary, terminalEffectiveBackground, preset.onBackground),
         onBackground = terminalForeground,
         onSurface = terminalForeground,
-        onSurfaceVariant = compositeColor(terminalForeground, terminalEffectiveBackground, 0.76f),
+        onSurfaceVariant = terminalMuted,
         background = terminalEffectiveBackground,
         outline = compositeColor(terminalForeground, terminalEffectiveBackground, 0.30f),
         outlineVariant = compositeColor(terminalForeground, terminalEffectiveBackground, 0.17f)
