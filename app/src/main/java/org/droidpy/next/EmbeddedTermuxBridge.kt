@@ -875,6 +875,10 @@ class EmbeddedTermuxBridge(
                     "Wheel-Version: 1.0\nGenerator: DroidPy\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
                     Charsets.UTF_8
                 )
+                File(fallbackMetadata, "RECORD").writeText(
+                    "METADATA,,\nWHEEL,,\ntop_level.txt,,\nINSTALLER,,\nRECORD,,\n",
+                    Charsets.UTF_8
+                )
             }
         } catch (error: Exception) {
             android.util.Log.w("DroidPy", "Pure-Python Frostwork fallback seed warning: " + error.message, error)
