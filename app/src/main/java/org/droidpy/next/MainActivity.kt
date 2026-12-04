@@ -604,6 +604,10 @@ private fun DroidPyTheme(
     val surfaceMuted = readableThemeForegroundAcross(preset.onSurfaceVariant, listOf(adaptiveSurface))
     val primary = ensureReadableAccentAcross(preset.primary, listOf(adaptiveSurface), surfaceForeground)
     val secondary = ensureReadableAccentAcross(preset.secondary, listOf(adaptiveSurface), surfaceForeground)
+    val primaryContainerColor = compositeColor(primary, adaptiveSurface, if (preset.isDark) 0.28f else 0.16f)
+    val secondaryContainerColor = compositeColor(secondary, adaptiveSurface, if (preset.isDark) 0.30f else 0.20f)
+    val onPrimaryContainerColor = readableThemeForegroundAcross(preset.onSurface, listOf(primaryContainerColor))
+    val onSecondaryContainerColor = readableThemeForegroundAcross(preset.onSurface, listOf(secondaryContainerColor))
     val readableOutline = compositeColor(surfaceForeground, adaptiveSurface, 0.42f)
     val readableOutlineVariant = compositeColor(surfaceForeground, adaptiveSurface, 0.28f)
 
@@ -617,12 +621,12 @@ private fun DroidPyTheme(
         lightColorScheme(
             primary = primary,
             onPrimary = onAccent,
-            primaryContainer = primary.copy(alpha = 0.18f),
-            onPrimaryContainer = bestReadableForeground(primary),
+            primaryContainer = primaryContainerColor,
+            onPrimaryContainer = onPrimaryContainerColor,
             secondary = secondary,
             onSecondary = bestReadableForeground(secondary),
-            secondaryContainer = secondary.copy(alpha = 0.22f),
-            onSecondaryContainer = readableThemeForeground(preset.onSurface, adaptiveSurface),
+            secondaryContainer = secondaryContainerColor,
+            onSecondaryContainer = onSecondaryContainerColor,
             tertiary = secondary,
             onTertiary = bestReadableForeground(secondary),
             background = effectiveBackground,
@@ -643,11 +647,11 @@ private fun DroidPyTheme(
         darkColorScheme(
             primary = primary,
             onPrimary = onAccent,
-            primaryContainer = primary.copy(alpha = 0.24f),
+            primaryContainer = primaryContainerColor,
             onPrimaryContainer = bestReadableForeground(primary),
             secondary = secondary,
             onSecondary = bestReadableForeground(secondary),
-            secondaryContainer = secondary.copy(alpha = 0.20f),
+            secondaryContainer = secondaryContainerColor,
             onSecondaryContainer = readableThemeForeground(preset.onSurface, adaptiveSurface),
             tertiary = secondary,
             onTertiary = bestReadableForeground(secondary),
