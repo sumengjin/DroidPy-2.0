@@ -6,7 +6,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.compose.BackHandler
+import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -82,7 +82,7 @@ fun NativeCrawlerBrowserScreen(
         browser?.loadUrl(target)
     }
 
-    BackHandler(enabled = true) {
+    WorkspaceBackHandler(enabled = true) {
         val current = browser
         if (current?.canGoBack() == true) current.goBack() else onClose()
     }
