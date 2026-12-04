@@ -14,6 +14,47 @@ permissions:
   contents: read
 
 jobs:
+
+  termux-recipe-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: termux/termux-packages
+          ref: master
+          path: termux
+          sparse-checkout: |
+            packages/ffmpeg
+            packages/libllvm
+            packages/cmake
+            packages/git
+            packages/libsqlite
+            packages/jq
+            packages/python-lxml
+            packages/python-pandas
+            packages/python-scipy
+            packages/matplotlib
+            packages/python-msgpack
+            packages/python-grpcio
+            packages/python-brotli
+            packages/python-bcrypt
+            packages/python-pycryptodomex
+            packages/python-apsw
+            packages/python-torch
+            packages/python-torchvision
+            packages/python-tflite-runtime
+      - uses: actions/checkout@v4
+        with:
+          repository: termux-user-repository/tur
+          ref: master
+          path: tur
+          sparse-checkout: |
+            tur/python-polars
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python scripts/verify_termux_recipes.py
   pypi-catalog:
     runs-on: ubuntu-latest
     steps:
