@@ -1,5 +1,6 @@
 package org.droidpy.next.ui.settings
 
+import android.content.res.Configuration
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,7 +55,13 @@ fun NativeSettingsHub(
     var renameTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
     var deleteTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
     var fileName by remember { mutableStateOf("") }
-    val isWideLayout = LocalConfiguration.current.screenWidthDp >= 720
+    val configuration = LocalConfiguration.current
+    val isTablet = configuration.smallestScreenWidthDp >= 600
+    // Only a landscape tablet gets the persistent two-pane settings layout.
+    // Phones and tablet portrait use the focused, single-column navigation.
+    val isWideLayout = isTablet &&
+        configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+        configuration.screenWidthDp >= 720
     val swipeThreshold = with(LocalDensity.current) { GesturePolicy.NAVIGATION_SWIPE_THRESHOLD_DP.dp.toPx() }
     val systemBackEdgeWidthPx = with(LocalDensity.current) { GesturePolicy.EDGE_BACK_WIDTH_DP.dp.toPx() }
     var settingsSwipeOwned by remember { mutableStateOf(false) }
@@ -116,7 +123,10 @@ fun NativeSettingsHub(
                 }
             )
         },
-        color = Color.Transparent
+        // Settings is an isolated native surface: workspace opacity and the 3D scene
+        // must never bleed through this screen or reveal the editor/terminal beneath it.
+        color = MaterialTheme.colorScheme.background.copy(alpha = 1f),
+        contentColor = MaterialTheme.colorScheme.onBackground
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(
@@ -130,7 +140,7 @@ fun NativeSettingsHub(
                 )
             }
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                if (maxWidth >= 720.dp) {
+                if (isWideLayout && maxWidth >= 720.dp) {
                     Row(Modifier.fillMaxSize()) {
                         CategoryList(category, { category = it }, Modifier.width(250.dp).fillMaxHeight())
                         SettingsContent(
