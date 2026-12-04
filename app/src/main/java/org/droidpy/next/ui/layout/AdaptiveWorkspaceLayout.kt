@@ -37,6 +37,10 @@ import org.droidpy.next.ui.theme.DroidPySpace
 
 enum class DroidPyWorkspacePane { EDITOR, TERMINAL }
 
+/** One profile decision shared by the root navigator and adaptive pane layout. */
+fun shouldUseLandscapeSplit(isWide: Boolean, splitEnabled: Boolean, isLandscape: Boolean): Boolean =
+    isWide && splitEnabled && isLandscape
+
 /**
  * Divider movement is measured against the width actually shared by the panes.
  * The divider's touch target occupies its own fixed width and is not part of
@@ -66,7 +70,7 @@ fun DroidPyAdaptiveWorkspace(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val useSplit = splitEnabled && isLandscape && maxWidth >= 700.dp
+        val useSplit = shouldUseLandscapeSplit(maxWidth >= 700.dp, splitEnabled, isLandscape)
         val workspaceHeight = maxHeight
         var localSplitRatio by rememberSaveable { mutableFloatStateOf(splitRatio.coerceIn(0.25f, 0.75f)) }
         val latestOnSplitRatioChange by rememberUpdatedState(onSplitRatioChange)
