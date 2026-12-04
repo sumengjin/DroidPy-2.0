@@ -71,7 +71,7 @@ fun NativeSettingsHub(
                 onDragStart = { start ->
                     settingsSwipeDistance = 0f
                     settingsSwipeHandled = false
-                    settingsSwipeOwned = !GesturePolicy.isSystemBackEdge(start.x, size.width.toFloat(), systemBackEdgeWidthPx) &&
+                    settingsSwipeOwned = GesturePolicy.canStartWorkspaceNavigation(start.x, size.width.toFloat(), systemBackEdgeWidthPx) &&
                         gestureCoordinator.tryAcquire(GestureOwner.SETTINGS_NAVIGATION)
                 },
                 onHorizontalDrag = { change, delta ->
