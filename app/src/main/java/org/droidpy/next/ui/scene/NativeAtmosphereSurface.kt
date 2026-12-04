@@ -352,71 +352,92 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
             }
             float fbm(vec2 p) {
                 float value = 0.0, amplitude = 0.52;
-                for (int i = 0; i < 4; i++) {
+                for (int i = 0; i < 5; i++) {
                     value += amplitude * noise(p);
-                    p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.03 + vec2(13.1, 7.7);
+                    p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.02 + vec2(13.1, 7.7);
                     amplitude *= 0.5;
                 }
                 return value;
+            }
+            float ridge(vec2 p) {
+                float n = fbm(p);
+                return 1.0 - abs(n * 2.0 - 1.0);
             }
             void main() {
                 vec2 uv = vUv;
                 float aspect = uResolution.x / max(uResolution.y, 1.0);
                 float hour = uSolarHour;
-                float daylight = smoothstep(4.5, 8.0, hour) * (1.0 - smoothstep(17.0, 21.0, hour));
-                float twilight = max(1.0 - smoothstep(5.0, 9.0, hour), smoothstep(16.0, 20.0, hour));
-                vec3 zenith = mix(vec3(0.018, 0.035, 0.095), vec3(0.18, 0.38, 0.60), daylight);
-                vec3 horizon = mix(vec3(0.10, 0.13, 0.27), vec3(0.91, 0.64, 0.60), daylight);
-                vec3 color = mix(zenith, horizon, pow(1.0 - uv.y, 1.55));
-                color = mix(color, vec3(0.76, 0.48, 0.70), twilight * 0.42);
+                float daylight = smoothstep(4.8, 8.2, hour) * (1.0 - smoothstep(16.8, 20.8, hour));
+                float twilight = max(1.0 - smoothstep(4.8, 8.8, hour), smoothstep(16.2, 20.4, hour));
+                float night = 1.0 - daylight;
+                float sunHeight = sin((hour - 6.0) * 0.261799);
+                vec3 nightZenith = vec3(0.012, 0.022, 0.055);
+                vec3 dayZenith = vec3(0.105, 0.285, 0.49);
+                vec3 nightHorizon = vec3(0.075, 0.105, 0.18);
+                vec3 dayHorizon = vec3(0.70, 0.79, 0.84);
+                vec3 zenith = mix(nightZenith, dayZenith, daylight);
+                vec3 horizon = mix(nightHorizon, dayHorizon, daylight);
+                vec3 color = mix(horizon, zenith, pow(clamp(uv.y, 0.0, 1.0), 0.72));
+                vec3 duskTint = uSeason == 3.0 ? vec3(0.92, 0.42, 0.20) : vec3(0.78, 0.42, 0.54);
+                color = mix(color, duskTint, twilight * (1.0 - uv.y) * 0.48);
 
-                float cloudField = fbm(vec2(uv.x * 3.8 + uTime * 0.008, uv.y * 5.0 + uTime * 0.002));
-                float cloud = smoothstep(0.49, 0.76, cloudField) * smoothstep(0.28, 0.72, uv.y);
-                vec3 cloudTint = mix(vec3(0.36, 0.43, 0.60), vec3(1.0, 0.88, 0.83), daylight);
-                color = mix(color, cloudTint, cloud * 0.30);
+                vec2 cloudUv = vec2(uv.x * 3.2 + uTime * 0.006, uv.y * 5.0 + uTime * 0.0015);
+                float cloudBase = fbm(cloudUv);
+                float cloudDetail = fbm(cloudUv * 2.7 + vec2(7.3, 2.1));
+                float cloudShape = smoothstep(0.48, 0.72, cloudBase + (cloudDetail - 0.5) * 0.16);
+                float cloudHeight = smoothstep(0.28, 0.88, uv.y) * (1.0 - smoothstep(0.91, 1.0, uv.y));
+                float cloudAlpha = cloudShape * cloudHeight * 0.48;
+                vec3 cloudShadow = mix(vec3(0.12, 0.16, 0.23), vec3(0.48, 0.53, 0.58), daylight);
+                vec3 cloudLight = mix(vec3(0.42, 0.48, 0.60), vec3(0.98, 0.96, 0.91), daylight);
+                float cloudLightFactor = smoothstep(0.43, 0.70, cloudDetail);
+                vec3 cloudColor = mix(cloudShadow, cloudLight, cloudLightFactor);
+                color = mix(color, cloudColor, cloudAlpha);
 
-                vec2 sunPos = vec2(0.72, mix(0.22, 0.34, twilight));
+                vec2 sunPos = vec2(0.72, 0.29 + max(sunHeight, 0.0) * 0.30);
                 float sunDist = length((uv - sunPos) * vec2(aspect, 1.0));
-                float glow = exp(-sunDist * 8.0) * (0.18 + daylight * 0.22);
-                float disc = 1.0 - smoothstep(0.025, 0.032, sunDist);
-                color += vec3(1.0, 0.66, 0.43) * (glow + disc * daylight * 0.75);
+                float halo = exp(-sunDist * 5.5) * (0.12 + daylight * 0.20);
+                float glare = exp(-sunDist * 22.0) * daylight * 0.16;
+                float disc = 1.0 - smoothstep(0.018, 0.024, sunDist);
+                color += vec3(1.0, 0.72, 0.48) * (halo + glare + disc * daylight * 0.78);
 
-                float ridgeA = 0.43 + 0.07 * sin(uv.x * 8.0 + 0.4) + 0.035 * sin(uv.x * 19.0);
-                float ridgeB = 0.31 + 0.045 * sin(uv.x * 10.0 + 2.0) + 0.025 * sin(uv.x * 23.0);
-                float farMask = 1.0 - smoothstep(ridgeA - 0.008, ridgeA + 0.008, uv.y);
-                float nearMask = 1.0 - smoothstep(ridgeB - 0.008, ridgeB + 0.008, uv.y);
-                color = mix(color, vec3(0.20, 0.29, 0.42), farMask * 0.72);
-                color = mix(color, vec3(0.035, 0.085, 0.15), nearMask * 0.96);
+                // Layered terrain uses low-frequency silhouettes plus fine ridged detail.
+                float nFar = fbm(vec2(uv.x * 4.0, 1.7));
+                float nMid = fbm(vec2(uv.x * 7.0 + 4.0, 2.3));
+                float nNear = fbm(vec2(uv.x * 10.0 + 9.0, 3.1));
+                float ridgeFar = 0.39 + 0.085 * (nFar - 0.5) + 0.025 * sin(uv.x * 9.0);
+                float ridgeMid = 0.29 + 0.070 * (nMid - 0.5) + 0.020 * sin(uv.x * 14.0 + 1.8);
+                float ridgeNear = 0.205 + 0.045 * (nNear - 0.5) + 0.014 * sin(uv.x * 21.0 + 2.4);
+                float farMask = 1.0 - smoothstep(ridgeFar - 0.006, ridgeFar + 0.006, uv.y);
+                float midMask = 1.0 - smoothstep(ridgeMid - 0.006, ridgeMid + 0.006, uv.y);
+                float nearMask = 1.0 - smoothstep(ridgeNear - 0.006, ridgeNear + 0.006, uv.y);
+                float slopeFar = ridge(uv * vec2(18.0, 8.0));
+                vec3 farRock = mix(vec3(0.16, 0.23, 0.31), vec3(0.36, 0.43, 0.48), slopeFar * daylight);
+                vec3 midRock = mix(vec3(0.055, 0.105, 0.16), vec3(0.15, 0.25, 0.29), fbm(uv * 24.0));
+                vec3 nearGround = mix(vec3(0.018, 0.045, 0.062), vec3(0.075, 0.12, 0.105), fbm(uv * 42.0));
+                color = mix(color, farRock, farMask * 0.72);
+                color = mix(color, midRock, midMask * 0.88);
+                color = mix(color, nearGround, nearMask * 0.98);
 
-                float waterY = 0.19;
-                float water = 1.0 - smoothstep(waterY - 0.012, waterY + 0.012, uv.y);
-                float ripple = sin(uv.y * 210.0 + sin(uv.x * 18.0 + uTime * 0.8) * 2.0 + uTime * 1.7);
-                float reflection = exp(-abs(uv.x - sunPos.x) * 7.0) * (0.035 + 0.035 * ripple);
-                color += vec3(0.54, 0.64, 0.78) * reflection * water;
+                // Atmospheric perspective softens distant terrain at the horizon.
+                float haze = exp(-abs(uv.y - ridgeFar) * 18.0) * 0.30;
+                color = mix(color, horizon, haze);
 
-                float particles = 0.0;
-                for (int i = 0; i < 42; i++) {
-                    float fi = float(i);
-                    vec2 seed = vec2(hash(vec2(fi, 2.3)), hash(vec2(fi, 8.1)));
-                    float speed = 0.035 + hash(vec2(fi, 4.7)) * 0.075;
-                    float y = fract(seed.y + uTime * speed);
-                    float sway = sin(uTime * (0.45 + seed.x) + fi) * 0.018;
-                    float x = fract(seed.x + sway + (uSeason == 3.0 ? 0.025 : 0.055) * uTime * (seed.y - 0.45));
-                    vec2 delta = (uv - vec2(x, y)) * vec2(aspect, 1.0);
-                    float radius = (uSeason == 2.0 ? 0.0012 : 0.0022) + seed.x * 0.0014;
-                    float particle = 1.0 - smoothstep(radius, radius * 2.4, length(delta));
-                    particles += particle * (0.25 + seed.y * 0.45);
-                }
-                vec3 particleTint = uSeason == 3.0 ? vec3(0.80, 0.88, 1.0) :
-                                    (uSeason == 2.0 ? vec3(0.66, 0.82, 0.95) : vec3(1.0, 0.72, 0.84));
-                color += particleTint * min(particles, 0.65);
+                float waterY = 0.155;
+                float waterMask = 1.0 - smoothstep(waterY - 0.012, waterY + 0.012, uv.y);
+                float waterNoise = fbm(vec2(uv.x * 22.0 + uTime * 0.025, uv.y * 90.0));
+                float wave = sin(uv.y * 260.0 + sin(uv.x * 15.0 + uTime * 0.55) * 2.4 + uTime * 1.3);
+                float reflectionBand = exp(-abs(uv.x - sunPos.x) * 5.0);
+                float specular = pow(max(0.0, wave * 0.5 + 0.5), 8.0) * (0.12 + waterNoise * 0.12);
+                vec3 waterColor = mix(vec3(0.018, 0.045, 0.075), vec3(0.13, 0.24, 0.29), daylight);
+                waterColor += vec3(0.62, 0.55, 0.43) * specular * reflectionBand;
+                color = mix(color, waterColor, waterMask * 0.94);
 
-                float stars = hash(floor(uv * vec2(150.0 * aspect, 150.0)));
-                float nightMask = 1.0 - daylight;
-                color += vec3(0.70, 0.79, 1.0) * step(0.994, stars) * nightMask * (0.3 + 0.7 * sin(uTime * 1.3 + stars * 20.0));
+                float stars = hash(floor(uv * vec2(170.0 * aspect, 170.0)));
+                float starVisibility = smoothstep(0.992, 0.999, stars) * night * smoothstep(0.24, 0.72, uv.y);
+                color += vec3(0.68, 0.78, 1.0) * starVisibility * (0.45 + 0.55 * sin(uTime * 1.2 + stars * 30.0));
 
-                float vignette = smoothstep(0.0, 0.22, uv.y) * (1.0 - smoothstep(0.72, 1.0, uv.y));
-                float alpha = clamp(0.78 + cloud * 0.08 + water * 0.08, 0.0, 0.92) * vignette;
+                float vignette = smoothstep(0.0, 0.12, uv.y) * (1.0 - smoothstep(0.84, 1.0, uv.y));
+                float alpha = clamp(0.84 + cloudAlpha * 0.08 + waterMask * 0.05, 0.0, 0.94) * vignette;
                 gl_FragColor = vec4(color, alpha);
             }
         """
