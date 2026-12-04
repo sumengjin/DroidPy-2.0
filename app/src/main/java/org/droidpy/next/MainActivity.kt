@@ -1048,6 +1048,7 @@ private fun WorkspaceFoundation(
                             editorSymbolBar = editorSymbolBar,
                             symbolsAtBottom = isWide,
                             syntaxPalette = preset.syntaxFor(colorLuminance(editorEffectiveBackground) >= 0.179f).copy(keyword = editorPrimary),
+                            toolbarIconTint = terminalColors.onSurfaceVariant,
                             isScriptRunning = isRunning,
                             isScriptPaused = isPaused,
                             showExecutionControls = !isWide,
@@ -1580,6 +1581,7 @@ private fun EditorPane(
     editorSymbolBar: Boolean = true,
     symbolsAtBottom: Boolean = false,
     syntaxPalette: SyntaxPalette,
+    toolbarIconTint: Color,
     isScriptRunning: Boolean = false,
     isScriptPaused: Boolean = false,
     showExecutionControls: Boolean = true,
@@ -1668,30 +1670,30 @@ private fun EditorPane(
                     }
                 }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Brush, contentDescription = "格式整理",
-                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                        tint = toolbarIconTint, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = { showSearchReplace = true; searchError = "" },
                     modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Search, contentDescription = "搜尋／取代",
-                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                        tint = toolbarIconTint, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onOpenExamples, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Outlined.FolderOpen, contentDescription = "範例", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.FolderOpen, contentDescription = "範例", tint = toolbarIconTint, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onNewFile, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Add, contentDescription = "新增 Python 檔案",
-                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                        tint = toolbarIconTint, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
                     focusRequester.requestFocus()
                     keyboardController?.show()
                 }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Keyboard, contentDescription = "鍵盤",
-                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                        tint = toolbarIconTint, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onSave, enabled = true, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Save, contentDescription = "儲存",
-                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                        tint = toolbarIconTint, modifier = Modifier.size(16.dp))
                 }
                 if (showExecutionControls) {
                 Row(
