@@ -671,16 +671,14 @@ fun NativeTerminalScreen(
                         enabled = isScriptRunning || session?.getPid()?.let { it > 0 } == true,
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 2.dp)
                     ) {
-                        Text(
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Icon(if (isScriptRunning) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
-                                    contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
-                                Text(if (isScriptRunning) "停止" else "執行",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                    maxLines = 1)
-                            }
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Icon(if (isScriptRunning) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                                contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                            Text(if (isScriptRunning) "停止" else "執行",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                maxLines = 1)
+                        }
                     }
                 }
                 }
