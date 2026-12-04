@@ -1,6 +1,6 @@
 package org.droidpy.next.ui.settings
 
-import androidx.activity.compose.BackHandler
+import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -164,7 +164,7 @@ fun NativePackageManagerScreen(
     }
 
     LaunchedEffect(endpoint, token) { refreshInventory() }
-    BackHandler(onBack = onClose)
+    WorkspaceBackHandler(onBack = onClose)
 
     fun checkOutdatedPip() {
         if (busy) return
