@@ -790,7 +790,10 @@ private fun WorkspaceFoundation(
                             onClick = { tabletSplitEnabled = !tabletSplitEnabled },
                             contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {\n                                Icon(Icons.Outlined.ViewColumn, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))\n                                Text(if (tabletSplitEnabled) "單窗" else "分割", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)\n                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Outlined.ViewColumn, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                Text(if (tabletSplitEnabled) "單窗" else "分割", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                     listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
@@ -1815,11 +1818,11 @@ private fun EditorPane(
                             onClick = onPauseOrResumeScript,
                             contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
                         ) {
-                            Text(
-                                if (isScriptPaused) "繼續" else "暫停",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Icon(if (isScriptPaused) PlayArrowOutline else PauseOutline, contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                                Text(if (isScriptPaused) "繼續" else "暫停", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
                         }
                     }
                     TextButton(
@@ -1827,12 +1830,14 @@ private fun EditorPane(
                         onClick = onRunOrStopScript,
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
                     ) {
-                        Text(
-                            if (isScriptRunning) "停止" else "執行",
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Icon(if (isScriptRunning) StopOutline else PlayArrowOutline, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                            Text(if (isScriptRunning) "停止" else "執行",
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1)
+                        }
                     }
                 }
                 }
