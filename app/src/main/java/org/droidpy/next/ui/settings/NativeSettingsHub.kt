@@ -116,7 +116,7 @@ fun NativeSettingsHub(
                 }
             )
         },
-        color = MaterialTheme.colorScheme.surface
+        color = Color.Transparent
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(
@@ -129,12 +129,10 @@ fun NativeSettingsHub(
                     modifier = Modifier.weight(1f)
                 )
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 if (maxWidth >= 720.dp) {
                     Row(Modifier.fillMaxSize()) {
                         CategoryList(category, { category = it }, Modifier.width(250.dp).fillMaxHeight())
-                        Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
                         SettingsContent(
                             category, themeOptions, selectedTheme, onThemeChange,
                             sceneOptions, selectedScene, onSceneChange, opacity, onOpacityChange,
@@ -198,16 +196,14 @@ private fun CategoryList(selected: String, onSelect: (String) -> Unit, modifier:
     Column(modifier.verticalScroll(rememberScrollState())) {
         settingsCategories.forEach { item ->
             val active = selected == item
-            Surface(
-                color = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                modifier = Modifier.fillMaxWidth().clickable { onSelect(item) }
+            Row(
+                Modifier.fillMaxWidth().clickable { onSelect(item) }
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(item, Modifier.weight(1f), color = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
-                    Text(if (active) "✓" else "›", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text(item, Modifier.weight(1f), color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                Text(if (active) "✓" else "›", color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            HorizontalDivider(Modifier.padding(start = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
         }
     }
 }
@@ -285,7 +281,6 @@ private fun SettingsContent(
                         TextButton(onClick = { onRenameFile(file) }) { Text("改名") }
                         TextButton(onClick = { onDeleteFile(file) }) { Text("刪除") }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
                 }
             }
             "Python 執行環境" -> {
@@ -323,13 +318,11 @@ private fun SettingsContent(
     Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 @Composable private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.clickable(onClick = onClick)
-    ) {
-        Text(label, Modifier.padding(horizontal = 12.dp, vertical = 9.dp), color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
-    }
+    Text(
+        label,
+        Modifier.clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    )
 }
 @Composable private fun RadioChoice(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -351,5 +344,4 @@ private fun SettingsContent(
         }
         Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
 }
