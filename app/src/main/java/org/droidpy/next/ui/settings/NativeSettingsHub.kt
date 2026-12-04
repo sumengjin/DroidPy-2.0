@@ -93,6 +93,8 @@ fun NativeSettingsHub(
                                 }
                             } else if (direction > 0) {
                                 detailVisible = true
+                            } else {
+                                onClose()
                             }
                             settingsSwipeHandled = true
                             change.consume()
@@ -118,8 +120,11 @@ fun NativeSettingsHub(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("設定", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = onClose) { Text("完成") }
+                Text(
+                    if (isWideLayout || !detailVisible) "設定" else "設定 · $category",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f)
+                )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -144,10 +149,6 @@ fun NativeSettingsHub(
                     CategoryList(category, { category = it; detailVisible = true }, Modifier.fillMaxSize())
                 } else {
                     Column(Modifier.fillMaxSize()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { detailVisible = false }) { Text("‹ 設定分類") }
-                            Text(category, style = MaterialTheme.typography.titleMedium)
-                        }
                         SettingsContent(
                             category, themeOptions, selectedTheme, onThemeChange,
                             sceneOptions, selectedScene, onSceneChange, opacity, onOpacityChange,
