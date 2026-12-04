@@ -27,3 +27,7 @@ The v1.2.42 native workspace persistence, crash-safe editor draft recovery, scri
 1. Restore the editor/terminal workspace and adaptive phone/tablet behavior in native Compose.
 2. Restore project files, settings, logs, browser, themes, and editor tools.
 3. Integrate and validate the existing ARM64 Python/Termux runtime as a separate milestone.
+
+## Python package compatibility
+
+The package compatibility matrix and its current Android-specific limitations are documented in [docs/PACKAGE_COMPATIBILITY.md](docs/PACKAGE_COMPATIBILITY.md). The automated CPython 3.14 Linux smoke suite currently covers 65 of the 74 catalog entries; this is an install/import/API signal, not a claim that all native wheels are Android-compatible.
