@@ -34,7 +34,7 @@ The following entries are intentionally handled through Termux-native packages o
 | `torch` | [Termux python-torch](https://github.com/termux/termux-packages/tree/master/packages/python-torch) | Verify ARM64 runtime, tensor operations, and memory behavior |
 | `torchvision` | [Termux python-torchvision](https://github.com/termux/termux-packages/tree/master/packages/python-torchvision) | Verify exact Torch ABI/version pairing and image operators |
 
-Polars has a [TUR prebuilt package recipe](https://github.com/termux-user-repository/tur/tree/master/tur/python-polars); use the repository package and its matching Android Rust runtime, never a source build on-device.
+Polars has a [TUR prebuilt package recipe](https://github.com/termux-user-repository/tur/tree/master/tur/python-polars), also checked by CI; use the repository package and its matching Android Rust runtime, never a source build on-device.
 
 **Known blocker:** no `scikit-learn` package recipe was found in the current official Termux or TUR package trees. Its Linux wheel smoke test passes, but Android ARM64/Python 3.14 remains unsupported until a compatible prebuilt is available. Keep source compilation disabled.
 
