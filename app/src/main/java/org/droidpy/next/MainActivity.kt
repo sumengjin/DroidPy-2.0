@@ -118,6 +118,7 @@ import org.droidpy.next.ui.scene.NativeAtmosphereSurface
 import org.droidpy.next.ui.layout.DroidPyAdaptiveWorkspace
 import org.droidpy.next.ui.layout.DroidPyWorkspacePane
 import org.droidpy.next.ui.interaction.GestureCoordinator
+import org.droidpy.next.ui.interaction.DoubleBackExitGate
 import org.droidpy.next.ui.interaction.GestureOwner
 import org.droidpy.next.ui.interaction.GesturePolicy
 import androidx.compose.runtime.LaunchedEffect
@@ -133,6 +134,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import android.content.res.Configuration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -960,24 +963,24 @@ private fun WorkspaceFoundation(
         // composable is a top-level function, not a MainActivity member.
         val hostActivity = LocalContext.current as? ComponentActivity
         val appContext = LocalContext.current
-        var lastRootBackPressAt by remember { mutableStateOf(0L) }
+        val rootExitGate = remember { DoubleBackExitGate() }
+        LaunchedEffect(showNewFileDialog, showExamples, showCrawlerBrowser, settingsTool, showSettings, showEditor) {
+            rootExitGate.reset()
+        }
         // Back first closes the active surface / returns from terminal to editor.
         // Only two consecutive Back presses at the root workspace exit the app.
         BackHandler(enabled = true) {
             when {
-                showNewFileDialog -> { showNewFileDialog = false; lastRootBackPressAt = 0L }
-                showExamples -> { showExamples = false; lastRootBackPressAt = 0L }
-                showCrawlerBrowser -> { showCrawlerBrowser = false; lastRootBackPressAt = 0L }
-                settingsTool != null -> { settingsTool = null; lastRootBackPressAt = 0L }
-                showSettings -> { showSettings = false; lastRootBackPressAt = 0L }
-                !isWide && !showEditor -> { showEditor = true; lastRootBackPressAt = 0L }
+                showNewFileDialog -> { showNewFileDialog = false; rootExitGate.reset() }
+                showExamples -> { showExamples = false; rootExitGate.reset() }
+                showCrawlerBrowser -> { showCrawlerBrowser = false; rootExitGate.reset() }
+                settingsTool != null -> { settingsTool = null; rootExitGate.reset() }
+                showSettings -> { showSettings = false; rootExitGate.reset() }
+                !isWide && !showEditor -> { showEditor = true; rootExitGate.reset() }
                 else -> {
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - lastRootBackPressAt in 1..2000L) {
-                        lastRootBackPressAt = 0L
+                    if (rootExitGate.registerBack(SystemClock.elapsedRealtime())) {
                         hostActivity?.moveTaskToBack(true)
                     } else {
-                        lastRootBackPressAt = now
                         android.widget.Toast.makeText(
                             appContext,
                             "再按一次返回鍵即可退出",
@@ -990,7 +993,8 @@ private fun WorkspaceFoundation(
         var navigationDragOwned by remember { mutableStateOf(false) }
         var navigationDragDistance by remember { mutableStateOf(0f) }
         var navigationDragHandled by remember { mutableStateOf(false) }
-        val navigationDragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
+        val navigationDragThreshold = with(LocalDensity.current) { GesturePolicy.NAVIGATION_SWIPE_THRESHOLD_DP.dp.toPx() }
+        val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         Box(
             modifier = Modifier.fillMaxSize().pointerInput(isWide, tabletSplitEnabled, systemBackEdgeWidthPx) {
                 detectHorizontalDragGestures(
@@ -998,7 +1002,7 @@ private fun WorkspaceFoundation(
                         navigationDragDistance = 0f
                         navigationDragHandled = false
                         navigationDragOwned = !GesturePolicy.isSystemBackEdge(start.x, size.width.toFloat(), systemBackEdgeWidthPx) &&
-                            (!isWide || !tabletSplitEnabled) &&
+                            (!isWide || !tabletSplitEnabled || !isLandscape) &&
                             gestureCoordinator.tryAcquire(GestureOwner.WORKSPACE_NAVIGATION)
                     },
                     onHorizontalDrag = { change, delta ->
@@ -1016,12 +1020,9 @@ private fun WorkspaceFoundation(
                             } else if (navigationDragDistance >= navigationDragThreshold && showEditor) {
                                 // Root back-swipes follow the same two-step exit rule as Android Back.
                                 navigationDragHandled = true
-                                val now = SystemClock.elapsedRealtime()
-                                if (now - lastRootBackPressAt in 1..2000L) {
-                                    lastRootBackPressAt = 0L
+                                if (rootExitGate.registerBack(SystemClock.elapsedRealtime())) {
                                     hostActivity?.moveTaskToBack(true)
                                 } else {
-                                    lastRootBackPressAt = now
                                     android.widget.Toast.makeText(
                                         appContext,
                                         "再按一次返回即可退出",
