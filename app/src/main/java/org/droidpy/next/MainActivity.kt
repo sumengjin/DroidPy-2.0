@@ -719,7 +719,9 @@ private fun WorkspaceFoundation(
                             gestureCoordinator.tryAcquire(GestureOwner.WORKSPACE_NAVIGATION)
                     },
                     onHorizontalDrag = { change, delta ->
-                        if (navigationDragOwned && !navigationDragHandled) {
+                        if (navigationDragOwned &&
+                            gestureCoordinator.owns(GestureOwner.WORKSPACE_NAVIGATION) &&
+                            !navigationDragHandled) {
                             navigationDragDistance += delta
                             if (navigationDragDistance <= -navigationDragThreshold && showEditor) {
                                 showEditor = false
