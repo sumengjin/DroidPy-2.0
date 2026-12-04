@@ -1,6 +1,6 @@
 package org.droidpy.next.ui.examples
 
-import androidx.activity.compose.BackHandler
+import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -185,7 +185,7 @@ fun NativeExamplesScreen(
     val categories = listOf("全部", "基礎", "工具", "圖表", "互動", "爬蟲")
     val visible = nativeExamples.filter { category == "全部" || it.category == category }
 
-    BackHandler(onBack = onClose)
+    WorkspaceBackHandler(onBack = onClose)
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize()) {
             Row(
