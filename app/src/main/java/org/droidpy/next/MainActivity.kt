@@ -609,7 +609,6 @@ private fun DroidPyTheme(
 
     // Define the complete semantic palette instead of relying on Material defaults
     // for secondary/unselected controls. Every screen inherits the active preset.
-    val readableMuted = muted
     val outline = readableOutline
     val outlineVariant = readableOutlineVariant
     val onAccent = bestReadableForeground(primary)
@@ -655,11 +654,11 @@ private fun DroidPyTheme(
             background = effectiveBackground,
             onBackground = foreground,
             surface = adaptiveSurface,
-            onSurface = readableThemeForeground(preset.onSurface, adaptiveSurface),
+            onSurface = surfaceForeground,
             surfaceVariant = adaptiveSurface.copy(alpha = 0.96f),
-            onSurfaceVariant = readableMuted,
+            onSurfaceVariant = surfaceMuted,
             surfaceTint = primary,
-            inverseSurface = readableThemeForeground(preset.onSurface, adaptiveSurface),
+            inverseSurface = surfaceForeground,
             inverseOnSurface = adaptiveSurface,
             error = errorColor,
             onError = Color.White,
@@ -1019,6 +1018,21 @@ private fun WorkspaceFoundation(
                     .padding(horizontal = if (isWide) 12.dp else 8.dp, vertical = 0.dp)
             ) {
                 // Global top navigation: settings and destinations share one aligned row.
+                // The entire top toolbar uses one sky-region contrast pair.
+                val topNavigationSamples = workspaceBackgroundSamples(
+                    preset,
+                    listOf(sceneColors.firstOrNull() ?: preset.background),
+                    paneOpacity
+                )
+                val topNavigationAccent = ensureReadableAccentAcross(
+                    preset.primary,
+                    topNavigationSamples,
+                    preset.onBackground
+                )
+                val topNavigationUnselected = readableThemeForegroundAcross(
+                    preset.onSurfaceVariant,
+                    topNavigationSamples
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth().height(40.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1044,21 +1058,6 @@ private fun WorkspaceFoundation(
                             }
                         }
                     }
-                    // The top bar sits over the sky, so calculate its accent against that local scene region.
-                    val topNavigationSamples = workspaceBackgroundSamples(
-                        preset,
-                        listOf(sceneColors.firstOrNull() ?: preset.background),
-                        paneOpacity
-                    )
-                    val topNavigationAccent = ensureReadableAccentAcross(
-                        preset.primary,
-                        topNavigationSamples,
-                        preset.onBackground
-                    )
-                    val topNavigationUnselected = readableThemeForegroundAcross(
-                        preset.onSurfaceVariant,
-                        topNavigationSamples
-                    )
                     listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
                         val selected = when (index) {
                             0 -> showEditor
