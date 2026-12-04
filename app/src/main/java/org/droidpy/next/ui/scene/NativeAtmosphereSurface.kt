@@ -208,7 +208,7 @@ private class CompatibleEglConfigChooser : GLSurfaceView.EGLConfigChooser {
     }
 }
 
-private const val FRAME_INTERVAL_MS = 33L // approximately 30 FPS
+private const val FRAME_INTERVAL_MS = 66L // 15 FPS: ambience only, leave GPU headroom for the editor and terminal
 
 private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     @Volatile private var season = initialSeason.coerceIn(0, 4)
@@ -221,11 +221,6 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     private var lastClockSecond = -1L
     private var cachedSolarHour = 12f
     private var cachedActiveSeason = initialSeason.coerceIn(0, 4)
-    private val sakuraLayer = NativeSakuraPetalLayer()
-    private val mapleLayer = NativeMapleLeafLayer()
-    private val weatherLayer = NativeWeatherLayer()
-    private val waterLayer = NativeWaterLayer()
-    private val mistLayer = NativeMistLayer()
     private val viewport = IntArray(4)
     private lateinit var vertices: FloatBuffer
 
@@ -268,11 +263,6 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         vertices = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().apply { put(data); position(0) }
         startedAt = System.nanoTime()
-        safeLayerInit("sakura") { sakuraLayer.onSurfaceCreated() }
-        safeLayerInit("maple") { mapleLayer.onSurfaceCreated() }
-        safeLayerInit("weather") { weatherLayer.onSurfaceCreated() }
-        safeLayerInit("water") { waterLayer.onSurfaceCreated() }
-        safeLayerInit("mist") { mistLayer.onSurfaceCreated() }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -305,29 +295,6 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         GLES20.glVertexAttribPointer(position, 2, GLES20.GL_FLOAT, false, 8, vertices)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(position)
-        val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000f
-        val aspect = viewport[2].toFloat() / maxOf(viewport[3], 1).toFloat()
-        safeLayerDraw("water") { waterLayer.draw(elapsed, aspect) }
-        safeLayerDraw("mist") { mistLayer.draw(elapsed, aspect) }
-        safeLayerDraw("sakura") { sakuraLayer.draw(elapsed, cachedActiveSeason, aspect) }
-        safeLayerDraw("maple") { mapleLayer.draw(elapsed, cachedActiveSeason, aspect) }
-        safeLayerDraw("weather") { weatherLayer.draw(elapsed, cachedActiveSeason, aspect) }
-    }
-
-    private fun safeLayerInit(name: String, block: () -> Unit) {
-        try {
-            block()
-        } catch (error: Throwable) {
-            android.util.Log.e("DroidPyAtmosphere", "Optional $name layer initialization failed; keeping workspace available.", error)
-        }
-    }
-
-    private fun safeLayerDraw(name: String, block: () -> Unit) {
-        try {
-            block()
-        } catch (error: Throwable) {
-            android.util.Log.e("DroidPyAtmosphere", "Optional $name layer draw failed; skipping this frame.", error)
-        }
     }
 
     private fun compileShader(type: Int, source: String): Int {
@@ -377,7 +344,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
             float fbm(vec2 p) {
                 float v = 0.0;
                 float a = 0.55;
-                for (int i = 0; i < 4; i++) {
+                for (int i = 0; i < 2; i++) {
                     v += noise(p) * a;
                     p = p * 2.03 + vec2(17.1, 9.2);
                     a *= 0.48;
