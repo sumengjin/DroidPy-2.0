@@ -114,6 +114,7 @@ import org.droidpy.next.ui.layout.DroidPyAdaptiveWorkspace
 import org.droidpy.next.ui.layout.DroidPyWorkspacePane
 import org.droidpy.next.ui.interaction.GestureCoordinator
 import org.droidpy.next.ui.interaction.GestureOwner
+import org.droidpy.next.ui.interaction.GesturePolicy
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -881,29 +882,36 @@ private fun WorkspaceFoundation(
     }
 
     BoxWithAdaptiveLayout { isWide ->
-        BackHandler(
-            enabled = showNewFileDialog || showCrawlerBrowser || showExamples || showSettings || (!isWide && !showEditor),
-            onBack = {
-                when {
-                    showNewFileDialog -> showNewFileDialog = false
-                    showExamples -> showExamples = false
-                    showCrawlerBrowser -> showCrawlerBrowser = false
-                    showSettings -> showSettings = false
-                    !isWide && !showEditor -> showEditor = true
-                }
+        val systemBackEdgeWidthPx = with(LocalDensity.current) {
+            GesturePolicy.EDGE_BACK_WIDTH_DP.dp.toPx()
+        }
+        // Keep a root callback active so Android's native edge-back gesture has
+        // an explicit destination even on the main editor/terminal workspace.
+        // More deeply composed screens register their own callbacks and handle
+        // their local back stack first.
+        BackHandler(enabled = true) {
+            when {
+                showNewFileDialog -> showNewFileDialog = false
+                showExamples -> showExamples = false
+                showCrawlerBrowser -> showCrawlerBrowser = false
+                settingsTool != null -> settingsTool = null
+                showSettings -> showSettings = false
+                !isWide && !showEditor -> showEditor = true
+                else -> this@MainActivity.finish()
             }
-        )
+        }
         var navigationDragOwned by remember { mutableStateOf(false) }
         var navigationDragDistance by remember { mutableStateOf(0f) }
         var navigationDragHandled by remember { mutableStateOf(false) }
         val navigationDragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
         Box(
-            modifier = Modifier.fillMaxSize().pointerInput(isWide, tabletSplitEnabled) {
+            modifier = Modifier.fillMaxSize().pointerInput(isWide, tabletSplitEnabled, systemBackEdgeWidthPx) {
                 detectHorizontalDragGestures(
-                    onDragStart = {
+                    onDragStart = { start ->
                         navigationDragDistance = 0f
                         navigationDragHandled = false
-                        navigationDragOwned = (!isWide || !tabletSplitEnabled) &&
+                        navigationDragOwned = !GesturePolicy.isSystemBackEdge(start.x, size.width.toFloat(), systemBackEdgeWidthPx) &&
+                            (!isWide || !tabletSplitEnabled) &&
                             gestureCoordinator.tryAcquire(GestureOwner.WORKSPACE_NAVIGATION)
                     },
                     onHorizontalDrag = { change, delta ->

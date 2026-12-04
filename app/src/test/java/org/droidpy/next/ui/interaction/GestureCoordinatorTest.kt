@@ -7,6 +7,13 @@ import org.junit.Test
 
 class GestureCoordinatorTest {
     @Test
+    fun androidSystemBackEdgesAreReservedFromWorkspaceSwipes() {
+        assertTrue(GesturePolicy.isSystemBackEdge(12f, 1000f, 24f))
+        assertTrue(GesturePolicy.isSystemBackEdge(988f, 1000f, 24f))
+        assertFalse(GesturePolicy.isSystemBackEdge(500f, 1000f, 24f))
+    }
+
+    @Test
     fun overlayPreemptsDividerAndDividerCannotReleaseOverlay() {
         val coordinator = GestureCoordinator()
         assertTrue(coordinator.tryAcquire(GestureOwner.TABLET_DIVIDER))

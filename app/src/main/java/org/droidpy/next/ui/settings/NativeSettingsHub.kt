@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import org.droidpy.next.ui.interaction.GestureCoordinator
 import org.droidpy.next.ui.interaction.GestureOwner
+import org.droidpy.next.ui.interaction.GesturePolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -55,6 +56,7 @@ fun NativeSettingsHub(
     var fileName by remember { mutableStateOf("") }
     val isWideLayout = LocalConfiguration.current.screenWidthDp >= 720
     val swipeThreshold = with(LocalDensity.current) { 64.dp.toPx() }
+    val systemBackEdgeWidthPx = with(LocalDensity.current) { GesturePolicy.EDGE_BACK_WIDTH_DP.dp.toPx() }
     var settingsSwipeOwned by remember { mutableStateOf(false) }
     var settingsSwipeDistance by remember { mutableStateOf(0f) }
     var settingsSwipeHandled by remember { mutableStateOf(false) }
@@ -64,12 +66,13 @@ fun NativeSettingsHub(
     }
 
     Surface(
-        modifier.fillMaxSize().pointerInput(gestureCoordinator, isWideLayout, detailVisible, category) {
+        modifier.fillMaxSize().pointerInput(gestureCoordinator, isWideLayout, detailVisible, category, systemBackEdgeWidthPx) {
             detectHorizontalDragGestures(
-                onDragStart = {
+                onDragStart = { start ->
                     settingsSwipeDistance = 0f
                     settingsSwipeHandled = false
-                    settingsSwipeOwned = gestureCoordinator.tryAcquire(GestureOwner.SETTINGS_NAVIGATION)
+                    settingsSwipeOwned = !GesturePolicy.isSystemBackEdge(start.x, size.width.toFloat(), systemBackEdgeWidthPx) &&
+                        gestureCoordinator.tryAcquire(GestureOwner.SETTINGS_NAVIGATION)
                 },
                 onHorizontalDrag = { change, delta ->
                     if (settingsSwipeOwned &&

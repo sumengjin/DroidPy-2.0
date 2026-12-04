@@ -19,6 +19,10 @@ object GesturePolicy {
     const val LONG_PRESS_DELAY_MS = 480L
     const val DOUBLE_TAP_DELAY_MS = 300L
     const val EDGE_BACK_WIDTH_DP = 24f
+
+    /** True when a horizontal drag begins in Android's reserved system-back edge region. */
+    fun isSystemBackEdge(startX: Float, containerWidth: Float, edgeWidthPx: Float): Boolean =
+        startX <= edgeWidthPx || startX >= containerWidth - edgeWidthPx
     const val MINIMUM_TOUCH_TARGET_DP = 48
 }
 
