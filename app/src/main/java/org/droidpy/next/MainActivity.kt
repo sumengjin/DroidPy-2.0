@@ -456,7 +456,7 @@ private fun DroidPyTheme(
     content: @Composable () -> Unit
 ) {
     val effectiveBackground = adaptiveWorkspaceBackground(preset, sceneColors, paneTransparency)
-    val effectiveLight = colorLuminance(effectiveBackground) >= 0.48f
+    val effectiveLight = colorLuminance(effectiveBackground) >= 0.179f
     val foreground = bestReadableForeground(effectiveBackground)
     val muted = compositeColor(foreground, effectiveBackground, 0.76f)
     val primary = ensureReadableAccent(preset.primary, effectiveBackground)
@@ -505,11 +505,11 @@ private fun DroidPyTheme(
             primaryContainer = primary.copy(alpha = 0.24f),
             onPrimaryContainer = bestReadableForeground(primary),
             secondary = secondary,
-            onSecondary = onAccent,
+            onSecondary = bestReadableForeground(secondary),
             secondaryContainer = secondary.copy(alpha = 0.20f),
             onSecondaryContainer = bestReadableForeground(adaptiveSurface),
             tertiary = secondary,
-            onTertiary = onAccent,
+            onTertiary = bestReadableForeground(secondary),
             background = effectiveBackground,
             onBackground = foreground,
             surface = adaptiveSurface,
@@ -541,7 +541,7 @@ private fun WorkspaceFoundation(
     termuxRuntimeStatus: String,
     onShareCrashReport: () -> Unit
 ) {
-    val effectiveLight = colorLuminance(adaptiveWorkspaceBackground(preset, scenePreset.colors, paneOpacity)) >= 0.48f
+    val effectiveLight = colorLuminance(adaptiveWorkspaceBackground(preset, scenePreset.colors, paneOpacity)) >= 0.179f
     val defaultSource = "# 歡迎使用 DroidPy ${org.droidpy.next.BuildConfig.VERSION_NAME}\n\nprint(\"Hello, DroidPy!\")"
     val appContext = LocalContext.current
     val workspaceSession = remember(appContext) { NativeWorkspaceSession(appContext) }
