@@ -321,7 +321,7 @@ class MainActivity : ComponentActivity() {
                 } ?: ScenePreset.AUTO)
             }
             var paneOpacity by remember { mutableStateOf(preferences.getFloat("paper_opacity_percent", 18f)) }
-            DroidPyTheme(selectedTheme) {
+            DroidPyTheme(selectedTheme, paneOpacity, scenePreset.colors) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = Color.Transparent,
@@ -398,27 +398,118 @@ private fun DroidPyActionButton(
     )
 }
 
+private fun colorLuminance(color: Color): Float {
+    fun channel(value: Float): Float = if (value <= 0.04045f) value / 12.92f else kotlin.math.pow((value + 0.055f) / 1.055f, 2.4f)
+    return 0.2126f * channel(color.red) + 0.7152f * channel(color.green) + 0.0722f * channel(color.blue)
+}
+
+private fun compositeColor(foreground: Color, background: Color, alpha: Float): Color {
+    val a = alpha.coerceIn(0f, 1f)
+    return Color(
+        red = foreground.red * a + background.red * (1f - a),
+        green = foreground.green * a + background.green * (1f - a),
+        blue = foreground.blue * a + background.blue * (1f - a),
+        alpha = 1f
+    )
+}
+
+private fun contrastRatio(a: Color, b: Color): Float {
+    val first = colorLuminance(a)
+    val second = colorLuminance(b)
+    val lighter = maxOf(first, second)
+    val darker = minOf(first, second)
+    return (lighter + 0.05f) / (darker + 0.05f)
+}
+
+private fun bestReadableForeground(background: Color): Color =
+    if (contrastRatio(Color.White, background) >= contrastRatio(Color.Black, background)) Color.White else Color(0xFF101318)
+
+private fun ensureReadableAccent(accent: Color, background: Color): Color {
+    if (contrastRatio(accent, background) >= 4.5f) return accent
+    val target = bestReadableForeground(background)
+    var low = 0f
+    var high = 1f
+    repeat(18) {
+        val amount = (low + high) / 2f
+        val candidate = compositeColor(target, accent, amount)
+        if (contrastRatio(candidate, background) >= 4.5f) high = amount else low = amount
+    }
+    return compositeColor(target, accent, high)
+}
+
+private fun adaptiveWorkspaceBackground(preset: ThemePreset, sceneColors: List<Color>, transparency: Float): Color {
+    val backdrop = if (sceneColors.isEmpty()) preset.background else Color(
+        red = sceneColors.map { it.red }.average().toFloat(),
+        green = sceneColors.map { it.green }.average().toFloat(),
+        blue = sceneColors.map { it.blue }.average().toFloat(),
+        alpha = 1f
+    )
+    val paperOpacity = 1f - transparency.coerceIn(0f, 100f) / 100f
+    return compositeColor(preset.surface, backdrop, paperOpacity)
+}
+
 @Composable
-private fun DroidPyTheme(preset: ThemePreset, content: @Composable () -> Unit) {
+private fun DroidPyTheme(
+    preset: ThemePreset,
+    paneTransparency: Float,
+    sceneColors: List<Color>,
+    content: @Composable () -> Unit
+) {
+    val effectiveBackground = adaptiveWorkspaceBackground(preset, sceneColors, paneTransparency)
+    val effectiveLight = colorLuminance(effectiveBackground) >= 0.48f
+    val foreground = bestReadableForeground(effectiveBackground)
+    val muted = compositeColor(effectiveBackground, foreground, 0.76f)
+    val primary = ensureReadableAccent(preset.primary, effectiveBackground)
+    val secondary = ensureReadableAccent(preset.secondary, effectiveBackground)
+    val adaptiveSurface = if (effectiveLight) Color(0xFFFAFAFC) else Color(0xFF141821)
+    val readableOutline = compositeColor(adaptiveSurface, foreground, 0.30f)
+    val readableOutlineVariant = compositeColor(adaptiveSurface, foreground, 0.17f)
+
     // Define the complete semantic palette instead of relying on Material defaults
     // for secondary/unselected controls. Every screen inherits the active preset.
-    val readableMuted = preset.onSurface.copy(alpha = 0.84f)
-    val outline = preset.onSurface.copy(alpha = 0.38f)
-    val outlineVariant = preset.onSurface.copy(alpha = 0.20f)
-    val onAccent = Color(0xFFFFFFFF)
-    val errorColor = if (preset.light) Color(0xFFB3261E) else Color(0xFFFFB4AB)
-    val common = if (preset.light) {
+    val readableMuted = muted
+    val outline = readableOutline
+    val outlineVariant = readableOutlineVariant
+    val onAccent = bestReadableForeground(primary)
+    val errorColor = if (effectiveLight) Color(0xFFB3261E) else Color(0xFFFFB4AB)
+    val common = if (effectiveLight) {
         lightColorScheme(
+            primary = primary,
+            onPrimary = onAccent,
+            primaryContainer = primary.copy(alpha = 0.18f),
+            onPrimaryContainer = preset.onSurface,
+            secondary = secondary,
+            onSecondary = preset.onSurface,
+            secondaryContainer = secondary.copy(alpha = 0.22f),
+            onSecondaryContainer = preset.onSurface,
+            tertiary = secondary,
+            onTertiary = preset.onSurface,
+            background = effectiveBackground,
+            onBackground = foreground,
+            surface = adaptiveSurface,
+            onSurface = foreground,
+            surfaceVariant = adaptiveSurface.copy(alpha = 0.96f),
+            onSurfaceVariant = readableMuted,
+            surfaceTint = primary,
+            inverseSurface = preset.onSurface,
+            inverseOnSurface = preset.surface,
+            error = errorColor,
+            onError = Color.White,
+            outline = outline,
+            outlineVariant = outlineVariant
+        )
+    } else {
+        darkColorScheme(
             primary = preset.primary,
             onPrimary = onAccent,
-            primaryContainer = preset.primary.copy(alpha = 0.18f),
+            primaryContainer = primary.copy(alpha = 0.24f),
             onPrimaryContainer = preset.onSurface,
             secondary = preset.secondary,
-            onSecondary = preset.onSurface,
-            secondaryContainer = preset.secondary.copy(alpha = 0.22f),
+            onSecondary = onAccent,
+            secondaryContainer = secondary.copy(alpha = 0.20f),
             onSecondaryContainer = preset.onSurface,
             tertiary = preset.secondary,
-            onTertiary = preset.onSurface,
+            onTertiary = onAccent,
             background = preset.background,
             onBackground = preset.onBackground,
             surface = preset.surface,
@@ -430,32 +521,6 @@ private fun DroidPyTheme(preset: ThemePreset, content: @Composable () -> Unit) {
             inverseOnSurface = preset.surface,
             error = errorColor,
             onError = Color.White,
-            outline = outline,
-            outlineVariant = outlineVariant
-        )
-    } else {
-        darkColorScheme(
-            primary = preset.primary,
-            onPrimary = Color(0xFF17131A),
-            primaryContainer = preset.primary.copy(alpha = 0.24f),
-            onPrimaryContainer = preset.onSurface,
-            secondary = preset.secondary,
-            onSecondary = Color(0xFF17131A),
-            secondaryContainer = preset.secondary.copy(alpha = 0.20f),
-            onSecondaryContainer = preset.onSurface,
-            tertiary = preset.secondary,
-            onTertiary = Color(0xFF17131A),
-            background = preset.background,
-            onBackground = preset.onBackground,
-            surface = preset.surface,
-            onSurface = preset.onSurface,
-            surfaceVariant = preset.surface.copy(alpha = 0.94f),
-            onSurfaceVariant = readableMuted,
-            surfaceTint = preset.primary,
-            inverseSurface = preset.onSurface,
-            inverseOnSurface = preset.surface,
-            error = errorColor,
-            onError = Color(0xFF601410),
             outline = outline,
             outlineVariant = outlineVariant
         )
@@ -852,7 +917,7 @@ private fun WorkspaceFoundation(
                             editorTabSize = editorTabSize,
                             editorSymbolBar = editorSymbolBar,
                             symbolsAtBottom = isWide,
-                            syntaxPalette = preset.syntax,
+                            syntaxPalette = preset.syntaxFor(effectiveLight),
                             isScriptRunning = isRunning,
                             isScriptPaused = isPaused,
                             showExecutionControls = !isWide,
