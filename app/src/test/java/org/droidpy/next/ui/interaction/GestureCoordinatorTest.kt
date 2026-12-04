@@ -7,6 +7,25 @@ import org.junit.Test
 
 class GestureCoordinatorTest {
     @Test
+    fun doubleBackExitRequiresTwoPressesWithinWindowAndResetsAfterExit() {
+        val gate = DoubleBackExitGate(timeoutMs = 2_000L)
+        assertFalse(gate.registerBack(10_000L))
+        assertTrue(gate.registerBack(11_500L))
+        assertFalse(gate.registerBack(12_000L))
+        assertFalse(gate.registerBack(14_100L))
+        assertTrue(gate.registerBack(15_000L))
+    }
+
+    @Test
+    fun explicitResetCancelsPendingDoubleBackExit() {
+        val gate = DoubleBackExitGate()
+        assertFalse(gate.registerBack(100L))
+        gate.reset()
+        assertFalse(gate.registerBack(200L))
+        assertTrue(gate.registerBack(300L))
+    }
+
+    @Test
     fun androidSystemBackEdgesAreReservedFromWorkspaceSwipes() {
         assertTrue(GesturePolicy.isSystemBackEdge(12f, 1000f, 24f))
         assertTrue(GesturePolicy.isSystemBackEdge(988f, 1000f, 24f))
