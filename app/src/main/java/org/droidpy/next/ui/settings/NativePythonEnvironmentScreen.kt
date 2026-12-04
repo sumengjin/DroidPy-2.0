@@ -1,6 +1,6 @@
 package org.droidpy.next.ui.settings
 
-import androidx.activity.compose.BackHandler
+import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -75,7 +75,7 @@ fun NativePythonEnvironmentScreen(
     }
 
     LaunchedEffect(endpoint, token) { refresh() }
-    BackHandler(onBack = onClose)
+    WorkspaceBackHandler(onBack = onClose)
 
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
