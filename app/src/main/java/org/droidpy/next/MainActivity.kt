@@ -490,7 +490,9 @@ private fun sceneColorsForSolarTime(scenePreset: ScenePreset, now: LocalDateTime
         return t * t * (3f - 2f * t)
     }
     val daylight = smooth(4.8f, 8.2f, hour) * (1f - smooth(16.8f, 20.8f, hour))
-    val twilight = maxOf(1f - smooth(4.8f, 8.8f, hour), smooth(16.2f, 20.4f, hour))
+    val dawn = (1f - smooth(4.8f, 8.8f, hour)) * smooth(3.5f, 5.5f, hour)
+    val dusk = smooth(16.2f, 20.4f, hour) * (1f - smooth(20.4f, 22.0f, hour))
+    val twilight = maxOf(dawn, dusk)
     val night = 1f - daylight
     val nightTones = listOf(
         Color(0xFF081327), Color(0xFF192338),

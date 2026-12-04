@@ -382,7 +382,9 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 float aspect = uResolution.x / max(uResolution.y, 1.0);
                 float hour = uSolarHour;
                 float daylight = smoothstep(4.8, 8.2, hour) * (1.0 - smoothstep(16.8, 20.8, hour));
-                float twilight = max(1.0 - smoothstep(4.8, 8.8, hour), smoothstep(16.2, 20.4, hour));
+                float dawn = (1.0 - smoothstep(4.8, 8.8, hour)) * smoothstep(3.5, 5.5, hour);
+                float dusk = smoothstep(16.2, 20.4, hour) * (1.0 - smoothstep(20.4, 22.0, hour));
+                float twilight = max(dawn, dusk);
                 float night = 1.0 - daylight;
                 float sunHeight = sin((hour - 6.0) * 0.261799);
                 vec3 nightZenith = vec3(0.012, 0.022, 0.055);
