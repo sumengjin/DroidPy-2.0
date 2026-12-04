@@ -44,7 +44,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -1992,43 +1991,6 @@ private fun RuntimeTerminalPane(
             onPauseOrResumeScript = onPauseOrResumeScript,
             showExecutionControls = showExecutionControls
         )
-    }
-}
-
-@Composable
-private fun TerminalPane(
-    terminal: String,
-    command: String,
-    onCommandChange: (String) -> Unit,
-    opacity: Float,
-    modifier: Modifier = Modifier
-) {
-    WorkspacePane(title = "終端機", opacity = opacity, modifier = modifier) {
-        Column(modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(terminal, modifier = Modifier.weight(1f).fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.94f),
-                style = MaterialTheme.typography.bodyMedium)
-            BasicTextField(
-                value = command,
-                onValueChange = onCommandChange,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurface
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                decorationBox = { innerTextField ->
-                    Box {
-                        if (command.isEmpty()) {
-                            Text("輸入指令…", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.48f))
-                        }
-                        innerTextField()
-                    }
-                }
-            )
-        }
     }
 }
 
