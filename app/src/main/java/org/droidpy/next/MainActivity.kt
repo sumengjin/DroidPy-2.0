@@ -70,6 +70,10 @@ import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.Undo
