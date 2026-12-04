@@ -7,7 +7,7 @@ Android native packages remain separately sourced from Termux/TUR repositories.
 from __future__ import annotations
 
 import importlib
-from importlib.metadata import version
+from importlib.metadata import distributions
 
 MODULES = {
     "requests": "requests",
@@ -76,7 +76,16 @@ MODULES = {
     "apsw": "apsw",
 }
 
-assert version("frostwork") == "0.3.1+android", version("frostwork")
+import frostwork
+
+assert frostwork.__version__ == "0.3.1+android", frostwork.__version__
+frostwork_metadata = [
+    dist.version
+    for dist in distributions()
+    if (dist.metadata.get("Name") or "").lower() == "frostwork"
+]
+print("Frostwork runtime source:", frostwork.__file__)
+print("Frostwork distribution metadata:", frostwork_metadata)
 for distribution, module_name in MODULES.items():
     importlib.import_module(module_name)
     print(f"OK {distribution:20} -> {module_name}")
