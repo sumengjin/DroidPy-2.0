@@ -3,12 +3,18 @@ package org.droidpy.next.ui.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import org.droidpy.next.ui.interaction.GestureCoordinator
+import org.droidpy.next.ui.interaction.GestureOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -36,6 +42,7 @@ fun NativeSettingsHub(
     onOpenTerminal: () -> Unit, onOpenPackageManager: () -> Unit,
     onOpenPythonEnvironment: () -> Unit, onOpenStorageManager: () -> Unit,
     onOpenAbout: () -> Unit, onClose: () -> Unit,
+    gestureCoordinator: GestureCoordinator,
     modifier: Modifier = Modifier
 ) {
     var category by remember(initialCategory) {
@@ -46,12 +53,66 @@ fun NativeSettingsHub(
     var renameTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
     var deleteTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
     var fileName by remember { mutableStateOf("") }
+    val isWideLayout = LocalConfiguration.current.screenWidthDp >= 720
+    val swipeThreshold = with(LocalDensity.current) { 64.dp.toPx() }
+    var settingsSwipeOwned by remember { mutableStateOf(false) }
+    var settingsSwipeDistance by remember { mutableStateOf(0f) }
+    var settingsSwipeHandled by remember { mutableStateOf(false) }
 
     BackHandler {
-        if (detailVisible) detailVisible = false else onClose()
+        if (!isWideLayout && detailVisible) detailVisible = false else onClose()
     }
 
-    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    Surface(
+        modifier.fillMaxSize().pointerInput(gestureCoordinator, isWideLayout, detailVisible, category) {
+            detectHorizontalDragGestures(
+                onDragStart = {
+                    settingsSwipeDistance = 0f
+                    settingsSwipeHandled = false
+                    settingsSwipeOwned = gestureCoordinator.tryAcquire(GestureOwner.SETTINGS_NAVIGATION)
+                },
+                onHorizontalDrag = { change, delta ->
+                    if (settingsSwipeOwned &&
+                        gestureCoordinator.owns(GestureOwner.SETTINGS_NAVIGATION) &&
+                        !settingsSwipeHandled
+                    ) {
+                        settingsSwipeDistance += delta
+                        if (kotlin.math.abs(settingsSwipeDistance) >= swipeThreshold) {
+                            val direction = if (settingsSwipeDistance < 0f) 1 else -1
+                            if (isWideLayout) {
+                                val next = (settingsCategories.indexOf(category) + direction)
+                                    .coerceIn(0, settingsCategories.lastIndex)
+                                category = settingsCategories[next]
+                            } else if (detailVisible) {
+                                if (direction < 0) {
+                                    val next = (settingsCategories.indexOf(category) + 1)
+                                        .coerceIn(0, settingsCategories.lastIndex)
+                                    category = settingsCategories[next]
+                                } else {
+                                    detailVisible = false
+                                }
+                            } else if (direction > 0) {
+                                detailVisible = true
+                            }
+                            settingsSwipeHandled = true
+                            change.consume()
+                        } else {
+                            change.consume()
+                        }
+                    }
+                },
+                onDragEnd = {
+                    if (settingsSwipeOwned) gestureCoordinator.release(GestureOwner.SETTINGS_NAVIGATION)
+                    settingsSwipeOwned = false
+                },
+                onDragCancel = {
+                    if (settingsSwipeOwned) gestureCoordinator.release(GestureOwner.SETTINGS_NAVIGATION)
+                    settingsSwipeOwned = false
+                }
+            )
+        },
+        color = MaterialTheme.colorScheme.surface
+    ) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
