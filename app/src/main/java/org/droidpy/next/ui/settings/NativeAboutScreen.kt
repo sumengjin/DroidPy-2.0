@@ -1,6 +1,6 @@
 package org.droidpy.next.ui.settings
 
-import androidx.activity.compose.BackHandler
+import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -17,7 +17,7 @@ fun NativeAboutScreen(
     modifier: Modifier = Modifier
 ) {
     val zh = locale.startsWith("zh")
-    BackHandler(onBack = onClose)
+    WorkspaceBackHandler(onBack = onClose)
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.fillMaxSize().padding(20.dp),
