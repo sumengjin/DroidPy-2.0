@@ -20,17 +20,23 @@ This is **Linux/Python API coverage**, not proof that every native wheel is ABI-
 
 ## Not yet included in the Linux smoke set
 
-| Catalog entry | Why separate validation is required |
-|---|---|
-| `ffmpeg` | Termux system binary and codec/runtime validation |
-| `clang` | Termux toolchain package and executable validation |
-| `cmake` | Termux build-system package validation |
-| `git` | Termux executable and TLS integration validation |
-| `sqlite3-cli` | Termux system executable validation |
-| `jq` | Termux system executable validation |
-| `tflite-runtime` | Android ARM64 native runtime / delegate validation |
-| `torch` | Large Android-native machine-learning runtime |
-| `torchvision` | Must match the Android Torch build and ABI |
+The following entries are intentionally handled through Termux-native packages or system binaries rather than PyPI wheel tests. Their upstream build recipes exist, but the published ARM64 package and actual runtime behavior still need to be checked on an Android device.
+
+| Catalog entry | Prebuilt source recipe | Remaining validation |
+|---|---|---|
+| `ffmpeg` | [Termux ffmpeg](https://github.com/termux/termux-packages/tree/master/packages/ffmpeg) | Install from Termux and exercise codecs / subprocess |
+| `clang` | [Termux libllvm clang subpackage](https://github.com/termux/termux-packages/tree/master/packages/libllvm) | Verify compiler, linker, and Python native-build toolchain |
+| `cmake` | [Termux cmake](https://github.com/termux/termux-packages/tree/master/packages/cmake) | Verify configure/generate and native build integration |
+| `git` | [Termux git](https://github.com/termux/termux-packages/tree/master/packages/git) | Verify executable, TLS, and repository operations |
+| `sqlite3-cli` | [Termux libsqlite / sqlite subpackage](https://github.com/termux/termux-packages/tree/master/packages/libsqlite) | Verify CLI binary and Python SQLite linkage |
+| `jq` | [Termux jq](https://github.com/termux/termux-packages/tree/master/packages/jq) | Verify executable and JSON processing |
+| `tflite-runtime` | [Termux python-tflite-runtime](https://github.com/termux/termux-packages/tree/master/packages/python-tflite-runtime) | Verify ARM64 runtime, delegates, and model inference |
+| `torch` | [Termux python-torch](https://github.com/termux/termux-packages/tree/master/packages/python-torch) | Verify ARM64 runtime, tensor operations, and memory behavior |
+| `torchvision` | [Termux python-torchvision](https://github.com/termux/termux-packages/tree/master/packages/python-torchvision) | Verify exact Torch ABI/version pairing and image operators |
+
+Polars has a [TUR prebuilt package recipe](https://github.com/termux-user-repository/tur/tree/master/tur/python-polars); use the repository package and its matching Android Rust runtime, never a source build on-device.
+
+**Known blocker:** no `scikit-learn` package recipe was found in the current official Termux or TUR package trees. Its Linux wheel smoke test passes, but Android ARM64/Python 3.14 remains unsupported until a compatible prebuilt is available. Keep source compilation disabled.
 
 ## Android-specific constraints
 
