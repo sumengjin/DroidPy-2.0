@@ -997,12 +997,12 @@ private fun WorkspaceFoundation(
         val navigationDragThreshold = with(LocalDensity.current) { GesturePolicy.NAVIGATION_SWIPE_THRESHOLD_DP.dp.toPx() }
         val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         Box(
-            modifier = Modifier.fillMaxSize().pointerInput(isWide, tabletSplitEnabled, systemBackEdgeWidthPx, isLandscape) {
+            modifier = Modifier.fillMaxSize().pointerInput(isWide, tabletSplitEnabled, systemBackEdgeWidthPx, isLandscape, useLandscapeSplit) {
                 detectHorizontalDragGestures(
                     onDragStart = { start ->
                         navigationDragDistance = 0f
                         navigationDragHandled = false
-                        navigationDragOwned = !GesturePolicy.isSystemBackEdge(start.x, size.width.toFloat(), systemBackEdgeWidthPx) &&
+                        navigationDragOwned = GesturePolicy.canStartWorkspaceNavigation(start.x, size.width.toFloat(), systemBackEdgeWidthPx) &&
                             !useLandscapeSplit &&
                             gestureCoordinator.tryAcquire(GestureOwner.WORKSPACE_NAVIGATION)
                     },
