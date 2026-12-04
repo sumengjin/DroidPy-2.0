@@ -116,6 +116,7 @@ import org.droidpy.next.ui.examples.NativeExamplesScreen
 import org.droidpy.next.ui.scene.NativeAtmosphereSurface
 import org.droidpy.next.ui.layout.DroidPyAdaptiveWorkspace
 import org.droidpy.next.ui.layout.DroidPyWorkspacePane
+import org.droidpy.next.ui.layout.shouldUseLandscapeSplit
 import org.droidpy.next.ui.interaction.GestureCoordinator
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import org.droidpy.next.ui.interaction.DoubleBackExitGate
@@ -965,7 +966,7 @@ private fun WorkspaceFoundation(
         val appContext = LocalContext.current
         val rootExitGate = remember { DoubleBackExitGate() }
         val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val useLandscapeSplit = isWide && tabletSplitEnabled && isLandscape
+        val useLandscapeSplit = shouldUseLandscapeSplit(isWide, tabletSplitEnabled, isLandscape)
         LaunchedEffect(showNewFileDialog, showExamples, showCrawlerBrowser, settingsTool, showSettings, showEditor) {
             rootExitGate.reset()
         }
