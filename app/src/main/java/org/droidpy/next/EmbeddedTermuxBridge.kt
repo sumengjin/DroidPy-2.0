@@ -826,36 +826,55 @@ class EmbeddedTermuxBridge(
             setExecutable(true, false)
         }
 
-        // Install DroidPy's pure-Python Frostwork fallback into the shared user import path.
-        // A real upstream installation always takes precedence; never overwrite user packages.
+        // Seed the local Frostwork provider ahead of site-packages so w3lib 2.6+
+        // resolves its Python API without downloading or compiling the upstream Rust extension.
+        // A genuinely installed native extension may still be used when one is available.
         try {
             val pythonLibRoots = listOf(File(usrDir, "lib"), File(homeDir, "py_user/lib"))
             val hasNativeFrostwork = pythonLibRoots.any { root ->
                 root.listFiles()?.filter { it.isDirectory && it.name.startsWith("python3.") }
-                    ?.any { File(it, "site-packages/frostwork/__init__.py").isFile } == true
+                    ?.any { pyLib ->
+                        val packageDir = File(pyLib, "site-packages/frostwork")
+                        packageDir.listFiles()?.any { native ->
+                            native.isFile && native.extension.lowercase() in setOf("so", "pyd", "dylib")
+                        } == true
+                    } == true
             }
             val fallbackDir = File(droidLibDir, "frostwork")
             val fallbackInit = File(fallbackDir, "__init__.py")
             val isOurFallback = fallbackInit.isFile &&
                 fallbackInit.readText(Charsets.UTF_8).contains("DroidPy's pure-Python Frostwork compatibility layer")
-            val fallbackMetadata = File(droidLibDir, "frostwork-0.2.2.dist-info")
+            val fallbackMetadata = File(droidLibDir, "frostwork-0.3.1+android.dist-info")
             val metadataFile = File(fallbackMetadata, "METADATA")
             val isOurFallbackMetadata = metadataFile.isFile &&
                 metadataFile.readText(Charsets.UTF_8).contains("DroidPy pure-Python Android compatibility implementation")
+            val legacyMetadata = File(droidLibDir, "frostwork-0.2.2.dist-info")
+            val legacyMetadataFile = File(legacyMetadata, "METADATA")
+            val isOurLegacyMetadata = legacyMetadataFile.isFile &&
+                legacyMetadataFile.readText(Charsets.UTF_8).contains("DroidPy pure-Python Android compatibility implementation")
+
             if (hasNativeFrostwork) {
                 if (isOurFallback) fallbackDir.deleteRecursively()
                 if (isOurFallbackMetadata) fallbackMetadata.deleteRecursively()
+                if (isOurLegacyMetadata) legacyMetadata.deleteRecursively()
             } else if (!fallbackInit.exists() || isOurFallback) {
                 fallbackDir.mkdirs()
-                appContext.assets.open("python/frostwork/__init__.py").use { input ->
-                    fallbackInit.outputStream().use { output -> input.copyTo(output) }
+                listOf("__init__.py", "encoding.py", "engine.py").forEach { moduleName ->
+                    appContext.assets.open("python/frostwork/$moduleName").use { input ->
+                        File(fallbackDir, moduleName).outputStream().use { output -> input.copyTo(output) }
+                    }
                 }
+                if (isOurLegacyMetadata) legacyMetadata.deleteRecursively()
                 fallbackMetadata.mkdirs()
-                appContext.assets.open("python/frostwork-0.2.2.dist-info/METADATA").use { input ->
+                appContext.assets.open("python/frostwork-0.3.1+android.dist-info/METADATA").use { input ->
                     File(fallbackMetadata, "METADATA").outputStream().use { output -> input.copyTo(output) }
                 }
                 File(fallbackMetadata, "top_level.txt").writeText("frostwork\n", Charsets.UTF_8)
                 File(fallbackMetadata, "INSTALLER").writeText("DroidPy\n", Charsets.UTF_8)
+                File(fallbackMetadata, "WHEEL").writeText(
+                    "Wheel-Version: 1.0\nGenerator: DroidPy\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+                    Charsets.UTF_8
+                )
             }
         } catch (error: Exception) {
             android.util.Log.w("DroidPy", "Pure-Python Frostwork fallback seed warning: " + error.message, error)
