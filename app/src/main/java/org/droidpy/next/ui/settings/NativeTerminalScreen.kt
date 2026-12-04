@@ -383,6 +383,7 @@ fun NativeTerminalScreen(
         }
     }
     val terminalViewRef = remember { mutableStateOf<TerminalView?>(null) }
+    var terminalViewReady by remember(bridge) { mutableStateOf(false) }
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
     fun enforceTransparentTerminalBackground(activeSession: TerminalSession?) {
         val terminalView = terminalViewRef.value
@@ -688,7 +689,7 @@ fun NativeTerminalScreen(
                     modifier = Modifier.fillMaxSize()
                         // TerminalView paints an opaque empty canvas before its PTY is attached.
                         // Keep that transient canvas out of the first-frame composition.
-                        .alpha(if (session?.getPid()?.let { it > 0 } == true) 1f else 0f),
+                        .alpha(if (terminalViewReady && session?.getPid()?.let { it > 0 } == true) 1f else 0f),
                     factory = { viewContext ->
                         val terminalView = TerminalView(viewContext, null).apply {
                             setTerminalViewClient(viewClient)
@@ -730,6 +731,7 @@ fun NativeTerminalScreen(
                     return@LaunchedEffect
                 }
                 try {
+                    terminalViewReady = false
                     val created = bridge.createNativeTerminalSession(sessionClient)
                     if (created == null) {
                         errorText = busyLabel
@@ -738,6 +740,10 @@ fun NativeTerminalScreen(
                         terminalView.attachSession(created)
                         enforceTransparentTerminalBackground(created)
                         terminalView.onScreenUpdated()
+                        // Reveal the Android terminal surface only after its PTY is attached
+                        // and the transparent palette has been applied; avoid a one-frame
+                        // empty native canvas flashing above the workspace.
+                        terminalViewReady = created.getPid() > 0
                     }
                 } catch (error: Exception) {
                     errorText = error.message ?: unavailableLabel
