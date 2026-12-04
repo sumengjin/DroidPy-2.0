@@ -44,6 +44,7 @@ jobs:
             packages/python-torch
             packages/python-torchvision
             packages/python-tflite-runtime
+            packages/python-scikit-learn
       - uses: actions/checkout@v4
         with:
           repository: termux-user-repository/tur
@@ -51,6 +52,7 @@ jobs:
           path: tur
           sparse-checkout: |
             tur/python-polars
+            tur/python-scikit-learn
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
