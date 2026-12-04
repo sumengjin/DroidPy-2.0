@@ -30,7 +30,7 @@ object GesturePolicy {
     const val MINIMUM_TOUCH_TARGET_DP = 48
 }
 
-fun resolveGestureAxis(deltaX: Float, deltaY: Float, thresholdPx: Float = GesturePolicy.AXIS_LOCK_SLOP_DP): GestureAxis {
+fun resolveGestureAxis(deltaX: Float, deltaY: Float, thresholdPx: Float): GestureAxis {
     val x = kotlin.math.abs(deltaX)
     val y = kotlin.math.abs(deltaY)
     if (maxOf(x, y) < thresholdPx || x == y) return GestureAxis.UNDETERMINED
