@@ -273,12 +273,8 @@ private fun LegacyTerminalOutputFeed(
                 content.split(Regex("\\n\\s*\\n")).forEach { block ->
                     val isError = Regex("(?i)(traceback|\\berror\\b|exception|failed|fatal)").containsMatchIn(block)
                     val isSystem = Regex("^\\[[0-9]{2}:[0-9]{2}").containsMatchIn(block.trimStart())
-                    val isCommand = block.trimStart().startsWith("\\$ ") || block.trimStart().startsWith(">>> ")
-                    val color = when {
-                        isCommand -> MaterialTheme.colorScheme.primary
-                        block.startsWith("[DroidPy 套件管理]") -> Color(0xFFFFC66D)
-                        else -> MaterialTheme.colorScheme.onSurface
-                    }
+                    // Keep all ordinary terminal output neutral; semantic errors remain distinct.
+                    val color = MaterialTheme.colorScheme.onSurface
                     if (isError) {
                         Surface(color = MaterialTheme.colorScheme.error.copy(alpha = 0.09f),
                             shape = RoundedCornerShape(10.dp)) {
