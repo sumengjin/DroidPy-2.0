@@ -109,7 +109,6 @@ import org.droidpy.next.ui.settings.NativeUpdaterDownloadState
 import org.droidpy.next.ui.settings.NativeSettingsFileItem
 import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
 import org.droidpy.next.ui.examples.NativeExamplesScreen
-import org.droidpy.next.ui.examples.Icons.Outlined.MenuBookMark
 import org.droidpy.next.ui.scene.NativeAtmosphereSurface
 import org.droidpy.next.ui.layout.DroidPyAdaptiveWorkspace
 import org.droidpy.next.ui.layout.DroidPyWorkspacePane
@@ -826,7 +825,7 @@ private fun WorkspaceFoundation(
                             if (isRunning) {
                                 TextButton(onClick = onPauseOrResumeScript,
                                     contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isPaused) PlayArrowOutline else PauseOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp)); Text(if (isPaused) "繼續" else "暫停", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp)); Text(if (isPaused) "繼續" else "暫停", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
                                 }
                             }
                             TextButton(
@@ -834,7 +833,7 @@ private fun WorkspaceFoundation(
                                 onClick = onRunOrStopScript,
                                 contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) StopOutline else PlayArrowOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else "執行", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else "執行", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                             }
                         }
                     }
@@ -1779,25 +1778,25 @@ private fun EditorPane(
                 }
                 IconButton(onClick = { showSearchReplace = true; searchError = "" },
                     modifier = Modifier.size(36.dp)) {
-                    Icon(SearchOutline, contentDescription = "搜尋／取代",
+                    Icon(Icons.Filled.Search, contentDescription = "搜尋／取代",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onOpenExamples, modifier = Modifier.size(36.dp)) {
-                    Icon(BookOpen, contentDescription = "範例", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.MenuBook, contentDescription = "範例", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onNewFile, modifier = Modifier.size(36.dp)) {
-                    Icon(AddOutline, contentDescription = "新增 Python 檔案",
+                    Icon(Icons.Filled.Add, contentDescription = "新增 Python 檔案",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
                     focusRequester.requestFocus()
                     keyboardController?.show()
                 }, modifier = Modifier.size(36.dp)) {
-                    Icon(KeyboardOutline, contentDescription = "鍵盤",
+                    Icon(Icons.Filled.Keyboard, contentDescription = "鍵盤",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onSave, enabled = true, modifier = Modifier.size(36.dp)) {
-                    Icon(SaveOutline, contentDescription = "儲存",
+                    Icon(Icons.Filled.Save, contentDescription = "儲存",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 if (showExecutionControls) {
@@ -1811,7 +1810,7 @@ private fun EditorPane(
                             contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Icon(if (isScriptPaused) PlayArrowOutline else PauseOutline, contentDescription = null,
+                                Icon(if (isScriptPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
                                 Text(if (isScriptPaused) "繼續" else "暫停", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
@@ -1823,7 +1822,7 @@ private fun EditorPane(
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Icon(if (isScriptRunning) StopOutline else PlayArrowOutline, contentDescription = null,
+                            Icon(if (isScriptRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
                             Text(if (isScriptRunning) "停止" else "執行",
                                 fontWeight = FontWeight.SemiBold,
