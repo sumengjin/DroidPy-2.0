@@ -1031,7 +1031,7 @@ private fun WorkspaceFoundation(
                         },
                         modifier = Modifier.size(36.dp)
                     ) {
-                        Icon(Icons.Outlined.Settings, contentDescription = "設定", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Settings, contentDescription = "設定", tint = topNavigationUnselected, modifier = Modifier.size(18.dp))
                     }
                     if (isWide) {
                         DroidPyActionButton(
@@ -1039,21 +1039,25 @@ private fun WorkspaceFoundation(
                             contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(Icons.Outlined.ViewColumn, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                                Text(if (tabletSplitEnabled) "單窗" else "分割", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                                Icon(Icons.Outlined.ViewColumn, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(16.dp))
+                                Text(if (tabletSplitEnabled) "單窗" else "分割", color = topNavigationUnselected, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
                     // The top bar sits over the sky, so calculate its accent against that local scene region.
-                    val topNavigationBackground = adaptiveWorkspaceBackground(
+                    val topNavigationSamples = workspaceBackgroundSamples(
                         preset,
                         listOf(sceneColors.firstOrNull() ?: preset.background),
                         paneOpacity
                     )
-                    val topNavigationAccent = ensureReadableAccent(
+                    val topNavigationAccent = ensureReadableAccentAcross(
                         preset.primary,
-                        topNavigationBackground,
+                        topNavigationSamples,
                         preset.onBackground
+                    )
+                    val topNavigationUnselected = readableThemeForegroundAcross(
+                        preset.onSurfaceVariant,
+                        topNavigationSamples
                     )
                     listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
                         val selected = when (index) {
@@ -1082,9 +1086,9 @@ private fun WorkspaceFoundation(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Icon(when (index) { 0 -> Icons.Outlined.Code; 1 -> Icons.Outlined.Terminal; 2 -> Icons.Outlined.FolderOpen; else -> Icons.Outlined.Language }, contentDescription = null, tint = if (selected) topNavigationAccent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                                Icon(when (index) { 0 -> Icons.Outlined.Code; 1 -> Icons.Outlined.Terminal; 2 -> Icons.Outlined.FolderOpen; else -> Icons.Outlined.Language }, contentDescription = null, tint = if (selected) topNavigationAccent else topNavigationUnselected, modifier = Modifier.size(17.dp))
                                 Text(label,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (selected) topNavigationAccent else topNavigationUnselected,
                                     style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
                         }
@@ -1096,7 +1100,7 @@ private fun WorkspaceFoundation(
                             if (isRunning) {
                                 TextButton(onClick = onPauseOrResumeScript,
                                     contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp)); Text(if (isPaused) "繼續" else "暫停", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isPaused) "繼續" else "暫停", color = topNavigationUnselected, maxLines = 1) }
                                 }
                             }
                             TextButton(
@@ -1104,7 +1108,7 @@ private fun WorkspaceFoundation(
                                 onClick = onRunOrStopScript,
                                 contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else "執行", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else "執行", color = topNavigationUnselected, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                             }
                         }
                     }
