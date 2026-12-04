@@ -7,7 +7,6 @@ import android.graphics.Typeface
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.verticalScroll
@@ -352,7 +351,6 @@ fun NativeTerminalScreen(
     var session by remember(bridge) { mutableStateOf<TerminalSession?>(null) }
     var status by remember(bridge) { mutableStateOf(readyLabel) }
     var errorText by remember(bridge) { mutableStateOf<String?>(null) }
-    var confirmClose by remember { mutableStateOf(false) }
     var showPackageDialog by remember { mutableStateOf(false) }
     var showMoreActions by remember { mutableStateOf(false) }
     var packageTarget by remember { mutableStateOf("") }
@@ -487,13 +485,6 @@ fun NativeTerminalScreen(
             override fun logStackTrace(tag: String, e: Exception) {}
         }
     }
-
-    fun requestClose() {
-        val current = session
-        if (current != null && current.getPid() > 0) confirmClose = true else onClose()
-    }
-
-    BackHandler(enabled = true) { requestClose() }
 
     DisposableEffect(bridge, session) {
         // Capture the session belonging to this exact effect instance.
@@ -865,21 +856,4 @@ fun NativeTerminalScreen(
         )
     }
 
-    if (confirmClose) {
-        AlertDialog(
-            onDismissRequest = { confirmClose = false },
-            title = { Text(if (zh) "結束終端機？" else if (ja) "端末を終了しますか？" else "End terminal session?") },
-            text = { Text(if (zh) "結束後會終止這個 PTY Shell 工作階段。" else if (ja) "この PTY シェル セッションを終了します。" else "The active PTY shell session will be terminated.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    session?.let(bridge::finishNativeTerminalSession)
-                    confirmClose = false
-                    onClose()
-                }) { Text(if (zh) "結束" else if (ja) "終了" else "End") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClose = false }) { Text(if (zh) "取消" else if (ja) "キャンセル" else "Cancel") }
-            }
-        )
-    }
 }
