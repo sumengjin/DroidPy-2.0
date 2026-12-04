@@ -1645,6 +1645,7 @@ private fun EditorPane(
 
     WorkspacePane(title = "編輯器", opacity = opacity, modifier = modifier) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Match the terminal toolbar: 36dp touch targets, 12dp clipping, outline glyphs and muted theme tint.
             Row(
                 Modifier.fillMaxWidth().height(36.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
