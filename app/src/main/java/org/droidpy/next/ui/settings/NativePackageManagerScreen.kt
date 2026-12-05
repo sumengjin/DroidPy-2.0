@@ -390,7 +390,7 @@ fun NativePackageManagerScreen(
                         FilterChip(
                             selected = source == "apt",
                             onClick = { if (!busy) { source = "apt"; packageName = "" } },
-                            label = { Text("APT / pkg") }
+                            label = { Text(if (zh) "Termux 官方庫" else "Termux official") }
                         ,
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = Color.Transparent,
@@ -403,7 +403,7 @@ fun NativePackageManagerScreen(
                         FilterChip(
                             selected = source == "pip",
                             onClick = { if (!busy) { source = "pip"; packageName = "" } },
-                            label = { Text("PyPI / pip") }
+                            label = { Text(if (zh) "PyPI 官方庫" else "PyPI official") }
                         ,
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = Color.Transparent,
