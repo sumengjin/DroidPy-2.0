@@ -262,10 +262,9 @@ private fun LegacyTerminalOutputFeed(
     packageOutput: String,
     modifier: Modifier = Modifier
 ) {
-    // Use the bundled offline code font in the Compose output feed too; previously
-    // this path used Android's generic Monospace/SansSerif families, so it looked unchanged.
-    val context = LocalContext.current
-    val terminalOutputFont = DroidPyTypography.codeFamily
+    // Match the native PTY: use the device's system UI font, not the generic
+    // DroidSansMono alias. The terminal grid remains aligned by TerminalRenderer.
+    val terminalOutputFont = DroidPyTypography.terminalFamily
     val content = buildString {
         if (externalOutput.isNotBlank()) append(cleanTerminalDisplayText(externalOutput).trimEnd())
         if (packageOutput.isNotBlank()) {
@@ -347,13 +346,12 @@ fun NativeTerminalScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scriptRunningState = rememberUpdatedState(isScriptRunning)
-    // Use Android's explicit sans-serif monospace family instead of the generic
-    // "monospace" alias, which can resolve to an older-looking fallback on some devices.
-    // Keep fixed-width terminal columns and the editor's configured size. Reapply after
-    // session attachment because TerminalView may rebuild its renderer for a new PTY.
+    // Use the device's system UI typeface for PTY output. Termux's renderer compensates
+    // for proportional glyph widths when drawing into fixed-width terminal cells.
+    // Reapply after session attachment because TerminalView may rebuild its renderer.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
         .getInt("font_size", 13).coerceIn(12, 14)
-    val terminalTypeface = DroidPyTypography.codeTypeface
+    val terminalTypeface = DroidPyTypography.terminalTypeface
     val terminalCodeFontFamily = remember(terminalTypeface) { androidx.compose.ui.text.font.FontFamily(terminalTypeface) }
     val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
