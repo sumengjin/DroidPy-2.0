@@ -75,6 +75,53 @@ android {
     }
 }
 
+
+/*
+ * DroidPy bundles explicit Traditional Chinese fonts so rendering does not
+ * depend on the handset's vendor-specific system font fallback.
+ * Sources: notofonts/noto-cjk (SIL Open Font License 1.1).
+ */
+val downloadDroidPyTypographyFonts by tasks.registering {
+    val fontDir = layout.projectDirectory.dir("src/main/res/font").asFile
+    val licenseFile = layout.projectDirectory.file("src/main/assets/licenses/Noto-CJK-OFL.txt").asFile
+    val uiFont = fontDir.resolve("droidpy_noto_sans_tc_regular.otf")
+    val codeFont = fontDir.resolve("droidpy_noto_sans_mono_cjk_tc_regular.otf")
+    outputs.files(uiFont, codeFont, licenseFile)
+    doLast {
+        fun fetch(url: String, target: java.io.File, minimumBytes: Long) {
+            if (target.isFile && target.length() >= minimumBytes) return
+            target.parentFile.mkdirs()
+            val temporary = java.io.File(target.parentFile, target.name + ".download")
+            java.net.URL(url).openStream().use { input ->
+                temporary.outputStream().use { output -> input.copyTo(output) }
+            }
+            check(temporary.length() >= minimumBytes) {
+                "Downloaded font is incomplete: ${target.name} (${temporary.length()} bytes)"
+            }
+            check(temporary.renameTo(target)) { "Unable to install font resource: ${target.name}" }
+        }
+        fetch(
+            "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/SubsetOTF/TC/NotoSansTC-Regular.otf",
+            uiFont,
+            1_000_000L
+        )
+        fetch(
+            "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/Mono/NotoSansMonoCJKtc-Regular.otf",
+            codeFont,
+            10_000_000L
+        )
+        fetch(
+            "https://raw.githubusercontent.com/notofonts/noto-cjk/main/LICENSE",
+            licenseFile,
+            1_000L
+        )
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(downloadDroidPyTypographyFonts)
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
