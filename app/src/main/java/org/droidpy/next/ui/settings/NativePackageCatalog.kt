@@ -89,7 +89,7 @@ internal fun searchNativePackageCatalog(query: String, category: String, limit: 
     val q = normalizePackageSearchText(query)
     val queryTokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
     return nativePackageCatalog.asSequence()
-        .filter { category == "all" || it.category == category || (category == "niche" && it.tier == "niche") }
+        .filter { category == "all" || it.category == category }
         .map { item ->
             val name = normalizePackageSearchText(item.name)
             val aliases = item.aliases.map(::normalizePackageSearchText)
