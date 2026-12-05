@@ -11,7 +11,7 @@ import kotlin.math.sin
  * buffer each frame; no per-frame objects or texture uploads are required.
  */
 internal class NativeWaterLayer {
-    private val waveCount = 36
+    private val waveCount = 24
     private val stride = 5 // clip x/y, along/across UV, opacity
     private val verticesPerWave = 6
     private val data = FloatArray(waveCount * verticesPerWave * stride)
