@@ -117,14 +117,15 @@ val downloadDroidPyTypographyFonts by tasks.registering {
         if (!subsetFont.isFile || subsetFont.length() < 1_000_000L) {
             subsetFont.parentFile.mkdirs()
             val python = System.getenv("PYTHON") ?: "python3"
-            exec {
-                commandLine(
-                    python,
-                    rootProject.file("scripts/subset_traditional_chinese_font.py").absolutePath,
-                    sourceFont.absolutePath,
-                    subsetFont.absolutePath
-                )
-            }
+            val process = ProcessBuilder(
+                python,
+                rootProject.file("scripts/subset_traditional_chinese_font.py").absolutePath,
+                sourceFont.absolutePath,
+                subsetFont.absolutePath
+            ).redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            check(process.waitFor() == 0) { "Font subsetting failed: $output" }
+            logger.lifecycle(output)
         }
         check(subsetFont.isFile && subsetFont.length() >= 1_000_000L) {
             "Traditional Chinese font subset was not generated"
