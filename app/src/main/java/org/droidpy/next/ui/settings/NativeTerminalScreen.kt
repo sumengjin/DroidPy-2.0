@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -1128,7 +1129,7 @@ fun NativeTerminalScreen(
                             style = MaterialTheme.typography.bodySmall)
                     } else {
                         AndroidView(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.wrapContentWidth(unbounded = true),
                             factory = { viewContext ->
                                 TextView(viewContext).apply {
                                     setTextIsSelectable(true)
