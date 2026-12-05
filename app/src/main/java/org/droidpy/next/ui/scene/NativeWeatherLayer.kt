@@ -12,7 +12,7 @@ import kotlin.math.sin
  * Winter uses soft snow motes; other seasons use fine wind-driven rain.
  */
 internal class NativeWeatherLayer {
-    private val particleCount = 56
+    private val particleCount = 36
     private val stride = 5
     private val verticesPerParticle = 6
     private val vertexCount = particleCount * verticesPerParticle
