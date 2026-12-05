@@ -708,7 +708,6 @@ fun NativePackageManagerScreen(
                                                     enabled = !busy && !loading,
                                                     onClick = {
                                                         source = if (item.mode == "pkg") "apt" else "pip"
-                                                        packageName = item.target
                                                         scope.launch {
                                                             runOperation(
                                                                 "/install-stream",
@@ -716,7 +715,6 @@ fun NativePackageManagerScreen(
                                                                     .put("target", item.target)
                                                                     .put("trustedHost", trustedHost),
                                                                 (if (zh) "安裝 " else "Installing ") + item.name,
-                                                                clearSearchOnSuccess = true
                                                             )
                                                         }
                                                     },
