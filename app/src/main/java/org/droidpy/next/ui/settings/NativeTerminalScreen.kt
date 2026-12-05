@@ -373,6 +373,61 @@ private fun cleanTerminalDisplayText(value: String): String {
         .replace('\r', '\n')
 }
 
+/**
+ * Normalize only presentation padding in the streamed Python-output section.
+ * The app's own run/finish markers delimit that section, so shell/code indentation
+ * outside it is untouched. Large left offsets are terminal alignment padding,
+ * not ordinary Python indentation.
+ */
+private fun normalizeStreamedTerminalOutput(value: String): String {
+    val lines = cleanTerminalDisplayText(value).split('\n')
+    val result = ArrayList<String>(lines.size)
+    val scriptOutput = ArrayList<String>()
+    var insideScriptOutput = false
+
+    fun stripInternalTag(line: String): String =
+        line.replaceFirst(Regex("^\\[DroidPy(?: [^]]+)?\\] ?"), "")
+
+    fun flushScriptOutput() {
+        scriptOutput.forEach { line ->
+            if (line.isBlank()) {
+                result.add(line)
+            } else {
+                val leading = line.takeWhile { it == ' ' }.length
+                // Remove conspicuous terminal-column padding, but retain normal
+                // 4/8-space indentation and relative indentation in printed code.
+                result.add(if (leading >= 16) line.drop(leading) else line)
+            }
+        }
+        scriptOutput.clear()
+    }
+
+    for (line in lines) {
+        val marker = line.trimStart()
+        val isRunMarker = marker.startsWith("[DroidPy] 正在執行")
+        val isFinishMarker = marker.startsWith("[DroidPy] 程式結束") ||
+            marker.startsWith("[DroidPy] 執行失敗") ||
+            marker.startsWith("[DroidPy] 已送出停止")
+
+        when {
+            isRunMarker -> {
+                if (insideScriptOutput) flushScriptOutput()
+                insideScriptOutput = true
+                result.add(stripInternalTag(line))
+            }
+            isFinishMarker -> {
+                flushScriptOutput()
+                insideScriptOutput = false
+                result.add(stripInternalTag(line))
+            }
+            insideScriptOutput -> scriptOutput.add(line)
+            else -> result.add(stripInternalTag(line))
+        }
+    }
+    flushScriptOutput()
+    return result.joinToString("\n")
+}
+
 @Composable
 private fun LegacyTerminalOutputFeed(
     externalOutput: String,
@@ -383,10 +438,12 @@ private fun LegacyTerminalOutputFeed(
     // DroidSansMono alias. The terminal grid remains aligned by TerminalRenderer.
     val terminalOutputFont = DroidPyTypography.terminalFamily
     val content = buildString {
-        if (externalOutput.isNotBlank()) append(cleanTerminalDisplayText(externalOutput).trimEnd())
+        if (externalOutput.isNotBlank()) append(normalizeStreamedTerminalOutput(externalOutput).trimEnd())
         if (packageOutput.isNotBlank()) {
             if (isNotEmpty()) append("\n\n")
-            append("[DroidPy 套件管理]\n").append(cleanTerminalDisplayText(packageOutput).trimEnd())
+            val cleanPackages = cleanTerminalDisplayText(packageOutput)
+                .replace(Regex("(?m)^\\[DroidPy(?: [^]]+)?\\] ?"), "")
+            append("[套件管理]\n").append(cleanPackages.trimEnd())
         }
     }
     val scrollState = rememberScrollState()
