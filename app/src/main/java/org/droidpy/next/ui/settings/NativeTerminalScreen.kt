@@ -56,6 +56,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.graphics.Color
@@ -283,7 +284,7 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
             cp in 0x1F300..0x1FAFF || cp in 0x20000..0x3FFFD) 2 else 1
     }
 
-    fun spanFor(encodedStyle: Long): SpanStyle {
+    fun spanFor(encodedStyle: Long, structuredRow: Boolean): SpanStyle {
         var foreground = resolveColor(TextStyle.decodeForeColor(encodedStyle))
         var background = resolveColor(TextStyle.decodeBackColor(encodedStyle))
         val effects = TextStyle.decodeEffect(encodedStyle)
@@ -302,6 +303,10 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
         return SpanStyle(
             color = fg,
             background = Color(background),
+            // Keep ordinary prose in the Android system UI font. Rows that contain
+            // multiple aligned columns use Android's system monospace face so
+            // terminal padding remains geometrically stable.
+            fontFamily = if (structuredRow) FontFamily.Monospace else FontFamily.Default,
             fontWeight = if (effects and TextStyle.CHARACTER_ATTRIBUTE_BOLD != 0) FontWeight.Bold else FontWeight.Normal,
             fontStyle = if (effects and TextStyle.CHARACTER_ATTRIBUTE_ITALIC != 0) FontStyle.Italic else FontStyle.Normal,
             textDecoration = decorations.takeIf { it.isNotEmpty() }?.let { TextDecoration.combine(it) }
@@ -310,13 +315,17 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
 
     return buildAnnotatedString {
         rowTexts.forEachIndexed { rowIndex, (row, line) ->
+            // Tabs or two-or-more separated columns indicate terminal tables / aligned output.
+            // Only those rows switch to the system monospace face; conversational output
+            // keeps the proportional Android system font.
+            val structuredRow = line.contains('\t') || Regex(" {2,}\\\\S").findAll(line).count() >= 2
             var column = 0
             var activeStyle: Long? = null
             val run = StringBuilder()
             fun flushRun() {
                 val style = activeStyle
                 if (run.isNotEmpty() && style != null) {
-                    withStyle(spanFor(style)) { append(run.toString()) }
+                    withStyle(spanFor(style, structuredRow)) { append(run.toString()) }
                     run.clear()
                 }
             }
