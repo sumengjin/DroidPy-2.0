@@ -1141,15 +1141,15 @@ fun NativeTerminalScreen(
                 if (appended.isNotEmpty()) {
                     // LF advances the VT cursor vertically but does not necessarily return
                     // it to column zero. DroidPy's run/finish markers are composed with
-                    // '\\n'; without CRLF, the following Python output starts at the
+                    // '\n'; without CRLF, the following Python output starts at the
                     // marker's final column and long frames wrap at the right edge.
                     // Normalize LF only, preserving intentional standalone CR progress updates
                     // and avoiding duplicate CR when a streamed chunk already contains CRLF.
                     val terminalSafeOutput = buildString(appended.length + 8) {
                         appended.forEachIndexed { index, character ->
-                            val precededByCarriageReturn = if (index == 0) previous.endsWith('\\r')
-                                else appended[index - 1] == '\\r'
-                            if (character == '\\n' && !precededByCarriageReturn) append('\\r')
+                            val precededByCarriageReturn = if (index == 0) previous.endsWith('\r')
+                                else appended[index - 1] == '\r'
+                            if (character == '\n' && !precededByCarriageReturn) append('\r')
                             append(character)
                         }
                     }
