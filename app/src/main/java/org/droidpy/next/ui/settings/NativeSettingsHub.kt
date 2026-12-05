@@ -154,7 +154,8 @@ fun NativeSettingsHub(
                             { fileName = ""; createDialog = true },
                             { item -> renameTarget = item; fileName = item.name.removeSuffix(".py") },
                             { deleteTarget = it }, onOpenTerminal, onOpenPackageManager,
-                            onOpenPythonEnvironment, onOpenStorageManager, onOpenAbout,
+                            onOpenPythonEnvironment, onOpenStorageManager,
+                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenAbout,
                             Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp, vertical = 16.dp)
                         )
                     }
@@ -233,7 +234,8 @@ private fun SettingsContent(
     onSelectFile: (String) -> Unit, onCreateFile: () -> Unit,
     onRenameFile: (NativeSettingsFileItem) -> Unit, onDeleteFile: (NativeSettingsFileItem) -> Unit,
     onTerminal: () -> Unit, onPackages: () -> Unit, onPython: () -> Unit,
-    onStorage: () -> Unit, onAbout: () -> Unit, modifier: Modifier = Modifier
+    onStorage: () -> Unit, storageCleanupBusy: Boolean, storageCleanupMessage: String,
+    onCleanupStorage: () -> Unit, onAbout: () -> Unit, modifier: Modifier = Modifier
 ) {
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when (category) {
