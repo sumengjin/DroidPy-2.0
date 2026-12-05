@@ -53,6 +53,8 @@ import androidx.core.content.res.ResourcesCompat
 import org.droidpy.next.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
@@ -263,6 +265,9 @@ private fun LegacyTerminalOutputFeed(
     packageOutput: String,
     modifier: Modifier = Modifier
 ) {
+    // Use the bundled offline code font in the Compose output feed too; previously
+    // this path used Android's generic Monospace/SansSerif families, so it looked unchanged.
+    val terminalOutputFont = remember { FontFamily(Font(R.font.droidpy_jetbrains_mono_regular)) }
     val content = buildString {
         if (externalOutput.isNotBlank()) append(cleanTerminalDisplayText(externalOutput).trimEnd())
         if (packageOutput.isNotBlank()) {
@@ -305,15 +310,14 @@ private fun LegacyTerminalOutputFeed(
                                 Text("錯誤訊息", color = MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.labelSmall)
                                 Text(block, color = MaterialTheme.colorScheme.error,
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    fontFamily = terminalOutputFont,
                                     fontSize = 13.sp, lineHeight = 19.5.sp, softWrap = true)
                             }
                         }
                     } else {
                         Text(block,
                             color = if (isSystem) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f) else color,
-                            fontFamily = if (isSystem) androidx.compose.ui.text.font.FontFamily.SansSerif
-                                else androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontFamily = terminalOutputFont,
                             fontSize = if (isSystem) 12.sp else 13.sp,
                             lineHeight = if (isSystem) 18.sp else 19.5.sp,
                             softWrap = true)
@@ -363,6 +367,8 @@ fun NativeTerminalScreen(
         view.setTextSize(terminalTextSizePx)
         view.invalidate()
     }
+    // The PTY renderer and Compose-rendered output share the same bundled font.
+    val terminalOutputFont = remember { FontFamily(Font(R.font.droidpy_jetbrains_mono_regular)) }
     val terminalForeground = MaterialTheme.colorScheme.onBackground
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val ja = locale == "ja"
