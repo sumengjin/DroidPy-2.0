@@ -1124,7 +1124,11 @@ fun NativeTerminalScreen(
                             // AndroidView's default view sizing can otherwise stop at the viewport
                             // height and let the final lines draw beyond the visible bottom edge.
                             modifier = Modifier.wrapContentWidth(unbounded = true)
-                                .wrapContentHeight(unbounded = true),
+                                // Keep the native transcript's vertical measurement bounded by
+                                // the scroll container; only horizontal measurement is unbounded
+                                // so long terminal lines remain horizontally scrollable.
+                                .wrapContentHeight()
+                                .clipToBounds(),
                             factory = { viewContext ->
                                 TextView(viewContext).apply {
                                     setTextIsSelectable(true)
