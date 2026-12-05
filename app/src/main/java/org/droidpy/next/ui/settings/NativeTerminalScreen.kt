@@ -660,6 +660,7 @@ fun NativeTerminalScreen(
     var terminalTranscript by remember(bridge) { mutableStateOf("") }
     var terminalStyledTranscript by remember(bridge) { mutableStateOf(AnnotatedString("")) }
     val transcriptScrollState = rememberScrollState()
+    val transcriptHorizontalScrollState = rememberScrollState()
     LaunchedEffect(terminalTranscript) {
         if (terminalTranscript.isNotEmpty()) transcriptScrollState.animateScrollTo(transcriptScrollState.maxValue)
     }
@@ -906,11 +907,6 @@ fun NativeTerminalScreen(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            Box(modifier = Modifier.weight(1f)) {
-                Column(
-                    Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(0.dp)
-                ) {
             // One transparent legacy-style toolbar: status and the three original actions.
             Row(
                 Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 4.dp),
@@ -1099,6 +1095,7 @@ fun NativeTerminalScreen(
                 Column(
                     modifier = Modifier.fillMaxSize()
                         .clipToBounds()
+                        .horizontalScroll(transcriptHorizontalScrollState)
                         .verticalScroll(transcriptScrollState)
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1117,7 +1114,7 @@ fun NativeTerminalScreen(
                     } else {
                         val transcriptTextColor = MaterialTheme.colorScheme.onBackground.toArgb()
                         AndroidView(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.wrapContentWidth(unbounded = true),
                             factory = { viewContext ->
                                 TextView(viewContext).apply {
                                     setTextIsSelectable(true)
@@ -1140,9 +1137,9 @@ fun NativeTerminalScreen(
                                     typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                                     includeFontPadding = false
                                     setLineSpacing(6.5f * resources.displayMetrics.scaledDensity, 1f)
-                                    // Wrap long output lines to the available screen width;
-                                    // the surrounding transcript viewport handles vertical scrolling.
-                                    setHorizontallyScrolling(false)
+                                    // Preserve terminal-style long lines; the two-axis transcript
+                                    // viewport provides independent horizontal and vertical scrolling.
+                                    setHorizontallyScrolling(true)
                                     setPadding(0, 0, 0, 0)
                                 }
                             },
@@ -1164,7 +1161,6 @@ fun NativeTerminalScreen(
                             fontSize = 12.sp, lineHeight = 18.sp, softWrap = true)
                     }
                 }
-            }
 
             // Session creation stays attached to the native host even though its Canvas is hidden.
             LaunchedEffect(bridge, terminalViewRef.value) {
@@ -1237,7 +1233,6 @@ fun NativeTerminalScreen(
             }
 
                 }
-            }
         }
     }
 
