@@ -329,7 +329,7 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
                 "[DroidPy]".length + if (line.getOrNull(prefixStart + "[DroidPy]".length) == ' ') 1 else 0
             } else 0
             val displayStart = prefixStart + prefixLength
-            val displayLine = line.removeRange(prefixStart, displayStart)
+            val displayLine = line.drop(displayStart)
             // Hide the internal [DroidPy] marker from terminal presentation while
             // preserving the original VT column offset for ANSI style lookup.
             // Tabs or two-or-more separated columns indicate terminal tables / aligned output.
