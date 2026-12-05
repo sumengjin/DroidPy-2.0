@@ -51,6 +51,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
@@ -245,6 +252,90 @@ private suspend fun terminalControl(endpoint: String, token: String, path: Strin
     }
 }
 
+
+/**
+ * Snapshot Termux's already-parsed VT buffer into proportional Compose text.
+ * Per-cell ANSI colors and emphasis are retained; cursor/erase/scroll processing
+ * remains owned by the mature Termux emulator.
+ */
+private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): AnnotatedString {
+    val buffer = emulator.screen
+    val rows = emulator.rows
+    val columns = emulator.columns
+    val rowTexts = (-buffer.activeTranscriptRows until rows).map { row ->
+        row to runCatching { buffer.getSelectedText(0, row, columns - 1, row, false, false) }.getOrDefault("")
+    }.dropWhile { it.second.isBlank() }.dropLastWhile { it.second.isBlank() }
+
+    fun resolveColor(encoded: Int): Int =
+        if (encoded in 0 until TextStyle.NUM_INDEXED_COLORS) emulator.mColors.mCurrentColors[encoded] else encoded
+
+    fun cellWidth(cp: Int): Int {
+        val type = Character.getType(cp)
+        if (type == Character.NON_SPACING_MARK.toInt() ||
+            type == Character.COMBINING_SPACING_MARK.toInt() ||
+            type == Character.ENCLOSING_MARK.toInt()) return 0
+        return if (cp in 0x1100..0x11FF || cp in 0x2E80..0xA4CF ||
+            cp in 0xAC00..0xD7AF || cp in 0xF900..0xFAFF ||
+            cp in 0xFE10..0xFE6F || cp in 0xFF00..0xFF60 ||
+            cp in 0x1F300..0x1FAFF || cp in 0x20000..0x3FFFD) 2 else 1
+    }
+
+    fun spanFor(encodedStyle: Long): SpanStyle {
+        var foreground = resolveColor(TextStyle.decodeForeColor(encodedStyle))
+        var background = resolveColor(TextStyle.decodeBackColor(encodedStyle))
+        val effects = TextStyle.decodeEffect(encodedStyle)
+        if (effects and TextStyle.CHARACTER_ATTRIBUTE_INVERSE != 0) {
+            val swap = foreground
+            foreground = background
+            background = swap
+        }
+        var fg = Color(foreground)
+        if (effects and TextStyle.CHARACTER_ATTRIBUTE_DIM != 0) fg = fg.copy(alpha = fg.alpha * 0.62f)
+        if (effects and TextStyle.CHARACTER_ATTRIBUTE_INVISIBLE != 0) fg = fg.copy(alpha = 0f)
+        val decorations = buildList {
+            if (effects and TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE != 0) add(TextDecoration.Underline)
+            if (effects and TextStyle.CHARACTER_ATTRIBUTE_STRIKETHROUGH != 0) add(TextDecoration.LineThrough)
+        }
+        return SpanStyle(
+            color = fg,
+            background = Color(background),
+            fontWeight = if (effects and TextStyle.CHARACTER_ATTRIBUTE_BOLD != 0) FontWeight.Bold else FontWeight.Normal,
+            fontStyle = if (effects and TextStyle.CHARACTER_ATTRIBUTE_ITALIC != 0) FontStyle.Italic else FontStyle.Normal,
+            textDecoration = decorations.takeIf { it.isNotEmpty() }?.let { TextDecoration.combine(it) }
+        )
+    }
+
+    return buildAnnotatedString {
+        rowTexts.forEachIndexed { rowIndex, (row, line) ->
+            var column = 0
+            var activeStyle: Long? = null
+            val run = StringBuilder()
+            fun flushRun() {
+                val style = activeStyle
+                if (run.isNotEmpty() && style != null) {
+                    withStyle(spanFor(style)) { append(run.toString()) }
+                    run.clear()
+                }
+            }
+            var offset = 0
+            while (offset < line.length) {
+                val cp = line.codePointAt(offset)
+                val glyph = String(Character.toChars(cp))
+                val style = runCatching { buffer.getStyleAt(row, column) }.getOrDefault(0L)
+                if (activeStyle != style) {
+                    flushRun()
+                    activeStyle = style
+                }
+                run.append(glyph)
+                column += cellWidth(cp)
+                offset += Character.charCount(cp)
+            }
+            flushRun()
+            if (rowIndex < rowTexts.lastIndex) append('\n')
+        }
+    }
+}
+
 private fun cleanTerminalDisplayText(value: String): String {
     // Strip ANSI CSI/OSC controls before Compose Text sees them. Some Android
     // fonts render ESC as a tofu square, leaving fragments such as □[31m.
@@ -428,6 +519,7 @@ fun NativeTerminalScreen(
     var session by remember(bridge) { mutableStateOf<TerminalSession?>(null) }
     // Keep VT protocol/input in Termux; render its transcript with Android's proportional system font.
     var terminalTranscript by remember(bridge) { mutableStateOf("") }
+    var terminalStyledTranscript by remember(bridge) { mutableStateOf(AnnotatedString("")) }
     val transcriptScrollState = rememberScrollState()
     LaunchedEffect(terminalTranscript) {
         if (terminalTranscript.isNotEmpty()) transcriptScrollState.animateScrollTo(transcriptScrollState.maxValue)
@@ -518,7 +610,10 @@ fun NativeTerminalScreen(
             override fun onTextChanged(changedSession: TerminalSession) {
                 // Termux updates scroll position, cursor and transcript state here, not just pixels.
                 enforceTransparentTerminalBackground(changedSession)
-                terminalTranscript = changedSession.getEmulator()?.screen?.transcriptText.orEmpty()
+                changedSession.getEmulator()?.let { emulator ->
+                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
+                }
                 terminalViewRef.value?.onScreenUpdated()
             }
             override fun onTitleChanged(changedSession: TerminalSession) {
@@ -896,7 +991,7 @@ fun NativeTerminalScreen(
                     } else {
                         SelectionContainer {
                             Text(
-                                terminalTranscript,
+                                terminalStyledTranscript,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 fontFamily = terminalCodeFontFamily,
                                 fontSize = 13.sp,
@@ -930,7 +1025,10 @@ fun NativeTerminalScreen(
                     } else {
                         session = created
                         terminalView.attachSession(created)
-                        terminalTranscript = created.getEmulator()?.screen?.transcriptText.orEmpty()
+                        created.getEmulator()?.let { emulator ->
+                            terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                            terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
+                        }
                         enforceTransparentTerminalBackground(created)
                         terminalView.onScreenUpdated()
                         terminalViewReady = created.getPid() > 0
@@ -958,6 +1056,7 @@ fun NativeTerminalScreen(
                     emulator.append(bytes, bytes.size)
                     lastExternalOutput = externalOutput
                     terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
                     terminalViewRef.value?.onScreenUpdated()
                 }
             }
