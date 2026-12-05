@@ -360,7 +360,9 @@ class EmbeddedTermuxBridge(
         val process = synchronized(activeProcessLock) {
             activeProcess?.takeIf { activeProcessUsesPty && it.isAlive }
         } ?: return false
-        val normalized = text.replace("\r\n", "\n").replace('\n', '\r')
+        // The helper reads one JSON line from stdin; keep Enter as a JSON-escaped newline
+        // so readline() completes, then the runner forwards it to the child PTY.
+        val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
         return try {
             synchronized(activeProcessInputLock) {
                 val control = JSONObject().put("data", normalized).toString() + "\n"
