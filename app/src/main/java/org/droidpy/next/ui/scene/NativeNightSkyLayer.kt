@@ -70,6 +70,9 @@ internal class NativeNightSkyLayer {
             smooth(16.5f, 20.5f, solarHour) * (1f - smooth(20.5f, 22.0f, solarHour))
         )
         val night = (1f - daylight).coerceIn(0f, 1f)
+        // Stars and fireflies are invisible in full daylight; skip the whole
+        // particle pass instead of rebuilding and submitting 552 vertices.
+        if (daylight > 0.96f && twilight < 0.04f) return
         var offset = 0
 
         for (i in 0 until particleCount) {
