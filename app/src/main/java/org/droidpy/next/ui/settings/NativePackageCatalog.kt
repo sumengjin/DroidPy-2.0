@@ -23,7 +23,6 @@ internal val nativePackageCatalog = listOf(
     NativeCatalogPackage("pandas", "pandas", "data", "popular", "強大的 CSV / Excel 表格清洗、分組與時間序列分析", "沙盒 WASM 預編譯 / Termux TUR 預編譯 python-pandas（自動啟用 tur-repo），避免在手機上編譯 NumPy／pandas", listOf("pd", "dataframe", "csv", "excel"), "pkg", "python-pandas"),
     NativeCatalogPackage("matplotlib", "matplotlib", "data", "popular", "折線圖、長條圖與感測器波形圖繪製工具", "沙盒 WASM 直接於終端內嵌顯示圖表 / Termux 使用預編譯 matplotlib，避免手機編譯 contourpy 等原生依賴", listOf("plt", "plot", "chart", "pyplot"), "pkg", "matplotlib"),
     NativeCatalogPackage("scipy", "scipy", "data", "popular", "進階科學計算、最佳化、傅立葉轉換與統計檢定", "Termux TUR 預編譯原生套件 python-scipy（自動啟用 tur-repo），避免在手機上從原始碼編譯 NumPy／SciPy", listOf("stats", "fft", "optimize"), "pkg", "python-scipy"),
-    NativeCatalogPackage("scikit-learn", "scikit-learn", "data", "popular", "機器學習分類、迴歸、聚類與特徵工程框架", "目前沒有已驗證的官方 Termux ARM64／Python 3.14 預編譯版本；DroidPy 已停用手機端原始碼編譯，避免安裝失敗與長時間耗電", listOf("sklearn", "ml", "ai"), "pip", "scikit-learn"),
     NativeCatalogPackage("sympy", "sympy", "data", "popular", "符號微積分、方程式求解與數學推導引擎", "純 Python / Termux & 沙盒皆可用", listOf("math", "calculus", "algebra"), "pip", "sympy"),
     NativeCatalogPackage("openpyxl", "openpyxl", "data", "popular", "純 Python 讀寫 .xlsx Excel 試算表與樣式", "純 Python / Termux & 沙盒皆可用", listOf("xlsx", "excel", "spreadsheet"), "pip", "openpyxl"),
     NativeCatalogPackage("yt-dlp", "yt-dlp", "media", "popular", "跨平台影音串流解析與下載神器（建議搭 ffmpeg）", "Termux 官方預編譯 python-yt-dlp，免去手機端 pip 安裝", listOf("youtube", "yt", "video", "dl"), "pkg", "python-yt-dlp"),
