@@ -2012,7 +2012,7 @@ private fun EditorPane(
                         tint = toolbarIconTint, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onOpenExamples, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    BookOpenMark(Modifier.size(18.dp))
+                    BookOpenMark(Modifier.size(16.dp))
                 }
                 IconButton(onClick = onNewFile, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Add, contentDescription = "新增 Python 檔案",
