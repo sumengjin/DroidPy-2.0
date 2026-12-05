@@ -843,6 +843,7 @@ private fun WorkspaceFoundation(
     var updaterDownloadState by remember { mutableStateOf(NativeUpdaterDownloadState()) }
     var downloadedApkName by remember { mutableStateOf<String?>(null) }
     var newFileName by remember { mutableStateOf("") }
+    var showEditor by remember { mutableStateOf(true) }
     val openPythonDocumentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -935,7 +936,6 @@ private fun WorkspaceFoundation(
     var isRunning by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
-    var showEditor by remember { mutableStateOf(true) }
     var tabletSplitEnabled by remember { mutableStateOf(true) }
     var splitRatio by remember { mutableStateOf(0.58f) }
 
