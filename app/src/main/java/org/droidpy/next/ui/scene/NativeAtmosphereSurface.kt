@@ -29,7 +29,7 @@ import javax.microedition.khronos.opengles.GL10
  * in a single GPU pass without a WebView or per-frame Compose recomposition.
  */
 @Composable
-fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier) {
+fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier, isVisible: Boolean = true) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentSeason = rememberUpdatedState(season)
     val renderer = remember { AtmosphereRenderer(season) }
@@ -59,11 +59,12 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier) {
         },
         update = {
             val requested = currentSeason.value
+            it.visibility = if (isVisible) android.view.View.VISIBLE else android.view.View.INVISIBLE
             it.queueEvent { renderer.setSeason(requested) }
         }
     )
 
-    DisposableEffect(lifecycleOwner, viewState.value) {
+    DisposableEffect(lifecycleOwner, viewState.value, isVisible) {
         val glView = viewState.value
         val ticker = object : Runnable {
             override fun run() {
@@ -73,6 +74,7 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier) {
             }
         }
         fun startRendering() {
+            if (!isVisible || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
             glView?.onResume()
             frameHandler.removeCallbacks(ticker)
             glView?.requestRender()
@@ -90,8 +92,10 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier) {
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        if (isVisible && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             startRendering()
+        } else {
+            stopRendering()
         }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
