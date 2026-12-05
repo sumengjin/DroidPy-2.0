@@ -101,11 +101,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.droidpy.next.data.files.NativeWorkspaceSession
+import org.droidpy.next.data.files.LegacyWorkspaceStorageKeys
 import org.droidpy.next.EmbeddedTermuxBridge
 import org.droidpy.next.runtime.TermuxRuntimeManager
 import org.droidpy.next.ui.DroidPyTypography
 import org.droidpy.next.ui.settings.NativeTerminalScreen
 import org.droidpy.next.ui.settings.NativeSettingsHub
+import org.droidpy.next.ui.settings.NativeWorkspaceFilesScreen
 import org.droidpy.next.ui.settings.NativePackageManagerScreen
 import org.droidpy.next.ui.settings.NativePythonEnvironmentScreen
 import org.droidpy.next.ui.settings.NativeStorageManagerScreen
@@ -788,6 +790,7 @@ private fun WorkspaceFoundation(
     var showCrawlerBrowser by remember { mutableStateOf(false) }
     var showExamples by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showProjectFiles by remember { mutableStateOf(false) }
     var settingsInitialCategory by remember { mutableStateOf("外觀與背景") }
     var storageRefreshKey by remember { mutableStateOf(0) }
     var storageCleanupBusy by remember { mutableStateOf(false) }
@@ -1060,7 +1063,7 @@ private fun WorkspaceFoundation(
         val rootExitGate = remember { DoubleBackExitGate() }
         val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         val useLandscapeSplit = shouldUseLandscapeSplit(isWide, tabletSplitEnabled, isLandscape)
-        LaunchedEffect(showNewFileDialog, showExamples, showCrawlerBrowser, settingsTool, showSettings, showEditor) {
+        LaunchedEffect(showNewFileDialog, showExamples, showCrawlerBrowser, showProjectFiles, settingsTool, showSettings, showEditor) {
             rootExitGate.reset()
         }
         // Back first closes the active surface / returns from terminal to editor.
@@ -1069,6 +1072,7 @@ private fun WorkspaceFoundation(
             when {
                 showNewFileDialog -> { showNewFileDialog = false; rootExitGate.reset() }
                 showExamples -> { showExamples = false; rootExitGate.reset() }
+                showProjectFiles -> { showProjectFiles = false; rootExitGate.reset() }
                 showCrawlerBrowser -> { showCrawlerBrowser = false; rootExitGate.reset() }
                 settingsTool != null -> { settingsTool = null; rootExitGate.reset() }
                 showSettings -> { showSettings = false; rootExitGate.reset() }
@@ -1142,7 +1146,7 @@ private fun WorkspaceFoundation(
             NativeAtmosphereSurface(
                 scenePreset.rendererIndex,
                 Modifier.fillMaxSize(),
-                isVisible = !showSettings && !showCrawlerBrowser && !showExamples
+                isVisible = !showSettings && !showCrawlerBrowser && !showExamples && !showProjectFiles
             )
             // One adjustable translucent paper sheet spans the entire workspace.
             Box(Modifier.fillMaxSize().background(preset.surface.copy(alpha = (paneOpacity / 100f).coerceIn(0f, 1f))))
@@ -1204,8 +1208,17 @@ private fun WorkspaceFoundation(
                                     0 -> showEditor = true
                                     1 -> showEditor = false
                                     2 -> {
-                                        settingsInitialCategory = "專案檔案"
-                                        showSettings = true
+                                        val draft = autosaveDraft
+                                        if (draft != null) {
+                                            saveScope.launch {
+                                                workspaceSession.persistDraft(draft)
+                                                showSettings = false
+                                                showProjectFiles = true
+                                            }
+                                        } else {
+                                            showSettings = false
+                                            showProjectFiles = true
+                                        }
                                     }
                                     3 -> showCrawlerBrowser = true
                                 }
@@ -1370,6 +1383,61 @@ private fun WorkspaceFoundation(
                             }
                             is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
                         }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+
+    if (showProjectFiles) {
+        NativeWorkspaceFilesScreen(
+            snapshotFile = File(appContext.filesDir, LegacyWorkspaceStorageKeys.IDE_SNAPSHOT_FILE),
+            liveSnapshotJson = null,
+            liveSnapshotRevision = workspaceState?.snapshot?.files?.maxOfOrNull { it.updatedAt } ?: 0L,
+            selectionStatus = null,
+            onSelectFile = { fileId ->
+                val draft = autosaveDraft
+                if (draft != null) {
+                    saveScope.launch {
+                        editorStatus = "切換檔案中"
+                        when (val opened = withContext(Dispatchers.IO) {
+                            workspaceSession.activateFile(fileId, draft, System.currentTimeMillis())
+                        }) {
+                            is NativeWorkspaceSession.OpenResult.Ready -> {
+                                workspaceState = opened.state
+                                source = opened.state.draft.content
+                                editorStatus = "已載入"
+                                showProjectFiles = false
+                                showEditor = true
+                            }
+                            is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
+                        }
+                    }
+                }
+            },
+            onSnapshotChanged = {
+                saveScope.launch {
+                    when (val opened = withContext(Dispatchers.IO) {
+                        workspaceSession.open(source)
+                    }) {
+                        is NativeWorkspaceSession.OpenResult.Ready -> workspaceState = opened.state
+                        is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
+                    }
+                }
+            },
+            locale = "zh-TW",
+            onClose = {
+                showProjectFiles = false
+                saveScope.launch {
+                    when (val opened = withContext(Dispatchers.IO) { workspaceSession.open(source) }) {
+                        is NativeWorkspaceSession.OpenResult.Ready -> {
+                            workspaceState = opened.state
+                            if (opened.state.draft.fileId == workspaceState?.draft?.fileId) {
+                                source = opened.state.draft.content
+                            }
+                        }
+                        is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
                     }
                 }
             },
