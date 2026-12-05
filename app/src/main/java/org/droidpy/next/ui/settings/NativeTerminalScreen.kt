@@ -757,29 +757,62 @@ fun NativeTerminalScreen(
             onDismissRequest = { showLogsDialog = false },
             title = { Text("日誌") },
             text = {
-                Text(
-                    if (loadingLogs) "正在讀取日誌…" else logContent,
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (loadingLogs) "正在讀取日誌…" else logContent,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 420.dp)
+                            .verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                    )
+                    Text(
+                        "可長按選取文字；也可直接複製全部日誌。",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
             },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = {
-                        exportLogsLauncher.launch("DroidPy-Diagnostics-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())}.zip")
-                    }, enabled = !loadingLogs) { Text("匯出診斷包") }
-                    TextButton(onClick = {
-                        loadingLogs = true
-                        scope.launch {
-                            try { logContent = fetchBridgeLogs(endpoint, token) }
-                            catch (error: Exception) { logContent = "讀取日誌失敗：${error.message}" }
-                            finally { loadingLogs = false }
-                        }
-                    }, enabled = !loadingLogs) { Text("重新整理") }
-                    TextButton(onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy logs", logContent))
-                    }, enabled = logContent.isNotBlank()) { Text("複製") }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TextButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val textToCopy = logContent
+                                if (textToCopy.isNotBlank() && !loadingLogs) {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy logs", textToCopy))
+                                    android.widget.Toast.makeText(context, "完整日誌已複製", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            enabled = logContent.isNotBlank() && !loadingLogs
+                        ) { Text("複製全部日誌") }
+                        TextButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                loadingLogs = true
+                                scope.launch {
+                                    try { logContent = fetchBridgeLogs(endpoint, token) }
+                                    catch (error: Exception) { logContent = "讀取日誌失敗：${error.message}" }
+                                    finally { loadingLogs = false }
+                                }
+                            },
+                            enabled = !loadingLogs
+                        ) { Text("重新整理") }
+                    }
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            exportLogsLauncher.launch("DroidPy-Diagnostics-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())}.zip")
+                        },
+                        enabled = !loadingLogs
+                    ) { Text("匯出完整診斷包（含套件清單）") }
                 }
             },
             dismissButton = {
