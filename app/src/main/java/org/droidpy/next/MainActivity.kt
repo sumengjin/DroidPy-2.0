@@ -109,6 +109,7 @@ import org.droidpy.next.ui.settings.NativePackageManagerScreen
 import org.droidpy.next.ui.settings.NativePythonEnvironmentScreen
 import org.droidpy.next.ui.settings.NativeStorageManagerScreen
 import org.droidpy.next.ui.settings.performNativeStorageCleanup
+import org.droidpy.next.ui.settings.storageRequest
 import org.droidpy.next.ui.settings.NativeAboutScreen
 import org.droidpy.next.ui.settings.NativeUpdaterScreen
 import org.droidpy.next.ui.settings.NativeUpdaterDownloadState
@@ -776,6 +777,12 @@ private fun WorkspaceFoundation(
     var settingsTool by remember { mutableStateOf<String?>(null) }
     val latestSettingsTool = rememberUpdatedState(settingsTool)
     var showNewFileDialog by remember { mutableStateOf(false) }
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var showOverwriteSaveDialog by remember { mutableStateOf(false) }
+    var saveFileName by remember { mutableStateOf("main.py") }
+    var pendingSavePath by remember { mutableStateOf("") }
+    var saveDialogBusy by remember { mutableStateOf(false) }
+    var saveDialogMessage by remember { mutableStateOf("") }
     var showCrawlerBrowser by remember { mutableStateOf(false) }
     var showExamples by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -933,23 +940,102 @@ private fun WorkspaceFoundation(
             }
         }
     }
-    val onSaveDraft: () -> Unit = {
-        val draft = autosaveDraft
-        if (draft == null) {
-            editorStatus = "工作區尚未就緒"
-        } else {
-            saveScope.launch {
-                when (val result = withContext(Dispatchers.IO) {
-                    workspaceSession.saveDraft(draft, System.currentTimeMillis())
-                }) {
-                    is NativeWorkspaceSession.SaveResult.Saved -> {
-                        workspaceState = result.state
-                        source = result.state.draft.content
-                        editorStatus = "已儲存"
-                    }
-                    NativeWorkspaceSession.SaveResult.Conflict -> editorStatus = "檔案版本衝突，草稿已保留"
-                    is NativeWorkspaceSession.SaveResult.Failed -> editorStatus = result.reason
+    val onSaveEditorCode: () -> Unit = {
+        saveFileName = workspaceState?.draft?.fileName?.takeIf { it.isNotBlank() } ?: "main.py"
+        saveDialogMessage = ""
+        showSaveDialog = true
+    }
+    val writeEditorCode: (String) -> Unit = { requestedPath ->
+        saveScope.launch {
+            saveDialogBusy = true
+            saveDialogMessage = ""
+            try {
+                // Save only the editor source to shared internal storage /DroidPy.
+                // The workspace snapshot and terminal transcript are deliberately untouched.
+                val rootListing = storageRequest(
+                    termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                    "/sdcard/list?path="
+                )
+                val rootEntries = rootListing.optJSONArray("entries")
+                val projectFolderExists = (0 until (rootEntries?.length() ?: 0)).any { index ->
+                    rootEntries?.optJSONObject(index)?.let {
+                        it.optBoolean("isDir") && it.optString("name") == "DroidPy"
+                    } == true
                 }
+                if (!projectFolderExists) {
+                    storageRequest(
+                        termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                        "/sdcard/mkdir", "POST", JSONObject().put("path", "DroidPy")
+                    )
+                }
+                storageRequest(
+                    termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                    "/sdcard/write", "POST",
+                    JSONObject().put("path", requestedPath).put("content", source)
+                )
+                editorStatus = "已儲存至 $requestedPath"
+                showSaveDialog = false
+                showOverwriteSaveDialog = false
+                pendingSavePath = ""
+            } catch (error: Exception) {
+                saveDialogMessage = "儲存失敗：${error.message ?: error.javaClass.simpleName}"
+                editorStatus = saveDialogMessage
+            } finally {
+                saveDialogBusy = false
+            }
+        }
+    }
+    val onSaveEditorCode: () -> Unit = onSaveEditorCode@{
+        val rawName = saveFileName.trim()
+        if (rawName.isBlank()) {
+            saveDialogMessage = "請輸入檔案名稱"
+            return@onSaveEditorCode
+        }
+        if (rawName.contains('/') || rawName.contains('\\\\') || rawName.contains("..") ||
+            rawName.any { it.isISOControl() }) {
+            saveDialogMessage = "檔名不可包含路徑或特殊控制字元"
+            return@onSaveEditorCode
+        }
+        val safeName = if (rawName.endsWith(".py", ignoreCase = true)) rawName else "$rawName.py"
+        val targetPath = "DroidPy/$safeName"
+        saveScope.launch {
+            saveDialogBusy = true
+            saveDialogMessage = ""
+            try {
+                val rootListing = storageRequest(
+                    termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                    "/sdcard/list?path="
+                )
+                val rootEntries = rootListing.optJSONArray("entries")
+                val projectFolderExists = (0 until (rootEntries?.length() ?: 0)).any { index ->
+                    rootEntries?.optJSONObject(index)?.let {
+                        it.optBoolean("isDir") && it.optString("name") == "DroidPy"
+                    } == true
+                }
+                if (!projectFolderExists) {
+                    storageRequest(
+                        termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                        "/sdcard/mkdir", "POST", JSONObject().put("path", "DroidPy")
+                    )
+                }
+                val listing = storageRequest(
+                    termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                    "/sdcard/list?path=DroidPy"
+                )
+                val entries = listing.optJSONArray("entries")
+                val exists = (0 until (entries?.length() ?: 0)).any { index ->
+                    entries?.optJSONObject(index)?.optString("name") == safeName
+                }
+                if (exists) {
+                    pendingSavePath = targetPath
+                    showOverwriteSaveDialog = true
+                } else {
+                    writeEditorCode(targetPath)
+                }
+            } catch (error: Exception) {
+                saveDialogMessage = "無法檢查儲存位置：${error.message ?: error.javaClass.simpleName}"
+            } finally {
+                saveDialogBusy = false
             }
         }
     }
@@ -1184,7 +1270,7 @@ private fun WorkspaceFoundation(
                             showExecutionControls = !isWide,
                             onRunOrStopScript = onRunOrStopScript,
                             onPauseOrResumeScript = onPauseOrResumeScript,
-                            onSave = onSaveDraft,
+                            onSave = { onSaveEditorCode() },
                             onOpenExamples = { showExamples = true },
                             onNewFile = { newFileName = ""; showNewFileDialog = true }
                         )
@@ -1562,6 +1648,66 @@ private fun WorkspaceFoundation(
         )
         }
         }
+    }
+
+    if (showSaveDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!saveDialogBusy) showSaveDialog = false },
+            title = { Text("儲存 Python 程式") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = saveFileName,
+                        onValueChange = { saveFileName = it; saveDialogMessage = "" },
+                        singleLine = true,
+                        label = { Text("檔案名稱") },
+                        placeholder = { Text("例如：main.py") },
+                        enabled = !saveDialogBusy
+                    )
+                    Text(
+                        "儲存位置：手機內部儲存空間 / DroidPy/",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "只會儲存編輯器中的 Python 程式碼。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (saveDialogMessage.isNotBlank()) {
+                        Text(saveDialogMessage, color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                DroidPyActionButton(onClick = { if (!saveDialogBusy) onSaveEditorCode() },
+                    enabled = !saveDialogBusy) {
+                    Text(if (saveDialogBusy) "處理中…" else "儲存")
+                }
+            },
+            dismissButton = {
+                DroidPyActionButton(onClick = { if (!saveDialogBusy) showSaveDialog = false },
+                    enabled = !saveDialogBusy) { Text("取消") }
+            }
+        )
+    }
+
+    if (showOverwriteSaveDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!saveDialogBusy) showOverwriteSaveDialog = false },
+            title = { Text("檔案已存在") },
+            text = { Text("「${pendingSavePath.substringAfterLast('/')}」已存在。要用目前編輯器中的程式碼覆蓋它嗎？") },
+            confirmButton = {
+                DroidPyActionButton(onClick = {
+                    if (!saveDialogBusy) writeEditorCode(pendingSavePath)
+                }, enabled = !saveDialogBusy) { Text("確認覆蓋") }
+            },
+            dismissButton = {
+                DroidPyActionButton(onClick = { if (!saveDialogBusy) showOverwriteSaveDialog = false },
+                    enabled = !saveDialogBusy) { Text("取消") }
+            }
+        )
     }
 
     if (showNewFileDialog) {
