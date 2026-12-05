@@ -2073,8 +2073,9 @@ def clipboard_set(text):
         // Explicit allow-list of regenerable package/build-tool caches. Model downloads,
         // user datasets, installed modules and workspace files are intentionally excluded.
         listOf(
-            "pip", "uv", "poetry", "pip-tools", "matplotlib", "numba",
-            "torch", "huggingface", "scikit_learn", "joblib", "pytest", "mypy", "ruff"
+            "pip", "uv", "poetry", "pip-tools", "wheels", "pip-wheel-cache",
+            "matplotlib", "numba", "pytest", "mypy", "ruff",
+            "ccache", "meson", "ninja", "cmake", "clangd"
         ).forEach { removeTree(File(homeCache, it)) }
 
         // Android app cache only; preserve filesDir, databases, package manifests and backups.
