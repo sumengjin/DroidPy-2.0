@@ -34,8 +34,8 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier, isVisibl
     val currentSeason = rememberUpdatedState(season)
     val renderer = remember { AtmosphereRenderer(season) }
     val viewState = remember { mutableStateOf<GLSurfaceView?>(null) }
-    // The backdrop is ambience, not a game renderer: cap it at 30 FPS so
-    // Compose, the editor and Android's system transition keep GPU headroom.
+    // The backdrop is ambience, not a game renderer: keep its update cadence
+    // deliberately low so Compose, the editor and Android retain GPU headroom.
     val frameHandler = remember { Handler(Looper.getMainLooper()) }
 
     AndroidView(
@@ -316,11 +316,11 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         GLES20.glDisableVertexAttribArray(positionHandle)
 
         // Render low-count foreground elements after the atmospheric landscape.
-        // At 15 FPS these add depth and seasonal motion without a second renderer.
+        // At the low ambient frame rate these add depth without a second renderer.
         val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000f
         val aspect = viewport[2].toFloat() / maxOf(viewport[3], 1).toFloat()
-        safeLayerDraw("water") { waterLayer.draw(elapsed, aspect) }
-        safeLayerDraw("mist") { mistLayer.draw(elapsed, aspect) }
+        safeLayerDraw("water") { waterLayer.draw(elapsed, aspect, cachedActiveSeason) }
+        safeLayerDraw("mist") { mistLayer.draw(elapsed, aspect, cachedActiveSeason) }
         safeLayerDraw("sakura") { sakuraLayer.draw(elapsed, cachedActiveSeason, aspect) }
         safeLayerDraw("maple") { mapleLayer.draw(elapsed, cachedActiveSeason, aspect) }
         safeLayerDraw("weather") { weatherLayer.draw(elapsed, cachedActiveSeason, aspect) }
