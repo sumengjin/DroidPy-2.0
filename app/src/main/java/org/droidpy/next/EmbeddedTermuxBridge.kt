@@ -2008,6 +2008,11 @@ def clipboard_set(text):
         val homeCache = File(homeDir, ".cache")
         val pythonCacheBytes = cacheNames.sumOf { calcDirSize(File(homeCache, it)) }
         val aptArchiveBytes = calcDirSize(File(usrDir, "var/cache/apt/archives"))
+        val aptListsDir = File(usrDir, "var/lib/apt/lists")
+        val aptListsBytes = aptListsDir.listFiles()?.filter { it.name != "lock" }?.sumOf { calcDirSize(it) } ?: 0L
+        val usrTempBytes = File(usrDir, "tmp").listFiles()
+            ?.filter { it.name != "cacert.pem" && it.name != "droidpy-cacert.pem" }
+            ?.sumOf { calcDirSize(it) } ?: 0L
         val appCacheBytes = calcDirSize(appContext.cacheDir) +
             (appContext.externalCacheDir?.let { calcDirSize(it) } ?: 0L)
         val cacheBytes = calcDirSize(homeCache) + aptArchiveBytes + appCacheBytes
@@ -2017,13 +2022,15 @@ def clipboard_set(text):
         val updateApks = updatesDir.listFiles()?.filter { it.isFile && it.extension.equals("apk", true) }
             ?.sortedByDescending { it.lastModified() } ?: emptyList()
         val apkUpdatesBytes = updateApks.drop(1).sumOf { it.length() }
-        val reclaimableBytes = tmpBytes + pythonCacheBytes + aptArchiveBytes + appCacheBytes + apkUpdatesBytes
+        val reclaimableBytes = tmpBytes + usrTempBytes + pythonCacheBytes + aptArchiveBytes + aptListsBytes + appCacheBytes + apkUpdatesBytes
         return JSONObject()
             .put("ok", true)
             .put("usrBytes", usrBytes)
             .put("tmpBytes", tmpBytes)
             .put("pythonCacheBytes", pythonCacheBytes)
             .put("aptCacheBytes", aptArchiveBytes)
+            .put("aptListsBytes", aptListsBytes)
+            .put("usrTempBytes", usrTempBytes)
             .put("appCacheBytes", appCacheBytes)
             .put("cacheBytes", cacheBytes)
             .put("workspaceBytes", workspaceBytes)
