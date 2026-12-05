@@ -332,7 +332,11 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
             // Chinese prose must remain proportional even if a previous bad
             // cell-width mapping made its spacing look column-aligned.
             val proseRow = hasCjk && isSentence
-            val structuredRow = !proseRow && (displayLine.contains('\t') || Regex(" {2,}\\S").findAll(displayLine).count() >= 2)
+            // Unicode box-drawing glyphs must use a fixed-width face even when the
+            // row has no tabs or repeated spaces (e.g. ┌────┐ / │    │ / └────┘).
+            // Keep CJK prose proportional; an explicit frame glyph takes priority.
+            val hasBoxDrawing = displayLine.any { it.code in 0x2500..0x257F }
+            val structuredRow = hasBoxDrawing || (!proseRow && (displayLine.contains('\t') || Regex(" {2,}\\S").findAll(displayLine).count() >= 2))
             var column = displayStart
             var activeStyle: Long? = null
             val run = StringBuilder()
