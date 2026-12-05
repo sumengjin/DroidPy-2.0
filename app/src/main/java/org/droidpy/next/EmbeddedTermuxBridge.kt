@@ -72,6 +72,7 @@ class EmbeddedTermuxBridge(
     @Volatile private var activeProcessStopRequested: Boolean = false
     private val activeProcessStartedAt = AtomicLong(0L)
     private val logLock = Any()
+    @Volatile private var sessionStartedAtEpochSeconds: Double = 0.0
     private val nativeLogFile: File
         get() = File(appContext.filesDir, "droidpy_native.log")
     // User-visible mirror: /storage/emulated/0/DroidPy/logs/
@@ -205,6 +206,7 @@ class EmbeddedTermuxBridge(
     fun start() {
         if (running) return
         // Every fresh bridge/app session starts with a clean diagnostic log.
+        sessionStartedAtEpochSeconds = System.currentTimeMillis() / 1000.0
         clearSessionLogs()
         val localServer = ServerSocket().apply {
             reuseAddress = true
@@ -2645,10 +2647,13 @@ def clipboard_set(text):
                     var logcatProc: Process? = null
                     try {
                         val pid = android.os.Process.myPid()
-                        logcatProc = ProcessBuilder("logcat", "-d", "-t", "80", "--pid=$pid").redirectErrorStream(true).start()
+                        logcatProc = ProcessBuilder("logcat", "-d", "-t", "120", "-v", "epoch", "--pid=$pid").redirectErrorStream(true).start()
                         val txt = logcatProc.inputStream.bufferedReader(Charsets.UTF_8).readText()
                         logcatProc.waitFor()
-                        txt.lines().filter { it.isNotBlank() }.takeLast(80).forEach { logcatLines.put(stripAnsiForLog(it)) }
+                        txt.lines().filter { line ->
+                            val epoch = line.trimStart().substringBefore(' ').toDoubleOrNull()
+                            epoch != null && epoch >= sessionStartedAtEpochSeconds
+                        }.takeLast(80).forEach { logcatLines.put(stripAnsiForLog(it)) }
                     } catch (_: Exception) {
                     } finally {
                         try { logcatProc?.inputStream?.close() } catch (_: Exception) {}
@@ -2670,6 +2675,7 @@ def clipboard_set(text):
                     try {
                         synchronized(logLock) {
                             nativeLogFile.writeText("", Charsets.UTF_8)
+                            if (publicNativeLogFile.exists()) publicNativeLogFile.writeText("", Charsets.UTF_8)
                         }
                     } catch (_: Exception) {
                     }
