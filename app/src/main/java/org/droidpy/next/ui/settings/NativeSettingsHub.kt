@@ -220,10 +220,8 @@ private fun SettingsContent(
         when (category) {
             "外觀與背景" -> {
                 Section("介面主題")
-                themes.chunked(3).forEach { group ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        group.forEach { label -> Choice(label, selectedTheme == label) { onTheme(label) } }
-                    }
+                themes.forEach { label ->
+                    RadioChoice(label, selectedTheme == label) { onTheme(label) }
                 }
                 Section("動態背景")
                 scenes.forEach { label -> RadioChoice(label, selectedScene == label) { onScene(label) } }
@@ -253,8 +251,8 @@ private fun SettingsContent(
                 }
                 Slider(fontSize.toFloat(), { onFontSize(it.toInt().coerceIn(11, 22)) }, valueRange = 11f..22f, steps = 10)
                 Section("縮排空格")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(2, 4).forEach { Choice("$it 格", tabSize == it) { onTabSize(it) } }
+                listOf(2, 4).forEach { size ->
+                    RadioChoice("$size 格", tabSize == size) { onTabSize(size) }
                 }
                 ToggleRow("符號快捷列", "顯示常用 Python 符號選擇列；不是 Android 輸入法開關。", symbolBar, onSymbolBar)
             }
@@ -316,24 +314,22 @@ private fun SettingsContent(
 @Composable private fun Hint(value: String) {
     Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
-@Composable private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        Modifier.clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-    )
-}
 @Composable private fun RadioChoice(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected, onClick)
-        Text(label)
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        RadioButton(selected = selected, onClick = null)
     }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
 }
 @Composable private fun ToggleRow(title: String, summary: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text(title); Hint(summary) }
-        Switch(checked, onChange)
+        Switch(checked, onChange = null)
     }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 }
 @Composable private fun Action(title: String, summary: String, onClick: () -> Unit, enabled: Boolean = true) {
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -343,4 +339,5 @@ private fun SettingsContent(
         }
         Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 }
