@@ -4,4 +4,5 @@
 # Keep the Termux renderer field used by the PTY system-font verification.
 -keepclassmembers class com.termux.view.TerminalRenderer {
     android.graphics.Typeface mTypeface;
+    android.graphics.Paint mTextPaint;
 }
