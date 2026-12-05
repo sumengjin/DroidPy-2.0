@@ -30,6 +30,7 @@ internal class NativeWeatherLayer {
     private var positionHandle = -1
     private var uvHandle = -1
     private var typeHandle = -1
+    private var seasonHandle = -1
 
     fun onSurfaceCreated() {
         val vertex = compile(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
@@ -56,6 +57,7 @@ internal class NativeWeatherLayer {
         positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
         uvHandle = GLES20.glGetAttribLocation(program, "aUv")
         typeHandle = GLES20.glGetAttribLocation(program, "aType")
+        seasonHandle = GLES20.glGetUniformLocation(program, "uSeason")
     }
 
     fun draw(time: Float, season: Int, aspect: Float) {
@@ -89,6 +91,7 @@ internal class NativeWeatherLayer {
         buffer.put(data, 0, offset)
         buffer.position(0)
         GLES20.glUseProgram(program)
+        GLES20.glUniform1f(seasonHandle, season.toFloat())
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         val byteStride = stride * 4
@@ -139,6 +142,7 @@ internal class NativeWeatherLayer {
             attribute float aType;
             varying vec2 vUv;
             varying float vType;
+            uniform float uSeason;
             void main() {
                 vUv = aUv;
                 vType = aType;
@@ -158,7 +162,11 @@ internal class NativeWeatherLayer {
                 } else {
                     float core = 1.0 - smoothstep(0.18, 0.48, abs(vUv.x - 0.5));
                     float fade = smoothstep(0.0, 0.16, vUv.y) * (1.0 - smoothstep(0.78, 1.0, vUv.y));
-                    gl_FragColor = vec4(0.68, 0.80, 0.91, core * fade * 0.28);
+                    vec3 rainColor = uSeason == 1.0 ? vec3(0.77, 0.70, 0.88) :
+                                     uSeason == 3.0 ? vec3(0.88, 0.68, 0.48) :
+                                     uSeason == 4.0 ? vec3(0.70, 0.82, 0.98) :
+                                     vec3(0.55, 0.82, 0.94);
+                    gl_FragColor = vec4(rainColor, core * fade * 0.28);
                 }
             }
         """
