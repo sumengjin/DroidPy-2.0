@@ -316,6 +316,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        // Do not clear during configuration recreation (for example, rotation).
+        // A real activity close clears this session; next launch also clears on bridge start.
+        if (!isChangingConfigurations) termuxBridge?.clearSessionLogs()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
