@@ -1028,11 +1028,11 @@ fun NativeTerminalScreen(
                     } else {
                         session = created
                         terminalView.attachSession(created)
+                        enforceTransparentTerminalBackground(created)
                         created.getEmulator()?.let { emulator ->
                             terminalTranscript = emulator.screen.transcriptText.orEmpty()
                             terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
                         }
-                        enforceTransparentTerminalBackground(created)
                         terminalView.onScreenUpdated()
                         terminalViewReady = created.getPid() > 0
                     }
