@@ -57,7 +57,7 @@ private fun relativeLuminance(color: Color): Float =
         0.7152f * linearChannel(color.green) +
         0.0722f * linearChannel(color.blue)
 
-private fun contrastRatio(foreground: Color, background: Color): Float {
+fun droidPyContrastRatio(foreground: Color, background: Color): Float {
     val a = relativeLuminance(foreground)
     val b = relativeLuminance(background)
     val lighter = maxOf(a, b)
@@ -73,11 +73,11 @@ fun droidPyReadableTextColor(
 ): Color {
     val bg = background.copy(alpha = 1f)
     val candidate = preferred.copy(alpha = 1f)
-    if (contrastRatio(candidate, bg) >= minimumContrast) return candidate
+    if (droidPyContrastRatio(candidate, bg) >= minimumContrast) return candidate
 
     val black = Color.Black
     val white = Color.White
-    val target = if (contrastRatio(black, bg) >= contrastRatio(white, bg)) black else white
+    val target = if (droidPyContrastRatio(black, bg) >= droidPyContrastRatio(white, bg)) black else white
     var low = 0f
     var high = 1f
     repeat(18) {
@@ -88,7 +88,7 @@ fun droidPyReadableTextColor(
             blue = candidate.blue + (target.blue - candidate.blue) * amount,
             alpha = 1f,
         )
-        if (contrastRatio(mixed, bg) >= minimumContrast) high = amount else low = amount
+        if (droidPyContrastRatio(mixed, bg) >= minimumContrast) high = amount else low = amount
     }
     return Color(
         red = candidate.red + (target.red - candidate.red) * high,
