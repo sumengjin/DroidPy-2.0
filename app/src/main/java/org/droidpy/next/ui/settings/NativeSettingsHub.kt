@@ -77,7 +77,7 @@ fun NativeSettingsHub(
     Surface(
         modifier.fillMaxSize(),
         // Settings is isolated from workspace transparency and the 3D scene.
-        color = MaterialTheme.colorScheme.background.copy(alpha = 1f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(Modifier.fillMaxSize()) {
