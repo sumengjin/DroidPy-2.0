@@ -538,8 +538,8 @@ fun NativePackageManagerScreen(
                                     runOperation("/install-stream",
                                         JSONObject().put("mode", if (source == "apt") "pkg" else "pip")
                                             .put("target", name).put("trustedHost", trustedHost),
-                                        (if (zh) "安裝 " else "Installing ") + name,
-
+                                        (if (zh) "安裝 " else "Installing ") + name
+                                    )
                                 }
                             }
                         ) { Text(if (zh) "安裝" else "Install") }
