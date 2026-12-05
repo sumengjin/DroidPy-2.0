@@ -93,14 +93,17 @@ import org.droidpy.next.ui.theme.DroidPySpace
 
 
 private fun formatElapsedDuration(durationMs: Long): String {
+    // Match the established DroidPy terminal format:
+    // under one hour = MM:SS; one hour and above = HH:MM:SS.
+    // Always show minutes and seconds, including runs shorter than one minute.
     val totalSeconds = durationMs.coerceAtLeast(0L) / 1000L
     val seconds = totalSeconds % 60L
-    val minutes = totalSeconds / 60L
+    val totalMinutes = totalSeconds / 60L
     val hours = totalSeconds / 3600L
-    return when {
-        hours > 0L -> String.format(Locale.US, "%02d:%02d:%02d", hours, minutes % 60L, seconds)
-        totalSeconds >= 60L -> String.format(Locale.US, "%02d:%02d", minutes, seconds)
-        else -> String.format(Locale.US, "%02d", seconds)
+    return if (hours > 0L) {
+        String.format(Locale.US, "%02d:%02d:%02d", hours, totalMinutes % 60L, seconds)
+    } else {
+        String.format(Locale.US, "%02d:%02d", totalMinutes, seconds)
     }
 }
 
