@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
@@ -78,6 +79,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.io.File
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.droidpy.next.EmbeddedTermuxBridge
@@ -86,6 +88,18 @@ import org.droidpy.next.ui.theme.DroidPySpace
 
 
 
+
+private fun formatElapsedDuration(durationMs: Long): String {
+    val totalSeconds = durationMs.coerceAtLeast(0L) / 1000L
+    val seconds = totalSeconds % 60L
+    val minutes = totalSeconds / 60L
+    val hours = totalSeconds / 3600L
+    return when {
+        hours > 0L -> String.format(Locale.US, "%02d:%02d:%02d", hours, minutes % 60L, seconds)
+        totalSeconds >= 60L -> String.format(Locale.US, "%02d:%02d", minutes, seconds)
+        else -> String.format(Locale.US, "%02d", seconds)
+    }
+}
 
 private suspend fun fetchBridgeLogs(endpoint: String, token: String): String = withContext(Dispatchers.IO) {
     val connection = (URL(endpoint.trimEnd('/') + "/logs").openConnection() as HttpURLConnection).apply {
@@ -353,6 +367,27 @@ fun NativeTerminalScreen(
 
     var session by remember(bridge) { mutableStateOf<TerminalSession?>(null) }
     var status by remember(bridge) { mutableStateOf(readyLabel) }
+    var scriptStartedAtMs by remember { mutableStateOf<Long?>(null) }
+    var displayedScriptDurationMs by remember { mutableStateOf<Long?>(null) }
+    var elapsedClockMs by remember { mutableStateOf(0L) }
+    LaunchedEffect(isScriptRunning) {
+        if (isScriptRunning) {
+            val startedAt = SystemClock.elapsedRealtime()
+            scriptStartedAtMs = startedAt
+            displayedScriptDurationMs = null
+            while (true) {
+                elapsedClockMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+                delay(250)
+            }
+        } else {
+            scriptStartedAtMs?.let { startedAt ->
+                displayedScriptDurationMs =
+                    (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+            }
+            scriptStartedAtMs = null
+        }
+    }
+    val visibleScriptDurationMs = if (scriptStartedAtMs != null) elapsedClockMs else displayedScriptDurationMs
     var errorText by remember(bridge) { mutableStateOf<String?>(null) }
     var showPackageDialog by remember { mutableStateOf(false) }
     var showMoreActions by remember { mutableStateOf(false) }
@@ -554,6 +589,19 @@ fun NativeTerminalScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
+                visibleScriptDurationMs?.let { duration ->
+                    Text(
+                        formatElapsedDuration(duration),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(end = 6.dp)
+                    )
+                }
                 if (isTerminalSelectingText) {
                     Text(
                         "長按選取文字後，使用系統選單的「複製／貼上」",
