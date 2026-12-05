@@ -702,7 +702,6 @@ fun NativeTerminalScreen(
     var packageTarget by remember { mutableStateOf("") }
     var packageMode by remember { mutableStateOf("pip") }
     var packageOutput by remember { mutableStateOf("") }
-    var isTerminalSelectingText by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var logContent by remember { mutableStateOf("尚未載入日誌") }
     var loadingLogs by remember { mutableStateOf(false) }
@@ -812,7 +811,8 @@ fun NativeTerminalScreen(
             override fun shouldEnforceCharBasedInput(): Boolean = true
             override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
             override fun isTerminalViewSelected(): Boolean = true
-            override fun copyModeChanged(copyMode: Boolean) { isTerminalSelectingText = copyMode }
+            // Visible transcript owns selection; suppress the hidden Termux copy-mode overlay.
+            override fun copyModeChanged(copyMode: Boolean) { }
             override fun onKeyDown(keyCode: Int, e: AndroidKeyEvent, session: TerminalSession): Boolean = false
             override fun onKeyUp(keyCode: Int, e: AndroidKeyEvent): Boolean = false
             override fun onLongPress(event: MotionEvent): Boolean = false
@@ -934,20 +934,6 @@ fun NativeTerminalScreen(
                         maxLines = 1,
                         modifier = Modifier.padding(end = 6.dp)
                     )
-                }
-                if (isTerminalSelectingText) {
-                    Text(
-                        "長按選取文字後，使用系統選單的「複製／貼上」",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                    TextButton(onClick = {
-                        val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                            .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                        if (clip.isNotEmpty()) session?.getEmulator()?.paste(clip)
-                        terminalViewRef.value?.stopTextSelectionMode()
-                    }) { Text("貼上") }
-                    TextButton(onClick = { terminalViewRef.value?.stopTextSelectionMode() }) { Text("完成") }
                 }
                 IconButton(onClick = {
                     val output = session?.getEmulator()?.screen?.transcriptText.orEmpty()
@@ -1105,17 +1091,20 @@ fun NativeTerminalScreen(
                         }
                     }
                 )
+                // Blank-area taps still open the keyboard; selectable text receives long presses directly.
+                Box(
+                    Modifier.fillMaxSize().clickable {
+                        val host = terminalInputHostRef.value
+                        host?.post {
+                            host.requestFocus()
+                            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                            imm.restartInput(host)
+                            imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
+                        }
+                    }
+                )
                 Column(
                     modifier = Modifier.fillMaxSize()
-                        .clickable {
-                            val host = terminalInputHostRef.value
-                            host?.post {
-                                host.requestFocus()
-                                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                                imm.restartInput(host)
-                                imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
-                            }
-                        }
                         .verticalScroll(transcriptScrollState)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 12.dp),
@@ -1134,6 +1123,7 @@ fun NativeTerminalScreen(
                             factory = { viewContext ->
                                 TextView(viewContext).apply {
                                     setTextIsSelectable(true)
+                                    isLongClickable = true
                                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
                                     setTextColor(transcriptTextColor)
                                     textSize = 13f
