@@ -358,14 +358,20 @@ fun NativeTerminalScreen(
         .toInt().coerceAtLeast(1)
     fun applyTerminalTypography(view: TerminalView?) {
         view ?: return
-        // Inspect the actual Termux renderer, not just our requested Compose style.
-        // attachSession()/setTextSize() can rebuild TerminalRenderer, so repair it
-        // whenever the renderer no longer holds the current Android system family.
-        val rendererTypeface = view.mRenderer?.mTypeface
-        if (rendererTypeface != terminalTypeface) {
+        // TerminalRenderer.mTypeface is package-private in Termux 0.118.0.
+        // Read it reflectively so Beta logs prove what the native renderer holds,
+        // rather than merely proving that our setter was called.
+        fun readRendererTypeface(): Typeface? = runCatching {
+            val renderer = view.mRenderer ?: return@runCatching null
+            val field = renderer.javaClass.getDeclaredField("mTypeface")
+            field.isAccessible = true
+            field.get(renderer) as? Typeface
+        }.getOrNull()
+
+        if (readRendererTypeface() != terminalTypeface) {
             view.setTypeface(terminalTypeface)
         }
-        val appliedTypeface = view.mRenderer?.mTypeface
+        val appliedTypeface = readRendererTypeface()
         android.util.Log.i(
             "DroidPyFont",
             "PTY renderer=${appliedTypeface}; systemSans=${terminalTypeface}; " +
