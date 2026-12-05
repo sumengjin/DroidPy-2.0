@@ -316,11 +316,20 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
 
     return buildAnnotatedString {
         rowTexts.forEachIndexed { rowIndex, (row, line) ->
+            // Some PTY snapshots can expose unused terminal cells as a large leading
+            // blank run before a Chinese status sentence. That is buffer padding, not
+            // intentional text indentation. Normalize only this narrow prose case;
+            // ordinary Python/code indentation and aligned output remain untouched.
+            val leadingSpaces = line.takeWhile { it == ' ' }.length
+            val hasCjk = line.any { it.code in 0x2E80..0x9FFF || it.code in 0xF900..0xFAFF }
+            val isSentence = Regex("[。！？；：]").containsMatchIn(line)
+            val removeLeadingPadding = leadingSpaces >= 9 && hasCjk && isSentence && !line.contains('\t')
+            val displayLine = if (removeLeadingPadding) line.drop(leadingSpaces) else line
             // Tabs or two-or-more separated columns indicate terminal tables / aligned output.
             // Only those rows switch to the system monospace face; conversational output
             // keeps the proportional Android system font.
-            val structuredRow = line.contains('\t') || Regex(" {2,}\\S").findAll(line).count() >= 2
-            var column = 0
+            val structuredRow = displayLine.contains('\t') || Regex(" {2,}\\S").findAll(displayLine).count() >= 2
+            var column = if (removeLeadingPadding) leadingSpaces else 0
             var activeStyle: Long? = null
             val run = StringBuilder()
             fun flushRun() {
@@ -330,7 +339,7 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
                     run.clear()
                 }
             }
-            var offset = 0
+            var offset = if (removeLeadingPadding) leadingSpaces else 0
             while (offset < line.length) {
                 val cp = line.codePointAt(offset)
                 val glyph = String(Character.toChars(cp))
