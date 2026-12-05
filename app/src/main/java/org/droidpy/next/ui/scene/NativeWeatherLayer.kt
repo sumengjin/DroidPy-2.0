@@ -151,6 +151,7 @@ internal class NativeWeatherLayer {
         """
         const val FRAGMENT_SHADER = """
             precision mediump float;
+            uniform float uSeason;
             varying vec2 vUv;
             varying float vType;
             void main() {
