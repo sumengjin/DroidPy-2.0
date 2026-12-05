@@ -4,29 +4,32 @@ import android.content.res.Configuration
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import org.droidpy.next.ui.interaction.GestureCoordinator
-import org.droidpy.next.ui.interaction.GestureOwner
-import org.droidpy.next.ui.interaction.GesturePolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 data class NativeSettingsFileItem(val id: String, val name: String, val updatedAt: Long)
 
+private data class SettingsCategory(val title: String, val summary: String)
+
 private val settingsCategories = listOf(
-    "外觀與背景", "編輯器", "工作區與檔案", "Python 執行環境",
-    "套件管理", "儲存空間", "關於 DroidPy"
+    SettingsCategory("外觀與背景", "主題、動態背景與工作區透明度"),
+    SettingsCategory("編輯器", "字體大小、縮排與程式碼輔助"),
+    SettingsCategory("工作區與檔案", "工作區檔案、終端機與共用儲存空間"),
+    SettingsCategory("Python 執行環境", "Python 執行程序與環境診斷"),
+    SettingsCategory("套件管理", "Termux APT 與 Python PyPI 套件"),
+    SettingsCategory("儲存空間", "空間用量、暫存清理與備份"),
+    SettingsCategory("關於 DroidPy", "版本資訊、更新與診斷")
 )
+private val settingsCategoryTitles = settingsCategories.map { it.title }
 
 @Composable
 fun NativeSettingsHub(
@@ -50,9 +53,10 @@ fun NativeSettingsHub(
     modifier: Modifier = Modifier
 ) {
     var category by remember(initialCategory) {
-        mutableStateOf(initialCategory.takeIf { it in settingsCategories } ?: settingsCategories.first())
+        mutableStateOf(initialCategory.takeIf { it in settingsCategoryTitles } ?: settingsCategoryTitles.first())
     }
-    var detailVisible by remember(initialCategory) { mutableStateOf(initialCategory in settingsCategories) }
+    // Phones and portrait tablets enter the category index first.
+    var detailVisible by remember(initialCategory) { mutableStateOf(false) }
     var createDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
     var deleteTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
@@ -64,87 +68,37 @@ fun NativeSettingsHub(
     val isWideLayout = isTablet &&
         configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
         configuration.screenWidthDp >= 720
-    val swipeThreshold = with(LocalDensity.current) { GesturePolicy.NAVIGATION_SWIPE_THRESHOLD_DP.dp.toPx() }
-    val systemBackEdgeWidthPx = with(LocalDensity.current) { GesturePolicy.EDGE_BACK_WIDTH_DP.dp.toPx() }
-    var settingsSwipeOwned by remember { mutableStateOf(false) }
-    var settingsSwipeDistance by remember { mutableStateOf(0f) }
-    var settingsSwipeHandled by remember { mutableStateOf(false) }
 
     WorkspaceBackHandler {
         if (!isWideLayout && detailVisible) detailVisible = false else onClose()
     }
 
     Surface(
-        modifier.fillMaxSize().pointerInput(gestureCoordinator, isWideLayout, detailVisible, category, systemBackEdgeWidthPx) {
-            detectHorizontalDragGestures(
-                onDragStart = { start ->
-                    settingsSwipeDistance = 0f
-                    settingsSwipeHandled = false
-                    settingsSwipeOwned = GesturePolicy.canStartWorkspaceNavigation(start.x, size.width.toFloat(), systemBackEdgeWidthPx) &&
-                        gestureCoordinator.tryAcquire(GestureOwner.SETTINGS_NAVIGATION)
-                },
-                onHorizontalDrag = { change, delta ->
-                    if (settingsSwipeOwned &&
-                        gestureCoordinator.owns(GestureOwner.SETTINGS_NAVIGATION) &&
-                        !settingsSwipeHandled
-                    ) {
-                        settingsSwipeDistance += delta
-                        if (kotlin.math.abs(settingsSwipeDistance) >= swipeThreshold) {
-                            val direction = if (settingsSwipeDistance < 0f) 1 else -1
-                            if (isWideLayout) {
-                                val next = (settingsCategories.indexOf(category) + direction)
-                                    .coerceIn(0, settingsCategories.lastIndex)
-                                category = settingsCategories[next]
-                            } else if (detailVisible) {
-                                if (direction < 0) {
-                                    val next = (settingsCategories.indexOf(category) + 1)
-                                        .coerceIn(0, settingsCategories.lastIndex)
-                                    category = settingsCategories[next]
-                                } else {
-                                    detailVisible = false
-                                }
-                            } else if (direction > 0) {
-                                detailVisible = true
-                            } else {
-                                onClose()
-                            }
-                            settingsSwipeHandled = true
-                            change.consume()
-                        } else {
-                            change.consume()
-                        }
-                    }
-                },
-                onDragEnd = {
-                    if (settingsSwipeOwned) gestureCoordinator.release(GestureOwner.SETTINGS_NAVIGATION)
-                    settingsSwipeOwned = false
-                },
-                onDragCancel = {
-                    if (settingsSwipeOwned) gestureCoordinator.release(GestureOwner.SETTINGS_NAVIGATION)
-                    settingsSwipeOwned = false
-                }
-            )
-        },
-        // Settings is an isolated native surface: workspace opacity and the 3D scene
-        // must never bleed through this screen or reveal the editor/terminal beneath it.
+        modifier.fillMaxSize(),
+        // Settings is isolated from workspace transparency and the 3D scene.
         color = MaterialTheme.colorScheme.background.copy(alpha = 1f),
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
         Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    if (isWideLayout || !detailVisible) "設定" else "設定 · $category",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            TopAppBar(
+                title = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(if (!isWideLayout && detailVisible) category else "設定")
+                        if (!isWideLayout && !detailVisible) {
+                            Text(
+                                "依 Android 原生設定習慣分類整理",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 if (isWideLayout && maxWidth >= 720.dp) {
                     Row(Modifier.fillMaxSize()) {
-                        CategoryList(category, { category = it }, Modifier.width(250.dp).fillMaxHeight())
+                        CategoryList(category, { category = it }, Modifier.width(300.dp).fillMaxHeight())
                         SettingsContent(
                             category, themeOptions, selectedTheme, onThemeChange,
                             sceneOptions, selectedScene, onSceneChange, opacity, onOpacityChange,
@@ -209,15 +163,38 @@ fun NativeSettingsHub(
 private fun CategoryList(selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.verticalScroll(rememberScrollState())) {
         settingsCategories.forEach { item ->
-            val active = selected == item
-            Row(
-                Modifier.fillMaxWidth().clickable { onSelect(item) }
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
+            val active = selected == item.title
+            Surface(
+                color = if (active) MaterialTheme.colorScheme.secondaryContainer
+                    else MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth().clickable { onSelect(item.title) }
             ) {
-                Text(item, Modifier.weight(1f), color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                Text(if (active) "✓" else "›", color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            item.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (active) MaterialTheme.colorScheme.onSecondaryContainer
+                                else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            item.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(if (active) "✓" else "›", style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
+            HorizontalDivider(
+                Modifier.padding(start = 20.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            )
         }
     }
 }
