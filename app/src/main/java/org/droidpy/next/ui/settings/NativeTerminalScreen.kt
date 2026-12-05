@@ -1029,7 +1029,12 @@ fun NativeTerminalScreen(
                     factory = { viewContext ->
                         val terminalView = TerminalView(viewContext, null).apply {
                             setTerminalViewClient(viewClient)
-                            setTextSize(terminalTextSizePx)
+                            // The native TerminalView is an invisible PTY sizing/input host; Compose draws the visible
+                            // transcript independently at the user's selected font size. Give the
+                            // PTY a wider cell grid so ordinary phone widths do not wrap 40–80
+                            // column Python frames before Compose can horizontally scroll them.
+                            // This does not shrink the visible terminal text.
+                            setTextSize((terminalTextSizePx * 0.4f).toInt().coerceAtLeast(6))
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             alpha = 0f
                             isClickable = true
