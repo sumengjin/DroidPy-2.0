@@ -14,7 +14,7 @@ import kotlin.math.sin
  */
 internal class NativeMapleLeafLayer {
     private val leafCount = 22
-    private val segments = 60
+    private val segments = 32
     private val stride = 5
     private val vertexCount = leafCount * (segments * 3 + 6)
     private val frameData = FloatArray(vertexCount * stride)
