@@ -1128,13 +1128,14 @@ fun NativeTerminalScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall)
                     } else {
+                        val transcriptTextColor = MaterialTheme.colorScheme.onBackground.toArgb()
                         AndroidView(
                             modifier = Modifier.wrapContentWidth(unbounded = true),
                             factory = { viewContext ->
                                 TextView(viewContext).apply {
                                     setTextIsSelectable(true)
                                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                    setTextColor(MaterialTheme.colorScheme.onBackground.toArgb())
+                                    setTextColor(transcriptTextColor)
                                     textSize = 13f
                                     typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                                     includeFontPadding = false
@@ -1144,7 +1145,7 @@ fun NativeTerminalScreen(
                                 }
                             },
                             update = { textView ->
-                                textView.setTextColor(MaterialTheme.colorScheme.onBackground.toArgb())
+                                textView.setTextColor(transcriptTextColor)
                                 val nextText = terminalStyledTranscript.toNativeSelectableText()
                                 if (textView.text.toString() != nextText.toString()) {
                                     val oldStart = textView.selectionStart
