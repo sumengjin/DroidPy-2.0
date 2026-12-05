@@ -104,7 +104,7 @@ private fun bestOnColor(background: Color): Color =
     } else {
         Color.White
     }
-\nprivate val DroidPyShapes = Shapes(
+private val DroidPyShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
