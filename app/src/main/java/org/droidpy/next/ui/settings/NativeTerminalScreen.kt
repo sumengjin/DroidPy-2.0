@@ -551,7 +551,7 @@ fun NativeTerminalScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                if (isTerminalSelectingText && showNativePty) {
+                if (isTerminalSelectingText) {
                     Text(
                         "長按選取文字後，使用系統選單的「複製／貼上」",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
