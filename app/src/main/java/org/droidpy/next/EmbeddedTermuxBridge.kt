@@ -167,6 +167,21 @@ class EmbeddedTermuxBridge(
             .replace(Regex("^[0-9;:]{1,16}m{1,2}", RegexOption.MULTILINE), "")
     }
 
+    /** Clear logs from previous app sessions without touching crash reports or user files. */
+    fun clearSessionLogs() {
+        synchronized(logLock) {
+            try {
+                nativeLogFile.parentFile?.mkdirs()
+                nativeLogFile.writeText("", Charsets.UTF_8)
+            } catch (_: Exception) {
+            }
+            try {
+                if (publicNativeLogFile.exists()) publicNativeLogFile.writeText("", Charsets.UTF_8)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun appendNativeLog(tag: String, msg: String) {
         try {
             val cleanMsg = stripAnsiForLog(msg)
@@ -189,6 +204,8 @@ class EmbeddedTermuxBridge(
 
     fun start() {
         if (running) return
+        // Every fresh bridge/app session starts with a clean diagnostic log.
+        clearSessionLogs()
         val localServer = ServerSocket().apply {
             reuseAddress = true
             bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 16)
