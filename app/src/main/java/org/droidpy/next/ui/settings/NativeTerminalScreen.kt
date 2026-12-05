@@ -324,12 +324,17 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
             val hasCjk = line.any { it.code in 0x2E80..0x9FFF || it.code in 0xF900..0xFAFF }
             val isSentence = Regex("[。！？；：]").containsMatchIn(line)
             val removeLeadingPadding = leadingSpaces >= 9 && hasCjk && isSentence && !line.contains('\t')
-            val displayLine = if (removeLeadingPadding) line.drop(leadingSpaces) else line
+            val prefixStart = if (removeLeadingPadding) leadingSpaces else 0
+            val prefixLength = if (line.startsWith("[DroidPy]", prefixStart)) {
+                "[DroidPy]".length + if (line.getOrNull(prefixStart + "[DroidPy]".length) == ' ') 1 else 0
+            } else 0
+            val displayStart = prefixStart + prefixLength
+            val displayLine = line.removeRange(prefixStart, displayStart)
+            // Hide the internal [DroidPy] marker from terminal presentation while
+            // preserving the original VT column offset for ANSI style lookup.
             // Tabs or two-or-more separated columns indicate terminal tables / aligned output.
-            // Only those rows switch to the system monospace face; conversational output
-            // keeps the proportional Android system font.
             val structuredRow = displayLine.contains('\t') || Regex(" {2,}\\S").findAll(displayLine).count() >= 2
-            var column = if (removeLeadingPadding) leadingSpaces else 0
+            var column = displayStart
             var activeStyle: Long? = null
             val run = StringBuilder()
             fun flushRun() {
@@ -339,7 +344,7 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
                     run.clear()
                 }
             }
-            var offset = if (removeLeadingPadding) leadingSpaces else 0
+            var offset = displayStart
             while (offset < line.length) {
                 val cp = line.codePointAt(offset)
                 val glyph = String(Character.toChars(cp))
@@ -1024,7 +1029,7 @@ fun NativeTerminalScreen(
                         }
                     }
                     if (packageOutput.isNotBlank()) {
-                        Text("[DroidPy 套件管理]\\n${cleanTerminalDisplayText(packageOutput)}",
+                        Text("[套件管理]\\n${cleanTerminalDisplayText(packageOutput).replace(Regex("(?m)^\\s*\\[DroidPy] ?"), "")}",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontFamily = terminalCodeFontFamily,
                             fontSize = 12.sp, lineHeight = 18.sp, softWrap = true)
