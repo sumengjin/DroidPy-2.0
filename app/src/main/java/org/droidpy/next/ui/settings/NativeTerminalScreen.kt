@@ -579,10 +579,6 @@ fun NativeTerminalScreen(
                 // First-use Python setup runs inside this visible interactive PTY.
                 // Do not open a separate setup window or stream it through a side channel.
                 val pythonMarker = java.io.File(context.filesDir, "usr/var/lib/droidpy/python-initialized")
-                // Preserve existing Bash prompt commands and emit a private marker on each returned prompt.
-                val promptHook = "function __droidpy_prompt_timer(){ printf '\\033]0;DROIDPY_PROMPT\\007'; }; PROMPT_COMMAND=\"__droidpy_prompt_timer\${PROMPT_COMMAND:+;\$PROMPT_COMMAND}\""
-                val hookBytes = (promptHook + "\n").toByteArray(Charsets.UTF_8)
-                activeSession.write(hookBytes, 0, hookBytes.size)
                 if (!pythonMarker.isFile) {
                     val command = "echo '[DroidPy] 首次初始化 Python 與 pip…' && pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\" && echo '[DroidPy] Python 與 pip 初始化完成。'"
                     val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
