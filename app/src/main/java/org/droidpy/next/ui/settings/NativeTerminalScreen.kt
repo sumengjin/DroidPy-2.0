@@ -332,11 +332,7 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
             // Chinese prose must remain proportional even if a previous bad
             // cell-width mapping made its spacing look column-aligned.
             val proseRow = hasCjk && isSentence
-            // Unicode box-drawing glyphs must use a fixed-width face even when the
-            // row has no tabs or repeated spaces (e.g. ┌────┐ / │    │ / └────┘).
-            // Keep CJK prose proportional; an explicit frame glyph takes priority.
-            val hasBoxDrawing = displayLine.any { it.code in 0x2500..0x257F }
-            val structuredRow = hasBoxDrawing || (!proseRow && (displayLine.contains('\t') || Regex(" {2,}\\S").findAll(displayLine).count() >= 2))
+            val structuredRow = !proseRow && (displayLine.contains('\t') || Regex(" {2,}\\S").findAll(displayLine).count() >= 2)
             var column = displayStart
             var activeStyle: Long? = null
             val run = StringBuilder()
@@ -1029,12 +1025,7 @@ fun NativeTerminalScreen(
                     factory = { viewContext ->
                         val terminalView = TerminalView(viewContext, null).apply {
                             setTerminalViewClient(viewClient)
-                            // The native TerminalView is an invisible PTY sizing/input host; Compose draws the visible
-                            // transcript independently at the user's selected font size. Give the
-                            // PTY a wider cell grid so ordinary phone widths do not wrap 40–80
-                            // column Python frames before Compose can horizontally scroll them.
-                            // This does not shrink the visible terminal text.
-                            setTextSize((terminalTextSizePx * 0.4f).toInt().coerceAtLeast(6))
+                            setTextSize(terminalTextSizePx)
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             alpha = 0f
                             isClickable = true
