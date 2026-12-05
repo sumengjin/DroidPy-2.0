@@ -187,6 +187,8 @@ fun NativePackageManagerScreen(
     var confirmUpgradeApt by remember { mutableStateOf(false) }
     var showOperationDialog by remember { mutableStateOf(false) }
     var outdatedPip by remember { mutableStateOf(emptyList<NativeOutdatedPackage>()) }
+    val operationOutputScroll = rememberScrollState()
+    LaunchedEffect(output) { operationOutputScroll.animateScrollTo(operationOutputScroll.maxValue) }
 
     suspend fun refreshInventory() {
         loading = true
@@ -854,7 +856,7 @@ fun NativePackageManagerScreen(
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
+                        Column(Modifier.verticalScroll(operationOutputScroll).padding(14.dp)) {
                             Text(
                                 output.ifBlank { if (zh) "尚無操作記錄。" else "No operation output yet." },
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
