@@ -843,6 +843,67 @@ private fun WorkspaceFoundation(
     var updaterDownloadState by remember { mutableStateOf(NativeUpdaterDownloadState()) }
     var downloadedApkName by remember { mutableStateOf<String?>(null) }
     var newFileName by remember { mutableStateOf("") }
+    val openPythonDocumentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            saveScope.launch {
+                editorStatus = "正在載入外部 Python 檔案…"
+                try {
+                    val imported = withContext(Dispatchers.IO) {
+                        val displayName = appContext.contentResolver.query(
+                            uri,
+                            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                            null, null, null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        } ?: "imported.py"
+                        require(displayName.endsWith(".py", ignoreCase = true)) {
+                            "請選擇副檔名為 .py 的 Python 檔案"
+                        }
+                        val content = appContext.contentResolver.openInputStream(uri)?.use { input ->
+                            String(input.readBytes(), Charsets.UTF_8).removePrefix("\uFEFF")
+                        } ?: error("無法讀取所選檔案")
+                        displayName to content
+                    }
+                    val currentDraft = autosaveDraft ?: error("編輯工作區尚未就緒")
+                    val currentState = workspaceState ?: error("編輯工作區尚未就緒")
+                    val stem = imported.first.removeSuffix(".py")
+                    var candidate = imported.first
+                    var suffix = 1
+                    while (currentState.snapshot.files.any { it.name.equals(candidate, ignoreCase = true) }) {
+                        candidate = "${stem}_${suffix++}.py"
+                    }
+                    when (val created = withContext(Dispatchers.IO) {
+                        workspaceSession.createFile(candidate, currentDraft, System.currentTimeMillis())
+                    }) {
+                        is NativeWorkspaceSession.OpenResult.Ready -> {
+                            when (val saved = withContext(Dispatchers.IO) {
+                                workspaceSession.saveDraft(
+                                    created.state.draft.withContent(imported.second),
+                                    System.currentTimeMillis()
+                                )
+                            }) {
+                                is NativeWorkspaceSession.SaveResult.Saved -> {
+                                    workspaceState = saved.state
+                                    source = saved.state.draft.content
+                                    editorStatus = "已載入 ${candidate}（原始檔案未修改）"
+                                    showEditor = true
+                                    showSettings = false
+                                    showProjectFiles = false
+                                }
+                                NativeWorkspaceSession.SaveResult.Conflict -> editorStatus = "匯入保存衝突，原始檔案未修改"
+                                is NativeWorkspaceSession.SaveResult.Failed -> editorStatus = "匯入保存失敗：${saved.reason}"
+                            }
+                        }
+                        is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = "匯入失敗：${created.reason}"
+                    }
+                } catch (error: Exception) {
+                    editorStatus = "開啟 Python 檔案失敗：${error.message ?: error.javaClass.simpleName}"
+                }
+            }
+        }
+    }
 
     LaunchedEffect(autosaveDraft) {
         val draft = autosaveDraft ?: return@LaunchedEffect
@@ -1211,13 +1272,19 @@ private fun WorkspaceFoundation(
                                         val draft = autosaveDraft
                                         if (draft != null) {
                                             saveScope.launch {
-                                                workspaceSession.persistDraft(draft)
-                                                showSettings = false
-                                                showProjectFiles = true
+                                                val saved = withContext(Dispatchers.IO) {
+                                                    workspaceSession.persistDraft(draft)
+                                                }
+                                                if (saved) {
+                                                    showSettings = false
+                                                    openPythonDocumentLauncher.launch(arrayOf("*/*"))
+                                                } else {
+                                                    editorStatus = "目前程式尚未成功暫存，請稍後再開啟檔案"
+                                                }
                                             }
                                         } else {
                                             showSettings = false
-                                            showProjectFiles = true
+                                            openPythonDocumentLauncher.launch(arrayOf("*/*"))
                                         }
                                     }
                                     3 -> showCrawlerBrowser = true
