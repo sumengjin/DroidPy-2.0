@@ -1994,21 +1994,37 @@ def clipboard_set(text):
     private fun collectAppStorageUsage(): JSONObject {
         val homeDir = workspaceDir.parentFile!!
         val usrBytes = calcDirSize(usrDir)
-        var tmpBytes = calcDirSize(File(appContext.filesDir, "usr_tmp")) + calcDirSize(File(usrDir, "tmp_pkg_stage"))
+        var tmpBytes = calcDirSize(File(appContext.filesDir, "usr_tmp")) +
+            calcDirSize(File(usrDir, "tmp_pkg_stage"))
         File(homeDir, "tmp").listFiles()?.forEach { f ->
             if (f.name.startsWith("pip-") || f.name.startsWith("pip_build_") || f.name == "pip-cache") {
                 tmpBytes += calcDirSize(f)
             }
         }
-        val cacheBytes = calcDirSize(File(homeDir, ".cache")) + calcDirSize(File(usrDir, "var/cache/apt/archives"))
+        val cacheNames = listOf(
+            "pip", "uv", "poetry", "pip-tools", "matplotlib", "numba",
+            "torch", "huggingface", "scikit_learn", "joblib", "pytest", "mypy", "ruff"
+        )
+        val homeCache = File(homeDir, ".cache")
+        val pythonCacheBytes = cacheNames.sumOf { calcDirSize(File(homeCache, it)) }
+        val aptArchiveBytes = calcDirSize(File(usrDir, "var/cache/apt/archives"))
+        val appCacheBytes = calcDirSize(appContext.cacheDir) +
+            (appContext.externalCacheDir?.let { calcDirSize(it) } ?: 0L)
+        val cacheBytes = calcDirSize(homeCache) + aptArchiveBytes + appCacheBytes
         val workspaceBytes = calcDirSize(workspaceDir)
         val logBytes = if (nativeLogFile.isFile) nativeLogFile.length() else 0L
-        val apkUpdatesBytes = calcDirSize(File(appContext.filesDir, "updates"))
-        val reclaimableBytes = tmpBytes + cacheBytes + apkUpdatesBytes
+        val updatesDir = File(appContext.filesDir, "updates")
+        val updateApks = updatesDir.listFiles()?.filter { it.isFile && it.extension.equals("apk", true) }
+            ?.sortedByDescending { it.lastModified() } ?: emptyList()
+        val apkUpdatesBytes = updateApks.drop(1).sumOf { it.length() }
+        val reclaimableBytes = tmpBytes + pythonCacheBytes + aptArchiveBytes + appCacheBytes + apkUpdatesBytes
         return JSONObject()
             .put("ok", true)
             .put("usrBytes", usrBytes)
             .put("tmpBytes", tmpBytes)
+            .put("pythonCacheBytes", pythonCacheBytes)
+            .put("aptCacheBytes", aptArchiveBytes)
+            .put("appCacheBytes", appCacheBytes)
             .put("cacheBytes", cacheBytes)
             .put("workspaceBytes", workspaceBytes)
             .put("logBytes", logBytes)
@@ -2019,34 +2035,68 @@ def clipboard_set(text):
     private fun pruneStaleCacheAndTemp(clearAptLists: Boolean = false): Long {
         val before = collectAppStorageUsage().optLong("reclaimableBytes", 0L)
         val homeDir = workspaceDir.parentFile!!
-        try {
-            File(appContext.filesDir, "usr_tmp").takeIf { it.exists() }?.deleteRecursively()
-            File(usrDir, "tmp_pkg_stage").takeIf { it.exists() }?.deleteRecursively()
-            File(homeDir, "tmp").listFiles()?.forEach { f ->
-                if (f.name.startsWith("pip-") || f.name.startsWith("pip_build_") || f.name == "pip-cache") {
-                    f.deleteRecursively()
+        val homeTmp = File(homeDir, "tmp")
+        val homeCache = File(homeDir, ".cache")
+
+        fun removeTree(target: File) {
+            try {
+                if (!target.exists()) return
+                if (java.nio.file.Files.isSymbolicLink(target.toPath())) {
+                    java.nio.file.Files.deleteIfExists(target.toPath())
+                } else {
+                    target.deleteRecursively()
                 }
-            }
-            File(homeDir, ".cache/pip").takeIf { it.exists() }?.deleteRecursively()
-            File(usrDir, "var/cache/apt/archives").listFiles()?.forEach { f ->
-                if (f.isFile && f.name.endsWith(".deb")) f.delete()
-                else if (f.isDirectory && f.name == "partial") f.listFiles()?.forEach { it.deleteRecursively() }
-            }
-            val updatesDir = File(appContext.filesDir, "updates")
-            if (updatesDir.isDirectory) {
-                val apks = updatesDir.listFiles()?.filter { it.isFile && it.name.endsWith(".apk") }
-                    ?.sortedByDescending { it.lastModified() } ?: emptyList()
-                val dropCount = if (clearAptLists) 0 else 1
-                apks.drop(dropCount).forEach { it.delete() }
-            }
-            if (clearAptLists) {
-                File(usrDir, "var/lib/apt/lists").listFiles()?.forEach { f ->
-                    if (f.isFile) f.delete()
-                    else if (f.isDirectory && f.name == "partial") f.listFiles()?.forEach { it.deleteRecursively() }
-                }
-            }
-        } catch (_: Exception) {
+            } catch (_: Exception) { }
         }
+
+        // App-owned staging directories; do not touch the Termux prefix or user workspace.
+        removeTree(File(appContext.filesDir, "usr_tmp"))
+        removeTree(File(usrDir, "tmp_pkg_stage"))
+
+        // Pip build/download leftovers under HOME/tmp.
+        homeTmp.listFiles()?.forEach { f ->
+            if (f.name.startsWith("pip-") || f.name.startsWith("pip_build_") || f.name == "pip-cache") {
+                removeTree(f)
+            }
+        }
+
+        // Explicit allow-list of regenerable developer-tool caches. Installed modules
+        // are stored under usr/lib and are never included in these paths.
+        listOf(
+            "pip", "uv", "poetry", "pip-tools", "matplotlib", "numba",
+            "torch", "huggingface", "scikit_learn", "joblib", "pytest", "mypy", "ruff"
+        ).forEach { removeTree(File(homeCache, it)) }
+
+        // Android app cache only; preserve filesDir, databases, package manifests and backups.
+        removeTree(appContext.cacheDir)
+        appContext.externalCacheDir?.let { removeTree(it) }
+
+        // APT archives and partial downloads can be fetched again.
+        val aptArchives = File(usrDir, "var/cache/apt/archives")
+        aptArchives.listFiles()?.forEach { f ->
+            if (f.isFile && f.extension.equals("deb", true)) removeTree(f)
+            else if (f.isDirectory && f.name == "partial") removeTree(f)
+        }
+
+        // Preserve the CA bundles used by Python/pip; clear other transient usr/tmp entries.
+        File(usrDir, "tmp").listFiles()?.forEach { f ->
+            if (f.name != "cacert.pem" && f.name != "droidpy-cacert.pem") removeTree(f)
+        }
+
+        // Keep the newest updater APK in case the user has not installed it yet.
+        val updatesDir = File(appContext.filesDir, "updates")
+        val updateApks = updatesDir.listFiles()?.filter { it.isFile && it.extension.equals("apk", true) }
+            ?.sortedByDescending { it.lastModified() } ?: emptyList()
+        updateApks.drop(1).forEach { removeTree(it) }
+
+        // APT indexes are disposable and will be regenerated by pkg update.
+        if (clearAptLists) {
+            File(usrDir, "var/lib/apt/lists").listFiles()?.forEach { f ->
+                if (f.isDirectory && f.name == "partial") removeTree(f)
+                else if (f.name != "lock") removeTree(f)
+            }
+        }
+
         val after = collectAppStorageUsage().optLong("reclaimableBytes", 0L)
         return (before - after).coerceAtLeast(0L)
     }
