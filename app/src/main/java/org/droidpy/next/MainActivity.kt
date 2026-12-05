@@ -1691,7 +1691,15 @@ private fun WorkspaceFoundation(
         AlertDialog(
             onDismissRequest = { if (!saveDialogBusy) showOverwriteSaveDialog = false },
             title = { Text("檔案已存在") },
-            text = { Text("「${pendingSavePath.substringAfterLast('/')}」已存在。要用目前編輯器中的程式碼覆蓋它嗎？") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("「${pendingSavePath.substringAfterLast('/')}」已存在。要用目前編輯器中的程式碼覆蓋它嗎？")
+                    if (saveDialogMessage.isNotBlank()) {
+                        Text(saveDialogMessage, color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
             confirmButton = {
                 DroidPyActionButton(onClick = {
                     if (!saveDialogBusy) {
