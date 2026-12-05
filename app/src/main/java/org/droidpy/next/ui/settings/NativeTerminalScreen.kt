@@ -3,6 +3,16 @@ package org.droidpy.next.ui.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.text.style.UnderlineSpan
+import android.widget.TextView
 import android.os.SystemClock
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
@@ -360,6 +370,47 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
             if (rowIndex < rowTexts.lastIndex) append('\n')
         }
     }
+}
+
+/**
+ * Convert the styled VT transcript to a native selectable TextView buffer.
+ * Android's own text-selection implementation confines its handles/highlight to
+ * the actual glyph range and provides the familiar Copy / Select all toolbar.
+ */
+private fun AnnotatedString.toNativeSelectableText(): SpannableString {
+    val result = SpannableString(text)
+    spanStyles.forEach { range ->
+        val style = range.item
+        val start = range.start.coerceIn(0, text.length)
+        val end = range.end.coerceIn(start, text.length)
+        if (start == end) return@forEach
+        val flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        if (style.color != Color.Unspecified) {
+            result.setSpan(ForegroundColorSpan(style.color.toArgb()), start, end, flags)
+        }
+        if (style.background != Color.Unspecified) {
+            result.setSpan(BackgroundColorSpan(style.background.toArgb()), start, end, flags)
+        }
+        val typefaceStyle = when {
+            style.fontWeight?.weight?.let { it >= 600 } == true && style.fontStyle == FontStyle.Italic -> Typeface.BOLD_ITALIC
+            style.fontWeight?.weight?.let { it >= 600 } == true -> Typeface.BOLD
+            style.fontStyle == FontStyle.Italic -> Typeface.ITALIC
+            else -> Typeface.NORMAL
+        }
+        if (typefaceStyle != Typeface.NORMAL) {
+            result.setSpan(StyleSpan(typefaceStyle), start, end, flags)
+        }
+        style.fontFamily?.let { family ->
+            val name = if (family == FontFamily.Monospace) "monospace" else "sans-serif"
+            result.setSpan(TypefaceSpan(name), start, end, flags)
+        }
+        if (style.textDecoration == TextDecoration.Underline) {
+            result.setSpan(UnderlineSpan(), start, end, flags)
+        } else if (style.textDecoration == TextDecoration.LineThrough) {
+            result.setSpan(StrikethroughSpan(), start, end, flags)
+        }
+    }
+    return result
 }
 
 private fun cleanTerminalDisplayText(value: String): String {
@@ -1076,16 +1127,36 @@ fun NativeTerminalScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall)
                     } else {
-                        SelectionContainer {
-                            Text(
-                                terminalStyledTranscript,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontFamily = terminalCodeFontFamily,
-                                fontSize = 13.sp,
-                                lineHeight = 19.5.sp,
-                                softWrap = false
-                            )
-                        }
+                        AndroidView(
+                            modifier = Modifier.fillMaxWidth(),
+                            factory = { viewContext ->
+                                TextView(viewContext).apply {
+                                    setTextIsSelectable(true)
+                                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                    setTextColor(MaterialTheme.colorScheme.onBackground.toArgb())
+                                    textSize = 13f
+                                    typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                                    includeFontPadding = false
+                                    setLineSpacing(6.5f * resources.displayMetrics.scaledDensity, 1f)
+                                    setHorizontallyScrolling(true)
+                                    setPadding(0, 0, 0, 0)
+                                }
+                            },
+                            update = { textView ->
+                                textView.setTextColor(MaterialTheme.colorScheme.onBackground.toArgb())
+                                val nextText = terminalStyledTranscript.toNativeSelectableText()
+                                if (textView.text.toString() != nextText.toString()) {
+                                    val oldStart = textView.selectionStart
+                                    val oldEnd = textView.selectionEnd
+                                    textView.text = nextText
+                                    if (oldStart >= 0 && oldEnd >= 0) {
+                                        val safeStart = oldStart.coerceAtMost(nextText.length)
+                                        val safeEnd = oldEnd.coerceAtMost(nextText.length)
+                                        runCatching { textView.setSelection(safeStart, safeEnd) }
+                                    }
+                                }
+                            }
+                        )
                     }
                     if (packageOutput.isNotBlank()) {
                         Text("[套件管理]\\n${cleanTerminalDisplayText(packageOutput).replace(Regex("(?m)^\\s*\\[DroidPy] ?"), "")}",
