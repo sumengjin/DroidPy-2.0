@@ -1232,7 +1232,6 @@ fun NativeTerminalScreen(
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
 
-                }
         }
     }
 
