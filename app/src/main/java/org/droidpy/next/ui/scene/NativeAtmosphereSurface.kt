@@ -389,169 +389,148 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
             }
             float fbm(vec2 p) {
                 float v = 0.0;
-                float a = 0.55;
-                for (int i = 0; i < 2; i++) {
+                float a = 0.56;
+                for (int i = 0; i < 3; i++) {
                     v += noise(p) * a;
-                    p = p * 2.03 + vec2(17.1, 9.2);
-                    a *= 0.48;
+                    p = p * 2.02 + vec2(13.7, 8.3);
+                    a *= 0.47;
                 }
                 return v;
             }
-            float mountain(float x, float scale, float seed) {
-                float broad = noise(vec2(x * scale + seed, seed * 2.7));
-                float detail = noise(vec2(x * scale * 3.2 + seed * 7.0, seed));
-                return broad * 0.075 + detail * 0.018;
+            float ellipse(vec2 p, vec2 c, vec2 r) {
+                return length((p - c) / r);
             }
-            float canopy(vec2 p, vec2 center, float radius, float seed) {
-                vec2 q = (p - center) / radius;
-                float n = noise(q * 3.8 + seed);
-                float d = length(q) + (n - 0.5) * 0.30;
-                return 1.0 - smoothstep(0.78, 1.08, d);
+            float arch(vec2 p, vec2 c, float w, float h) {
+                vec2 q = p - c;
+                float side = max(abs(q.x) - w, -q.y);
+                float roof = length(vec2(q.x, max(q.y - h + w, 0.0))) - w;
+                return min(side, roof);
+            }
+            float leafCluster(vec2 p, vec2 c, float r, float seed) {
+                vec2 q = (p - c) / r;
+                float n = noise(q * 5.0 + seed);
+                return 1.0 - smoothstep(0.72, 1.08, length(q) + (n - 0.5) * 0.34);
             }
             void main() {
                 vec2 uv = vUv;
                 float aspect = uResolution.x / max(uResolution.y, 1.0);
                 float hour = uSolarHour;
-                float day = smoothstep(5.0, 8.0, hour) * (1.0 - smoothstep(17.0, 20.5, hour));
-                float dawn = (1.0 - smoothstep(5.0, 8.0, hour)) * smoothstep(3.5, 5.5, hour);
-                float dusk = smoothstep(16.5, 20.5, hour) * (1.0 - smoothstep(20.5, 22.0, hour));
-                float warm = max(dawn, dusk);
+                float day = smoothstep(5.0, 7.8, hour) * (1.0 - smoothstep(17.0, 20.0, hour));
+                float dawn = (1.0 - smoothstep(5.0, 8.0, hour)) * smoothstep(3.8, 5.8, hour);
+                float dusk = smoothstep(16.2, 19.8, hour) * (1.0 - smoothstep(20.0, 22.0, hour));
+                float golden = max(dawn, dusk);
                 float night = 1.0 - day;
 
-                // Saturated seasonal palette: preserve distinct natural hues instead
-                // of washing every season into the same grey-blue atmosphere.
-                vec3 springZenith = vec3(0.30, 0.58, 0.82);
-                vec3 summerZenith = vec3(0.12, 0.48, 0.78);
-                vec3 autumnZenith = vec3(0.36, 0.43, 0.72);
-                vec3 winterZenith = vec3(0.34, 0.48, 0.72);
-                vec3 seasonZenith = summerZenith;
-                if (uSeason == 1.0) seasonZenith = springZenith;
-                if (uSeason == 3.0) seasonZenith = autumnZenith;
-                if (uSeason == 4.0) seasonZenith = winterZenith;
-                vec3 nightZenith = uSeason == 3.0 ? vec3(0.10, 0.055, 0.19) :
-                                   uSeason == 1.0 ? vec3(0.075, 0.055, 0.18) :
-                                   vec3(0.018, 0.045, 0.13);
-                vec3 zenith = mix(nightZenith, seasonZenith, day);
-                vec3 dayHorizon = uSeason == 1.0 ? vec3(0.98, 0.72, 0.79) :
-                                  uSeason == 3.0 ? vec3(1.0, 0.61, 0.34) :
-                                  uSeason == 4.0 ? vec3(0.73, 0.86, 0.98) :
-                                  vec3(0.62, 0.84, 0.98);
-                vec3 horizon = mix(vec3(0.12, 0.10, 0.25), dayHorizon, day);
-                vec3 sunset = uSeason == 3.0 ? vec3(1.0, 0.30, 0.12) :
-                              uSeason == 1.0 ? vec3(1.0, 0.48, 0.68) :
-                              vec3(1.0, 0.53, 0.30);
-                vec3 sky = mix(horizon, zenith, pow(uv.y, 0.78));
-                sky = mix(sky, sunset, warm * (1.0 - smoothstep(0.22, 0.92, uv.y)) * 0.78);
+                vec3 zenith = uSeason == 3.0 ? vec3(0.20,0.24,0.43) :
+                              uSeason == 4.0 ? vec3(0.31,0.47,0.66) :
+                              uSeason == 1.0 ? vec3(0.25,0.56,0.78) : vec3(0.13,0.43,0.72);
+                vec3 horizon = uSeason == 3.0 ? vec3(1.0,0.57,0.30) :
+                               uSeason == 1.0 ? vec3(1.0,0.72,0.78) :
+                               uSeason == 4.0 ? vec3(0.82,0.89,0.96) : vec3(0.72,0.88,0.94);
+                vec3 skyNight = vec3(0.025,0.035,0.105);
+                vec3 sky = mix(skyNight, mix(horizon, zenith, pow(uv.y,0.78)), day);
+                sky = mix(sky, vec3(1.0,0.48,0.36), golden * (1.0-smoothstep(0.22,0.95,uv.y)) * 0.50);
 
-                // Volumetric-looking cloud banks with soft lit edges and shadows.
-                vec2 cloudP = vec2(uv.x * 2.6 + uTime * 0.003, uv.y * 5.5);
-                float cloudA = noise(cloudP);
-                float cloudB = noise(cloudP * 1.9 + vec2(4.2, 8.1));
-                float cloudShape = smoothstep(0.49, 0.72, cloudA + (cloudB - 0.5) * 0.18);
-                float cloudBand = smoothstep(0.34, 0.52, uv.y) * (1.0 - smoothstep(0.80, 0.96, uv.y));
-                float cloudAlpha = cloudShape * cloudBand * 0.46;
-                vec3 cloudShade = mix(vec3(0.10, 0.13, 0.20), vec3(0.43, 0.49, 0.52), day);
-                vec3 cloudLit = mix(vec3(0.39, 0.43, 0.56), vec3(0.98, 0.96, 0.88), day);
-                vec3 clouds = mix(cloudShade, cloudLit, smoothstep(0.48, 0.70, cloudB));
-                sky = mix(sky, clouds, cloudAlpha);
+                // Broad, slow cloud forms: two inexpensive noise octaves.
+                vec2 cloudUv = vec2(uv.x * 2.8 + uTime * 0.0025, uv.y * 4.7);
+                float cloud = fbm(cloudUv);
+                float cloudMask = smoothstep(0.54,0.77,cloud) *
+                    smoothstep(0.25,0.43,uv.y) * (1.0-smoothstep(0.78,0.96,uv.y));
+                vec3 cloudColor = mix(vec3(0.30,0.32,0.48), vec3(1.0,0.91,0.83), day);
+                sky = mix(sky, cloudColor, cloudMask * 0.34);
 
-                // Low sun / moon light, naturally reflected along the water axis.
-                float sunX = mix(0.12, 0.88, clamp((hour - 6.0) / 12.0, 0.0, 1.0));
-                vec2 sunPos = vec2(sunX, 0.37 + max(0.0, sin((hour - 6.0) * 0.2618)) * 0.34);
-                float sunDist = length((uv - sunPos) * vec2(aspect, 1.0));
-                float sunGlow = exp(-sunDist * 6.0) * max(day, warm * 0.55);
-                float sunDisc = 1.0 - smoothstep(0.014, 0.021, sunDist);
-                sky += vec3(1.0, 0.73, 0.48) * (sunGlow * 0.23 + sunDisc * day * 0.72);
+                // A luminous sun/moon through the glass roof.
+                float sunX = mix(0.12,0.86,clamp((hour-6.0)/12.0,0.0,1.0));
+                vec2 sunPos = vec2(sunX,0.60 + max(0.0,sin((hour-6.0)*0.2618))*0.24);
+                float sunD = length((uv-sunPos)*vec2(aspect,1.0));
+                float glow = exp(-sunD*5.0) * max(day,golden*0.65);
+                float disc = 1.0-smoothstep(0.018,0.026,sunD);
+                sky += vec3(1.0,0.72,0.43)*(glow*0.20 + disc*day*0.70);
 
-                // Far mountain range: softened by atmospheric perspective.
-                float farLine = 0.405 + mountain(uv.x, 3.8, 2.1)
-                    + 0.022 * sin(uv.x * 8.0 + 0.7);
-                float farMask = 1.0 - smoothstep(farLine - 0.004, farLine + 0.004, uv.y);
-                float farGrain = noise(vec2(uv.x * 18.0, uv.y * 28.0));
-                vec3 farRock = mix(vec3(0.075, 0.10, 0.16), vec3(0.37, 0.43, 0.44), day);
-                farRock = mix(farRock, vec3(0.48, 0.31, 0.29), warm * 0.35);
-                farRock *= 0.82 + farGrain * 0.34;
+                // Greenhouse silhouette: a high arched conservatory, fine ribs and panes.
+                vec2 gp = vec2((uv.x-0.50)*aspect, uv.y);
+                float roofY = 0.32 + 0.47*sqrt(max(0.0,1.0-pow(clamp(gp.x/0.94,-1.0,1.0),2.0)));
+                float inside = smoothstep(0.006,-0.006,abs(uv.y-roofY)) *
+                               step(abs(gp.x),0.94) * step(0.29,uv.y);
+                float frame = 1.0-smoothstep(0.0035,0.008,abs(uv.y-roofY));
+                float ribX = 1.0-smoothstep(0.0025,0.006,abs(sin((gp.x+0.94)*8.2)));
+                float glassTint = inside * (0.045 + 0.045*noise(uv*vec2(15.0,22.0)));
+                sky = mix(sky, sky*vec3(0.78,0.91,0.94)+vec3(0.10,0.16,0.16), glassTint);
+                sky += vec3(0.72,0.84,0.82)*frame*0.28;
+                sky += vec3(0.70,0.82,0.80)*ribX*inside*0.15;
 
-                // Mid hills create a second, darker depth plane and a valley opening.
-                float midLine = 0.315 + mountain(uv.x + 0.17, 6.4, 5.7)
-                    + 0.018 * sin(uv.x * 13.0 + 2.4);
-                float valley = (uv.x - 0.50) * 4.2;
-                midLine -= 0.055 * exp(-(valley * valley));
-                float midMask = 1.0 - smoothstep(midLine - 0.004, midLine + 0.004, uv.y);
-                float midTexture = noise(uv * vec2(42.0, 31.0));
-                vec3 midGreen = mix(vec3(0.018, 0.075, 0.065), vec3(0.10, 0.34, 0.17), day);
-                vec3 springHill = mix(vec3(0.10, 0.12, 0.19), vec3(0.25, 0.43, 0.22), day);
-                vec3 autumnHill = mix(vec3(0.16, 0.055, 0.055), vec3(0.66, 0.25, 0.075), day);
-                vec3 winterHill = mix(vec3(0.12, 0.17, 0.27), vec3(0.48, 0.59, 0.68), day);
-                if (uSeason == 1.0) midGreen = springHill;
-                if (uSeason == 3.0) midGreen = autumnHill;
-                if (uSeason == 4.0) midGreen = winterHill;
-                midGreen *= 0.82 + midTexture * 0.48;
+                // Far garden wall and distant ornamental trees replace the old mountain/lake scene.
+                float wallTop = 0.285 + 0.018*sin(uv.x*7.0) + 0.008*sin(uv.x*19.0);
+                float wallMask = 1.0-smoothstep(wallTop-0.004,wallTop+0.004,uv.y);
+                vec3 wall = mix(vec3(0.12,0.13,0.20),vec3(0.67,0.47,0.34),day);
+                wall = mix(wall,vec3(0.42,0.26,0.25),golden*0.48);
+                float brick = step(0.92,noise(uv*vec2(42.0,26.0)));
+                wall *= 0.91 + brick*0.10;
+                sky = mix(sky,wall,wallMask*0.94);
 
-                vec3 color = sky;
-                color = mix(color, farRock, farMask * 0.92);
-                color = mix(color, midGreen, midMask * 0.98);
+                float trees = 0.0;
+                trees = max(trees,leafCluster(uv,vec2(0.08,0.34),0.18,2.1));
+                trees = max(trees,leafCluster(uv,vec2(0.19,0.39),0.14,4.2));
+                trees = max(trees,leafCluster(uv,vec2(0.88,0.35),0.20,7.1));
+                trees = max(trees,leafCluster(uv,vec2(0.76,0.39),0.15,3.7));
+                vec3 foliage = uSeason == 3.0 ? vec3(0.63,0.20,0.055) :
+                               uSeason == 4.0 ? vec3(0.48,0.57,0.61) :
+                               uSeason == 1.0 ? vec3(0.23,0.48,0.25) : vec3(0.045,0.30,0.14);
+                foliage = mix(foliage,vec3(0.025,0.045,0.075),night*0.78);
+                sky = mix(sky,foliage,trees*0.94);
 
-                // Water occupies the valley floor. Fine perspective bands converge
-                // toward the horizon; moving highlights give it a glassy 3D surface.
-                float waterline = 0.205;
-                float waterMask = 1.0 - smoothstep(waterline - 0.006, waterline + 0.006, uv.y);
-                float depth = clamp((waterline - uv.y) / waterline, 0.0, 1.0);
-                float rippleNoise = noise(vec2(uv.x * 28.0 + uTime * 0.018, uv.y * 115.0));
-                float ripplePhase = uv.y * 210.0 + sin(uv.x * 19.0 + uTime * 0.38) * 2.2 + uTime * 0.75;
-                float ripple = pow(max(0.0, sin(ripplePhase) * 0.5 + 0.5), 13.0);
-                float reflection = exp(-abs(uv.x - sunPos.x) * (3.0 + depth * 12.0));
-                float reflectionStreak = ripple * reflection * (0.10 + rippleNoise * 0.18) * day;
-                vec3 lakeDay = uSeason == 1.0 ? vec3(0.10, 0.42, 0.52) :
-                               uSeason == 3.0 ? vec3(0.40, 0.18, 0.16) :
-                               uSeason == 4.0 ? vec3(0.28, 0.48, 0.66) :
-                               vec3(0.035, 0.34, 0.48);
-                vec3 lake = mix(vec3(0.018, 0.025, 0.095), lakeDay, day);
-                lake = mix(lake, midGreen * 0.72, 0.22 + rippleNoise * 0.12);
-                lake += (uSeason == 3.0 ? vec3(1.0, 0.36, 0.12) : vec3(1.0, 0.72, 0.42)) * reflectionStreak;
-                lake += vec3(0.12, 0.36, 0.52) * ripple * 0.12;
-                color = mix(color, lake, waterMask * 0.97);
+                // Layered flower beds with distinct seasonal colour and leaf texture.
+                float bedLine = 0.205 + 0.018*sin(uv.x*5.2+0.8);
+                float bedMask = 1.0-smoothstep(bedLine-0.008,bedLine+0.008,uv.y);
+                float bedNoise = noise(uv*vec2(52.0,37.0));
+                vec3 bed = uSeason == 3.0 ? vec3(0.48,0.16,0.055) :
+                           uSeason == 4.0 ? vec3(0.36,0.43,0.48) :
+                           uSeason == 1.0 ? vec3(0.14,0.38,0.19) : vec3(0.025,0.23,0.105);
+                bed *= 0.72+bedNoise*0.52;
+                sky = mix(sky,bed,bedMask*0.98);
 
-                // Near bank, moss and stones frame the lake without a flat horizon.
-                float bankLine = 0.105 + 0.018 * sin(uv.x * 7.0 + 0.8)
-                    + 0.012 * noise(uv * vec2(22.0, 9.0));
-                float bankMask = 1.0 - smoothstep(bankLine - 0.005, bankLine + 0.005, uv.y);
-                vec3 bank = mix(vec3(0.010, 0.025, 0.025), vec3(0.035, 0.105, 0.060), day);
-                float groundGrain = noise(uv * vec2(95.0, 68.0));
-                bank *= 0.65 + groundGrain * 0.65;
-                color = mix(color, bank, bankMask);
+                // Curving pale stone walkway, perspective seams and warm edge lights.
+                float pathCenter = 0.50 + 0.055*sin((uv.y-0.08)*5.0);
+                float pathWidth = 0.045 + (0.22-0.045)*pow(clamp((0.24-uv.y)/0.24,0.0,1.0),1.45);
+                float path = 1.0-smoothstep(0.006,0.018,abs(uv.x-pathCenter)-pathWidth);
+                vec3 stone = mix(vec3(0.17,0.18,0.23),vec3(0.78,0.68,0.55),day);
+                stone = mix(stone,vec3(0.82,0.49,0.40),golden*0.30);
+                float seams = step(0.94,noise(vec2(uv.x*24.0,uv.y*115.0)));
+                stone *= 0.94+seams*0.08;
+                sky = mix(sky,stone,path*0.94);
 
-                // Close branches and clustered leaves establish foreground depth.
-                float leaves = 0.0;
-                leaves = max(leaves, canopy(uv, vec2(0.03, 0.89), 0.25, 1.2));
-                leaves = max(leaves, canopy(uv, vec2(0.18, 0.96), 0.22, 3.7));
-                leaves = max(leaves, canopy(uv, vec2(0.96, 0.87), 0.29, 6.1));
-                leaves = max(leaves, canopy(uv, vec2(0.83, 0.98), 0.24, 8.4));
-                float foliageNoise = noise(uv * vec2(125.0, 98.0));
-                vec3 foliage = mix(vec3(0.012, 0.055, 0.035), vec3(0.075, 0.34, 0.12), day);
-                if (uSeason == 1.0) foliage = mix(vec3(0.13, 0.045, 0.12), vec3(0.82, 0.28, 0.48), day * 0.72);
-                if (uSeason == 3.0) foliage = mix(vec3(0.19, 0.035, 0.025), vec3(0.92, 0.25, 0.045), day * 0.82);
-                if (uSeason == 4.0) foliage = mix(vec3(0.12, 0.19, 0.31), vec3(0.62, 0.75, 0.86), day * 0.70);
-                foliage *= 0.68 + foliageNoise * 0.68;
-                color = mix(color, foliage, leaves * 0.96);
+                // Foreground clipped planters, moss, sculpted leaves and small blossoms.
+                float planter = 1.0-smoothstep(0.008,0.018,abs(uv.y-(0.075+0.014*sin(uv.x*9.0))));
+                float planterFill = 1.0-smoothstep(0.01,0.02,uv.y-0.11);
+                vec3 ground = mix(vec3(0.018,0.035,0.035),vec3(0.10,0.23,0.11),day);
+                ground *= 0.76+noise(uv*vec2(110.0,75.0))*0.48;
+                sky = mix(sky,ground,planterFill*0.78);
 
-                // Soft atmospheric veil separates foreground from distant ridges.
-                float haze = exp(-abs(uv.y - 0.39) * 23.0) * 0.24;
-                color = mix(color, horizon, haze * (1.0 - midMask));
+                float blossoms = 0.0;
+                for (int i=0;i<7;i++) {
+                    float fi=float(i);
+                    vec2 c=vec2(0.08+fi*0.14,0.16+0.025*sin(fi*2.1));
+                    float d=length((uv-c)*vec2(aspect,1.0));
+                    blossoms=max(blossoms,1.0-smoothstep(0.010,0.021,d));
+                }
+                vec3 bloom = uSeason == 3.0 ? vec3(1.0,0.34,0.06) :
+                             uSeason == 4.0 ? vec3(0.88,0.94,1.0) :
+                             uSeason == 1.0 ? vec3(1.0,0.57,0.78) : vec3(1.0,0.72,0.30);
+                sky += bloom*blossoms*0.72;
 
-                // Night sky and moonlit water retain detail instead of becoming black.
-                float stars = hash(floor(uv * vec2(190.0 * aspect, 190.0)));
-                float starMask = smoothstep(0.993, 0.999, stars) * night *
-                    smoothstep(0.48, 0.76, uv.y);
-                color += vec3(0.66, 0.76, 1.0) * starMask * (0.55 + 0.45 * sin(uTime + stars * 40.0));
-                float moon = exp(-length((uv - vec2(0.78, 0.76)) * vec2(aspect, 1.0)) * 90.0) * night;
-                color += vec3(0.48, 0.59, 0.82) * moon * 0.55;
+                // Soft foreground branch silhouettes frame the glasshouse.
+                float branchL = smoothstep(0.014,0.002,abs(uv.y-(0.72-0.34*uv.x+0.025*sin(uv.x*11.0))));
+                float branchR = smoothstep(0.014,0.002,abs(uv.y-(0.70+0.29*(uv.x-1.0)+0.02*sin(uv.x*12.0))));
+                float canopy = max(branchL,branchR)*step(0.55,uv.y);
+                sky = mix(sky,foliage*0.78,canopy*0.72);
 
-                // Gentle optical falloff; alpha remains translucent for the native
-                // paper-on-glass workspace and never paints over the editor controls.
-                float vignette = smoothstep(0.0, 0.10, uv.y) * (1.0 - smoothstep(0.88, 1.0, uv.y));
-                float alpha = clamp(0.88 + cloudAlpha * 0.06 + waterMask * 0.04, 0.0, 0.96) * vignette;
-                gl_FragColor = vec4(color, alpha);
+                // Fine glass reflections and natural vignette keep the scene dimensional.
+                float reflection = exp(-pow((uv.x-0.23)*7.0,2.0))*smoothstep(0.25,0.75,uv.y);
+                sky += vec3(0.65,0.82,0.88)*reflection*inside*0.12;
+                float vignette = smoothstep(0.02,0.62,length((uv-0.5)*vec2(0.78,0.72)));
+                sky *= 1.0-vignette*0.17;
+
+                gl_FragColor = vec4(sky,1.0);
             }
         """
     }
