@@ -10,6 +10,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
@@ -425,6 +426,12 @@ fun NativeTerminalScreen(
     val unavailableLabel = when { zh -> "無法啟動原生 PTY"; ja -> "ネイティブ PTY を起動できません"; else -> "Unable to start native PTY" }
 
     var session by remember(bridge) { mutableStateOf<TerminalSession?>(null) }
+    // Keep VT protocol/input in Termux; render its transcript with Android's proportional system font.
+    var terminalTranscript by remember(bridge) { mutableStateOf("") }
+    val transcriptScrollState = rememberScrollState()
+    LaunchedEffect(terminalTranscript) {
+        if (terminalTranscript.isNotEmpty()) transcriptScrollState.animateScrollTo(transcriptScrollState.maxValue)
+    }
     var status by remember(bridge) { mutableStateOf(readyLabel) }
     var scriptStartedAtMs by remember { mutableStateOf<Long?>(null) }
     var displayedScriptDurationMs by remember { mutableStateOf<Long?>(null) }
@@ -511,6 +518,7 @@ fun NativeTerminalScreen(
             override fun onTextChanged(changedSession: TerminalSession) {
                 // Termux updates scroll position, cursor and transcript state here, not just pixels.
                 enforceTransparentTerminalBackground(changedSession)
+                terminalTranscript = changedSession.getEmulator()?.screen?.transcriptText.orEmpty()
                 terminalViewRef.value?.onScreenUpdated()
             }
             override fun onTitleChanged(changedSession: TerminalSession) {
@@ -827,19 +835,18 @@ fun NativeTerminalScreen(
                 }
             }
             Box(
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 3.dp, vertical = 0.dp),
-                contentAlignment = Alignment.Center
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 3.dp, vertical = 0.dp)
             ) {
+                // Keep the native VT host measured for PTY sizing and keyboard input, but hide
+                // its fixed-cell Canvas. Compose renders the transcript with proportional text.
                 AndroidView(
-                    modifier = Modifier.fillMaxSize()
-                        // TerminalView paints an opaque empty canvas before its PTY is attached.
-                        // Keep that transient canvas out of the first-frame composition.
-                        .alpha(if (terminalViewReady && session?.getPid()?.let { it > 0 } == true) 1f else 0f),
+                    modifier = Modifier.fillMaxSize(),
                     factory = { viewContext ->
                         val terminalView = TerminalView(viewContext, null).apply {
                             setTerminalViewClient(viewClient)
                             setTextSize(terminalTextSizePx)
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            alpha = 0f
                             isClickable = true
                         }
                         val host = DroidPyTerminalInputHost(
@@ -859,59 +866,51 @@ fun NativeTerminalScreen(
                         terminalInputHostRef.value = host
                         host.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         host.terminalView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        host.terminalView.alpha = 0f
                         session?.let { active ->
                             if (host.terminalView.mTermSession !== active) host.terminalView.attachSession(active)
                         }
-                        applyTerminalTypography(host.terminalView)
                     }
                 )
-            }
-            LaunchedEffect(bridge, terminalViewRef.value) {
-                val terminalView = terminalViewRef.value ?: return@LaunchedEffect
-                val active = session
-                if (active != null) {
-                    if (terminalView.mTermSession !== active) terminalView.attachSession(active)
-                    // attachSession/updateSize can recreate TerminalRenderer; always
-                    // reapply the user's current Android default typeface afterwards.
-                    applyTerminalTypography(terminalView)
-                    return@LaunchedEffect
-                }
-                try {
-                    terminalViewReady = false
-                    val created = bridge.createNativeTerminalSession(sessionClient)
-                    if (created == null) {
-                        errorText = busyLabel
+                Column(
+                    modifier = Modifier.fillMaxSize()
+                        .clickable {
+                            val host = terminalInputHostRef.value
+                            host?.post {
+                                host.requestFocus()
+                                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                                imm.restartInput(host)
+                                imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
+                            }
+                        }
+                        .verticalScroll(transcriptScrollState)
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (terminalTranscript.isBlank()) {
+                        Text("終端機已就緒", color = MaterialTheme.colorScheme.onBackground,
+                            style = MaterialTheme.typography.bodyMedium)
+                        Text("點擊此處輸入命令；執行 Python 程式後，輸出也會顯示在這裡。",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall)
                     } else {
-                        session = created
-                        terminalView.attachSession(created)
-                        applyTerminalTypography(terminalView)
-                        enforceTransparentTerminalBackground(created)
-                        terminalView.onScreenUpdated()
-                        // Reveal the Android terminal surface only after its PTY is attached
-                        // and the transparent palette has been applied; avoid a one-frame
-                        // empty native canvas flashing above the workspace.
-                        terminalViewReady = created.getPid() > 0
+                        SelectionContainer {
+                            Text(
+                                terminalTranscript,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontFamily = terminalCodeFontFamily,
+                                fontSize = 13.sp,
+                                lineHeight = 19.5.sp,
+                                softWrap = true
+                            )
+                        }
                     }
-                } catch (error: Exception) {
-                    errorText = error.message ?: unavailableLabel
-                }
-            }
-            LaunchedEffect(externalOutput, session, terminalViewReady, terminalViewRef.value) {
-                val activeSession = session ?: return@LaunchedEffect
-                val emulator = activeSession.getEmulator() ?: return@LaunchedEffect
-                val previous = lastExternalOutput
-                val appended = if (externalOutput.startsWith(previous)) {
-                    externalOutput.substring(previous.length)
-                } else {
-                    val clear = "\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
-                    emulator.append(clear, clear.size)
-                    externalOutput
-                }
-                if (appended.isNotEmpty()) {
-                    val bytes = appended.toByteArray(Charsets.UTF_8)
-                    emulator.append(bytes, bytes.size)
-                    lastExternalOutput = externalOutput
-                    terminalViewRef.value?.onScreenUpdated()
+                    if (packageOutput.isNotBlank()) {
+                        Text("[DroidPy 套件管理]\\n${cleanTerminalDisplayText(packageOutput)}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = terminalCodeFontFamily,
+                            fontSize = 12.sp, lineHeight = 18.sp, softWrap = true)
+                    }
                 }
             }
 
