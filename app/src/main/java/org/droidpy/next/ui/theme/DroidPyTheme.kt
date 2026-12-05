@@ -99,7 +99,7 @@ fun droidPyReadableTextColor(
 }
 
 private fun bestOnColor(background: Color): Color =
-    if (contrastRatio(Color.Black, background) >= contrastRatio(Color.White, background)) {
+    if (droidPyContrastRatio(Color.Black, background) >= droidPyContrastRatio(Color.White, background)) {
         Color.Black
     } else {
         Color.White
