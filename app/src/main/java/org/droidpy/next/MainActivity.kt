@@ -940,15 +940,12 @@ private fun WorkspaceFoundation(
             }
         }
     }
-    val onSaveEditorCode: () -> Unit = {
+    val openSaveDialog: () -> Unit = {
         saveFileName = workspaceState?.draft?.fileName?.takeIf { it.isNotBlank() } ?: "main.py"
         saveDialogMessage = ""
         showSaveDialog = true
     }
-    val writeEditorCode: (String) -> Unit = { requestedPath ->
-        saveScope.launch {
-            saveDialogBusy = true
-            saveDialogMessage = ""
+    val writeEditorCode: suspend (String) -> Unit = { requestedPath ->
             try {
                 // Save only the editor source to shared internal storage /DroidPy.
                 // The workspace snapshot and terminal transcript are deliberately untouched.
@@ -980,12 +977,10 @@ private fun WorkspaceFoundation(
             } catch (error: Exception) {
                 saveDialogMessage = "儲存失敗：${error.message ?: error.javaClass.simpleName}"
                 editorStatus = saveDialogMessage
-            } finally {
-                saveDialogBusy = false
+                throw error
             }
-        }
     }
-    val onSaveEditorCode: () -> Unit = onSaveEditorCode@{
+    val confirmSaveDialog: () -> Unit = confirmSaveDialog@{
         val rawName = saveFileName.trim()
         if (rawName.isBlank()) {
             saveDialogMessage = "請輸入檔案名稱"
@@ -1270,7 +1265,7 @@ private fun WorkspaceFoundation(
                             showExecutionControls = !isWide,
                             onRunOrStopScript = onRunOrStopScript,
                             onPauseOrResumeScript = onPauseOrResumeScript,
-                            onSave = { onSaveEditorCode() },
+                            onSave = { openSaveDialog() },
                             onOpenExamples = { showExamples = true },
                             onNewFile = { newFileName = ""; showNewFileDialog = true }
                         )
@@ -1681,7 +1676,7 @@ private fun WorkspaceFoundation(
                 }
             },
             confirmButton = {
-                DroidPyActionButton(onClick = { if (!saveDialogBusy) onSaveEditorCode() },
+                DroidPyActionButton(onClick = { if (!saveDialogBusy) confirmSaveDialog() },
                     enabled = !saveDialogBusy) {
                     Text(if (saveDialogBusy) "處理中…" else "儲存")
                 }
@@ -1700,7 +1695,13 @@ private fun WorkspaceFoundation(
             text = { Text("「${pendingSavePath.substringAfterLast('/')}」已存在。要用目前編輯器中的程式碼覆蓋它嗎？") },
             confirmButton = {
                 DroidPyActionButton(onClick = {
-                    if (!saveDialogBusy) writeEditorCode(pendingSavePath)
+                    if (!saveDialogBusy) {
+                        saveScope.launch {
+                            saveDialogBusy = true
+                            try { writeEditorCode(pendingSavePath) }
+                            finally { saveDialogBusy = false }
+                        }
+                    }
                 }, enabled = !saveDialogBusy) { Text("確認覆蓋") }
             },
             dismissButton = {
