@@ -352,7 +352,7 @@ fun NativeTerminalScreen(
         .getInt("font_size", 13).coerceIn(12, 14)
     // Resolve the system family at composition time so the PTY never relies on a
     // stale Typeface.DEFAULT instance cached before an OEM font-setting change.
-    val terminalTypeface = DroidPyTypography.resolveTerminalTypeface()
+    val terminalTypeface = DroidPyTypography.resolveTerminalTypeface(context)
     val terminalCodeFontFamily = remember(terminalTypeface) { androidx.compose.ui.text.font.FontFamily(terminalTypeface) }
     val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
@@ -385,14 +385,19 @@ fun NativeTerminalScreen(
             "$character:${runCatching { textPaint?.hasGlyph(character.toString()) }.getOrNull()}"
         }
         val candidateWidths = listOf(
-            "sans-serif" to android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL),
+            "themeTextView" to terminalTypeface,
             "default" to android.graphics.Typeface.DEFAULT,
+            "sans-serif" to android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL),
+            "system-ui" to android.graphics.Typeface.create("system-ui", android.graphics.Typeface.NORMAL),
             "monospace" to android.graphics.Typeface.MONOSPACE
         ).joinToString(";") { (name, typeface) ->
             val candidatePaint = android.graphics.Paint(textPaint ?: android.graphics.Paint()).apply {
                 this.typeface = typeface
             }
-            "$name=${candidatePaint.measureText("ABCabc0123")}/${candidatePaint.measureText("中文測試")}"
+            // Narrow/wide pairs reveal whether a supposedly system font is being
+            // resolved as a true proportional face; the old ABC-only probe could
+            // accidentally report nearly identical totals for different families.
+            "$name=i:${candidatePaint.measureText("iiiiiiiiii")},W:${candidatePaint.measureText("WWWWWWWWWW")},CJK:${candidatePaint.measureText("中文測試")}"
         }
         android.util.Log.i(
             "DroidPyFont",
