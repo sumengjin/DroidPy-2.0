@@ -405,8 +405,10 @@ private fun normalizeStreamedTerminalOutput(value: String): String {
 
     for (line in lines) {
         val marker = line.trimStart()
-        val isRunMarker = marker.startsWith("[DroidPy] 正在執行")
+        val isRunMarker = marker.startsWith("[DroidPy] 正在執行") ||
+            Regex("^\\[DroidPy\\] \\d{2}:\\d{2}:\\d{2} 正在執行").containsMatchIn(marker)
         val isFinishMarker = marker.startsWith("[DroidPy] 程式結束") ||
+            Regex("^\\[DroidPy\\] \\d{2}:\\d{2}:\\d{2} 程式結束").containsMatchIn(marker) ||
             marker.startsWith("[DroidPy] 執行失敗") ||
             marker.startsWith("[DroidPy] 已送出停止")
 
