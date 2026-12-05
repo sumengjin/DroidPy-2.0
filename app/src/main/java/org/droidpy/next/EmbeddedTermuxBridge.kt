@@ -3117,7 +3117,13 @@ def clipboard_set(text):
                             if (!validTarget) {
                                 "echo 'DroidPy: invalid package name' >&2; exit 2"
                             } else if (mode == "pkg") {
-                                "pkg install -y '$target'"
+                                // pandas and scipy are distributed through TUR, not the default Termux main repo.
+                                // Enable TUR and refresh indexes before installing their prebuilt Android packages.
+                                if (target.equals("python-pandas", true) || target.equals("python-scipy", true)) {
+                                    "pkg install -y tur-repo && pkg update -y && pkg install -y '$target'"
+                                } else {
+                                    "pkg install -y '$target'"
+                                }
                             } else if (mode == "pkg-upgrade") {
                                 // The embedded pkg wrapper's upgrade subcommand updates all packages.
                                 // Use APT's package-scoped only-upgrade mode for this single target.
