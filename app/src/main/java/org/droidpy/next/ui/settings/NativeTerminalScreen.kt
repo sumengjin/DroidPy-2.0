@@ -356,7 +356,6 @@ fun NativeTerminalScreen(
     var packageTarget by remember { mutableStateOf("") }
     var packageMode by remember { mutableStateOf("pip") }
     var packageOutput by remember { mutableStateOf("") }
-    var showNativePty by remember { mutableStateOf(true) }
     var isTerminalSelectingText by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var logContent by remember { mutableStateOf("尚未載入日誌") }
@@ -496,10 +495,6 @@ fun NativeTerminalScreen(
         onDispose { sessionToRelease?.let(bridge::finishNativeTerminalSession) }
     }
 
-    LaunchedEffect(externalOutput, packageOutput) {
-        if (externalOutput.isNotBlank() || packageOutput.isNotBlank()) showNativePty = false
-    }
-
     LaunchedEffect(session, terminalForeground, workspaceTransparency, enable3dBg) {
         // Re-apply colors when the user switches theme or glass transparency.
         enforceTransparentTerminalBackground(session)
@@ -556,10 +551,6 @@ fun NativeTerminalScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { showNativePty = !showNativePty }) {
-                    Text(if (showNativePty) "輸出" else "Shell",
-                        style = MaterialTheme.typography.labelSmall)
-                }
                 if (isTerminalSelectingText && showNativePty) {
                     Text(
                         "長按選取文字後，使用系統選單的「複製／貼上」",
@@ -678,7 +669,6 @@ fun NativeTerminalScreen(
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 3.dp, vertical = 0.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (showNativePty) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize()
                         // TerminalView paints an opaque empty canvas before its PTY is attached.
@@ -709,13 +699,6 @@ fun NativeTerminalScreen(
                         applyEditorTypography(host.terminalView)
                     }
                 )
-                } else {
-                    LegacyTerminalOutputFeed(
-                        externalOutput = externalOutput,
-                        packageOutput = packageOutput,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
             }
             LaunchedEffect(bridge, terminalViewRef.value) {
                 val terminalView = terminalViewRef.value ?: return@LaunchedEffect
