@@ -107,6 +107,7 @@ import org.droidpy.next.ui.settings.NativeSettingsHub
 import org.droidpy.next.ui.settings.NativePackageManagerScreen
 import org.droidpy.next.ui.settings.NativePythonEnvironmentScreen
 import org.droidpy.next.ui.settings.NativeStorageManagerScreen
+import org.droidpy.next.ui.settings.performNativeStorageCleanup
 import org.droidpy.next.ui.settings.NativeAboutScreen
 import org.droidpy.next.ui.settings.NativeUpdaterScreen
 import org.droidpy.next.ui.settings.NativeUpdaterDownloadState
@@ -772,6 +773,8 @@ private fun WorkspaceFoundation(
     var showSettings by remember { mutableStateOf(false) }
     var settingsInitialCategory by remember { mutableStateOf("外觀與背景") }
     var storageRefreshKey by remember { mutableStateOf(0) }
+    var storageCleanupBusy by remember { mutableStateOf(false) }
+    var storageCleanupMessage by remember { mutableStateOf("") }
     val storagePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { storageRefreshKey++ }
@@ -1513,6 +1516,37 @@ private fun WorkspaceFoundation(
             onOpenPackageManager = { settingsTool = "packages" },
             onOpenPythonEnvironment = { settingsTool = "python" },
             onOpenStorageManager = { settingsTool = "storage"; storageRefreshKey++ },
+            storageCleanupBusy = storageCleanupBusy,
+            storageCleanupMessage = storageCleanupMessage,
+            onCleanupStorage = {
+                if (!storageCleanupBusy) {
+                    saveScope.launch {
+                        storageCleanupBusy = true
+                        storageCleanupMessage = "正在清理可安全回收的暫存與快取…"
+                        try {
+                            val result = performNativeStorageCleanup(
+                                termuxRuntimeManager.endpoint,
+                                termuxRuntimeManager.token
+                            )
+                            val freed = result.optLong("freedBytes").coerceAtLeast(0L)
+                            val usage = result.optJSONObject("usageAfter")
+                            val remaining = usage?.optLong("reclaimableBytes") ?: 0L
+                            fun pretty(bytes: Long): String = when {
+                                bytes >= 1024L * 1024L * 1024L -> String.format(java.util.Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+                                bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+                                bytes >= 1024L -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
+                                else -> "$bytes B"
+                            }
+                            storageCleanupMessage = "清理完成，釋放 ${pretty(freed)}；目前可回收空間 ${pretty(remaining)}。"
+                            storageRefreshKey++
+                        } catch (error: Exception) {
+                            storageCleanupMessage = "清理失敗：${error.message ?: "請稍後重試"}"
+                        } finally {
+                            storageCleanupBusy = false
+                        }
+                    }
+                }
+            },
             onOpenAbout = { settingsTool = "about" },
             onClose = { settingsTool = null; showSettings = false },
             gestureCoordinator = gestureCoordinator,
