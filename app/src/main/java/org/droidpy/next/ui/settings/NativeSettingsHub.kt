@@ -43,6 +43,8 @@ fun NativeSettingsHub(
     onRenameFile: (String, String) -> Unit, onDeleteFile: (String) -> Unit,
     onOpenTerminal: () -> Unit, onOpenPackageManager: () -> Unit,
     onOpenPythonEnvironment: () -> Unit, onOpenStorageManager: () -> Unit,
+    storageCleanupBusy: Boolean, storageCleanupMessage: String,
+    onCleanupStorage: () -> Unit,
     onOpenAbout: () -> Unit, onClose: () -> Unit,
     gestureCoordinator: GestureCoordinator,
     modifier: Modifier = Modifier
@@ -307,7 +309,13 @@ private fun SettingsContent(
             "儲存空間" -> {
                 Section("儲存空間管理")
                 Hint("查看工作區與執行環境的空間使用情況。暫存檔、建置殘留與 wheel 快取應分開管理，避免誤刪已安裝套件。")
-                Action("開啟儲存空間管理器", "檢視空間使用量與可清理項目", onStorage)
+                Action("清理暫存與快取", "回收 pip／PyPI、APT、建置暫存及應用程式快取；保留已安裝套件、程式碼與備份", onCleanupStorage, enabled = !storageCleanupBusy)
+                if (storageCleanupBusy) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Hint("正在掃描並清理可安全回收的檔案…")
+                }
+                if (storageCleanupMessage.isNotBlank()) Hint(storageCleanupMessage)
+                Action("開啟儲存空間管理器", "檢視空間用量、工作區檔案與備份", onStorage)
             }
             else -> {
                 Section("DroidPy")
