@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -169,6 +170,8 @@ fun NativePackageManagerScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val packageOutputFont = remember(context) { DroidPyTypography.codeFamily(context) }
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val scope = rememberCoroutineScope()
     var source by remember { mutableStateOf("apt") }
@@ -828,7 +831,7 @@ fun NativePackageManagerScreen(
                         Column(Modifier.verticalScroll(operationOutputScroll).padding(14.dp)) {
                             Text(
                                 output.ifBlank { if (zh) "尚無操作記錄。" else "No operation output yet." },
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = DroidPyTypography.code),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = packageOutputFont),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
