@@ -1148,14 +1148,7 @@ fun NativeTerminalScreen(
                                 textView.setTextColor(transcriptTextColor)
                                 val nextText = terminalStyledTranscript.toNativeSelectableText()
                                 if (textView.text.toString() != nextText.toString()) {
-                                    val oldStart = textView.selectionStart
-                                    val oldEnd = textView.selectionEnd
                                     textView.text = nextText
-                                    if (oldStart >= 0 && oldEnd >= 0) {
-                                        val safeStart = oldStart.coerceAtMost(nextText.length)
-                                        val safeEnd = oldEnd.coerceAtMost(nextText.length)
-                                        runCatching { textView.setSelection(safeStart, safeEnd) }
-                                    }
                                 }
                             }
                         )
