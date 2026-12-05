@@ -3,7 +3,6 @@ package org.droidpy.next.ui.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
@@ -357,8 +356,10 @@ fun NativeTerminalScreen(
         .toInt().coerceAtLeast(1)
     fun applyTerminalTypography(view: TerminalView?) {
         view ?: return
+        // setTextSize() is applied once when the native view is created. Termux's
+        // setTypeface() preserves that size; calling setTextSize() again here would
+        // rebuild TerminalRenderer a second time on every PTY reattachment.
         view.setTypeface(terminalTypeface)
-        view.setTextSize(terminalTextSizePx)
         view.invalidate()
     }
     val terminalForeground = MaterialTheme.colorScheme.onBackground
