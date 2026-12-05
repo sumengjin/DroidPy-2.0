@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -1119,7 +1120,11 @@ fun NativeTerminalScreen(
                                 .clipToBounds()
                         ) {
                         AndroidView(
-                            modifier = Modifier.wrapContentWidth(unbounded = true),
+                            // Measure the full transcript height inside the vertical scroll container.
+                            // AndroidView's default view sizing can otherwise stop at the viewport
+                            // height and let the final lines draw beyond the visible bottom edge.
+                            modifier = Modifier.wrapContentWidth(unbounded = true)
+                                .wrapContentHeight(unbounded = true),
                             factory = { viewContext ->
                                 TextView(viewContext).apply {
                                     setTextIsSelectable(true)
