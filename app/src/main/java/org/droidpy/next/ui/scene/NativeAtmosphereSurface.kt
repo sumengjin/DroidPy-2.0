@@ -519,8 +519,8 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 sky += bloom*blossoms*0.72;
 
                 // Soft foreground branch silhouettes frame the glasshouse.
-                float branchL = 1.0 - smoothstep(0.002, 0.014, abs(uv.y - (0.72 - 0.34*uv.x + 0.025*sin(uv.x*11.0)));
-                float branchR = 1.0 - smoothstep(0.002, 0.014, abs(uv.y - (0.70 + 0.29*(uv.x-1.0) + 0.02*sin(uv.x*12.0)));
+                float branchL = 1.0 - smoothstep(0.002, 0.014, abs(uv.y - (0.72 - 0.34*uv.x + 0.025*sin(uv.x*11.0))));
+                float branchR = 1.0 - smoothstep(0.002, 0.014, abs(uv.y - (0.70 + 0.29*(uv.x-1.0) + 0.02*sin(uv.x*12.0))));
                 float canopy = max(branchL,branchR)*step(0.55,uv.y);
                 sky = mix(sky,foliage*0.78,canopy*0.72);
 
