@@ -398,8 +398,8 @@ fun NativeTerminalScreen(
         }
     }
     val visibleScriptDurationMs = if (scriptStartedAtMs != null) elapsedClockMs else displayedScriptDurationMs
-    val visibleTerminalCommandDurationMs = terminalCommandStartedAtMs?.let { terminalCommandElapsedMs }
-        ?: terminalCommandDurationMs
+    val visibleTerminalCommandDurationMs = if (scriptStartedAtMs != null) null
+        else terminalCommandStartedAtMs?.let { terminalCommandElapsedMs } ?: terminalCommandDurationMs
     var errorText by remember(bridge) { mutableStateOf<String?>(null) }
     var showPackageDialog by remember { mutableStateOf(false) }
     var showMoreActions by remember { mutableStateOf(false) }
