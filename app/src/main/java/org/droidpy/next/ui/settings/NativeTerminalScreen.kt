@@ -53,8 +53,6 @@ import androidx.core.content.res.ResourcesCompat
 import org.droidpy.next.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
@@ -88,6 +86,7 @@ import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.droidpy.next.EmbeddedTermuxBridge
+import org.droidpy.next.ui.DroidPyTypography
 import org.droidpy.next.ui.theme.DroidPySpace
 
 
@@ -267,7 +266,7 @@ private fun LegacyTerminalOutputFeed(
 ) {
     // Use the bundled offline code font in the Compose output feed too; previously
     // this path used Android's generic Monospace/SansSerif families, so it looked unchanged.
-    val terminalOutputFont = remember { FontFamily(Font(R.font.droidpy_jetbrains_mono_regular)) }
+    val terminalOutputFont = DroidPyTypography.code
     val content = buildString {
         if (externalOutput.isNotBlank()) append(cleanTerminalDisplayText(externalOutput).trimEnd())
         if (packageOutput.isNotBlank()) {
@@ -638,7 +637,7 @@ fun NativeTerminalScreen(
                     Text(
                         formatElapsedDuration(duration),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontFamily = DroidPyTypography.code,
                             fontFeatureSettings = "tnum"
                         ),
                         color = MaterialTheme.colorScheme.primary,
