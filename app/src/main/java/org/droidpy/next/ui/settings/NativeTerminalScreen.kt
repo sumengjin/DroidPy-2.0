@@ -318,7 +318,7 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
             // Tabs or two-or-more separated columns indicate terminal tables / aligned output.
             // Only those rows switch to the system monospace face; conversational output
             // keeps the proportional Android system font.
-            val structuredRow = line.contains('\t') || Regex(" {2,}\\\\S").findAll(line).count() >= 2
+            val structuredRow = line.contains('\t') || Regex(" {2,}\\S").findAll(line).count() >= 2
             var column = 0
             var activeStyle: Long? = null
             val run = StringBuilder()
@@ -1008,7 +1008,7 @@ fun NativeTerminalScreen(
                                 fontFamily = terminalCodeFontFamily,
                                 fontSize = 13.sp,
                                 lineHeight = 19.5.sp,
-                                softWrap = true
+                                softWrap = false
                             )
                         }
                     }
