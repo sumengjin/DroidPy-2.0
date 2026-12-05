@@ -50,7 +50,7 @@ fun workspaceSurfaceColor(
 // Callers drawing over translucent/3D surfaces should pass the *composited*
 // visible background, not the uncomposited glass tint.
 private fun linearChannel(value: Float): Float =
-    if (value <= 0.04045f) value / 12.92f else kotlin.math.pow((value + 0.055f) / 1.055f, 2.4)
+    if (value <= 0.04045f) value / 12.92f else Math.pow(((value + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
 
 private fun relativeLuminance(color: Color): Float =
     0.2126f * linearChannel(color.red) +
