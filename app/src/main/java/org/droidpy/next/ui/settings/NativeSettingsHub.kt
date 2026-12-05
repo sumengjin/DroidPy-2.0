@@ -172,7 +172,8 @@ fun NativeSettingsHub(
                             { fileName = ""; createDialog = true },
                             { item -> renameTarget = item; fileName = item.name.removeSuffix(".py") },
                             { deleteTarget = it }, onOpenTerminal, onOpenPackageManager,
-                            onOpenPythonEnvironment, onOpenStorageManager, onOpenAbout,
+                            onOpenPythonEnvironment, onOpenStorageManager,
+                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenAbout,
                             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
                         )
                     }
