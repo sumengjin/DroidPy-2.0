@@ -16,6 +16,12 @@ android {
         versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // DroidPy ships only the official ARM64 Termux bootstrap. Avoid packaging
+        // unused emulator ABIs into the APK.
+        ndk {
+            abiFilters += setOf("arm64-v8a")
+        }
     }
 
     flavorDimensions += "channel"
@@ -56,7 +62,13 @@ android {
     buildTypes {
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = false
+            // R8 removes unused Compose/Material icon and AndroidX code from release DEX.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 
