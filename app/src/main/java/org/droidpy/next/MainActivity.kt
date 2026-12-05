@@ -2568,7 +2568,11 @@ private fun WorkspacePane(
 
 @Composable
 private fun BoxWithAdaptiveLayout(content: @Composable (Boolean) -> Unit) {
+    val configuration = LocalConfiguration.current
+    // Classify the device by its smallest width, not the current orientation.
+    // A phone in landscape can exceed 700dp temporarily but must retain phone navigation.
+    val isTablet = configuration.smallestScreenWidthDp >= 600
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        content(maxWidth >= 700.dp)
+        content(isTablet)
     }
 }
