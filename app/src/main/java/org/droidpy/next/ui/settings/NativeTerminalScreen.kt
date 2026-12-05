@@ -41,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -338,6 +339,7 @@ fun NativeTerminalScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val scriptRunningState = rememberUpdatedState(isScriptRunning)
     // Keep terminal typography identical to EditorPane: Android sans-serif, normal weight,
     // and the same user-configured SP size. Reapply after session attachment because
     // TerminalView may rebuild its renderer when a PTY session is attached.
@@ -522,6 +524,11 @@ fun NativeTerminalScreen(
             override fun readShiftKey(): Boolean = false
             override fun readFnKey(): Boolean = false
             override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean {
+                // While Python is running, hardware-keyboard input belongs to its PTY, not the shell PTY.
+                if (scriptRunningState.value) {
+                    val input = String(Character.toChars(codePoint))
+                    if (bridge.writeActivePythonInput(input)) return true
+                }
                 // Enter submits an interactive shell command; the prompt marker ends its timer.
                 if (codePoint == 10 || codePoint == 13) {
                     terminalCommandStartedAtMs = SystemClock.elapsedRealtime()
@@ -779,8 +786,14 @@ fun NativeTerminalScreen(
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             isClickable = true
                         }
-                        val host = DroidPyTerminalInputHost(viewContext, terminalView, { session })
-                            .apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
+                        val host = DroidPyTerminalInputHost(
+                            viewContext,
+                            terminalView,
+                            { session },
+                            inputDispatcher = { text, _ ->
+                                scriptRunningState.value && bridge.writeActivePythonInput(text)
+                            }
+                        ).apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
                         terminalViewRef.value = terminalView
                         terminalInputHostRef.value = host
                         host
@@ -823,6 +836,25 @@ fun NativeTerminalScreen(
                     errorText = error.message ?: unavailableLabel
                 }
             }
+            LaunchedEffect(externalOutput, session, terminalViewReady, terminalViewRef.value) {
+                val activeSession = session ?: return@LaunchedEffect
+                val emulator = activeSession.getEmulator() ?: return@LaunchedEffect
+                val previous = lastExternalOutput
+                val appended = if (externalOutput.startsWith(previous)) {
+                    externalOutput.substring(previous.length)
+                } else {
+                    val clear = "\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
+                    emulator.append(clear, clear.size)
+                    externalOutput
+                }
+                if (appended.isNotEmpty()) {
+                    val bytes = appended.toByteArray(Charsets.UTF_8)
+                    emulator.append(bytes, bytes.size)
+                    lastExternalOutput = externalOutput
+                    terminalViewRef.value?.onScreenUpdated()
+                }
+            }
+
             errorText?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
