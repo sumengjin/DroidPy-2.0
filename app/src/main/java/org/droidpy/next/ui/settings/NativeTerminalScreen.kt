@@ -386,10 +386,11 @@ private fun normalizeStreamedTerminalOutput(value: String): String {
     var insideScriptOutput = false
 
     fun stripInternalTag(line: String): String =
-        line.replaceFirst(Regex("^\\[DroidPy(?: [^]]+)?\\] ?"), "")
+        line.replaceFirst(Regex("^([ ]*)\\[DroidPy(?: [^]]+)?\\] ?"), "$1")
 
     fun flushScriptOutput() {
-        scriptOutput.forEach { line ->
+        scriptOutput.forEach { originalLine ->
+            val line = stripInternalTag(originalLine)
             if (line.isBlank()) {
                 result.add(line)
             } else {
