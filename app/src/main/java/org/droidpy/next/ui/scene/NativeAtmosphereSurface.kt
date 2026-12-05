@@ -413,13 +413,30 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 float warm = max(dawn, dusk);
                 float night = 1.0 - day;
 
-                // A new cinematic Japanese lakeside composition: layered mountain
-                // distance, a quiet reflective lake, and close garden foliage.
-                vec3 zenith = mix(vec3(0.012, 0.022, 0.050), vec3(0.20, 0.39, 0.57), day);
-                vec3 horizon = mix(vec3(0.055, 0.075, 0.12), vec3(0.78, 0.82, 0.80), day);
-                vec3 sunset = vec3(0.86, 0.43, 0.32);
+                // Saturated seasonal palette: preserve distinct natural hues instead
+                // of washing every season into the same grey-blue atmosphere.
+                vec3 springZenith = vec3(0.30, 0.58, 0.82);
+                vec3 summerZenith = vec3(0.12, 0.48, 0.78);
+                vec3 autumnZenith = vec3(0.36, 0.43, 0.72);
+                vec3 winterZenith = vec3(0.34, 0.48, 0.72);
+                vec3 seasonZenith = summerZenith;
+                if (uSeason == 1.0) seasonZenith = springZenith;
+                if (uSeason == 3.0) seasonZenith = autumnZenith;
+                if (uSeason == 4.0) seasonZenith = winterZenith;
+                vec3 nightZenith = uSeason == 3.0 ? vec3(0.10, 0.055, 0.19) :
+                                   uSeason == 1.0 ? vec3(0.075, 0.055, 0.18) :
+                                   vec3(0.018, 0.045, 0.13);
+                vec3 zenith = mix(nightZenith, seasonZenith, day);
+                vec3 dayHorizon = uSeason == 1.0 ? vec3(0.98, 0.72, 0.79) :
+                                  uSeason == 3.0 ? vec3(1.0, 0.61, 0.34) :
+                                  uSeason == 4.0 ? vec3(0.73, 0.86, 0.98) :
+                                  vec3(0.62, 0.84, 0.98);
+                vec3 horizon = mix(vec3(0.12, 0.10, 0.25), dayHorizon, day);
+                vec3 sunset = uSeason == 3.0 ? vec3(1.0, 0.30, 0.12) :
+                              uSeason == 1.0 ? vec3(1.0, 0.48, 0.68) :
+                              vec3(1.0, 0.53, 0.30);
                 vec3 sky = mix(horizon, zenith, pow(uv.y, 0.78));
-                sky = mix(sky, sunset, warm * (1.0 - smoothstep(0.22, 0.92, uv.y)) * 0.62);
+                sky = mix(sky, sunset, warm * (1.0 - smoothstep(0.22, 0.92, uv.y)) * 0.78);
 
                 // Volumetric-looking cloud banks with soft lit edges and shadows.
                 vec2 cloudP = vec2(uv.x * 2.6 + uTime * 0.003, uv.y * 5.5);
@@ -456,12 +473,14 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 midLine -= 0.055 * exp(-pow((uv.x - 0.50) * 4.2, 2.0));
                 float midMask = 1.0 - smoothstep(midLine - 0.004, midLine + 0.004, uv.y);
                 float midTexture = fbm(uv * vec2(42.0, 31.0));
-                vec3 midGreen = mix(vec3(0.018, 0.047, 0.052), vec3(0.075, 0.17, 0.13), day);
-                vec3 autumn = vec3(0.22, 0.085, 0.035);
-                vec3 winter = vec3(0.23, 0.29, 0.34);
-                if (uSeason == 3.0) midGreen = mix(midGreen, autumn, 0.78);
-                if (uSeason == 4.0) midGreen = mix(midGreen, winter, 0.82);
-                midGreen *= 0.72 + midTexture * 0.58;
+                vec3 midGreen = mix(vec3(0.018, 0.075, 0.065), vec3(0.10, 0.34, 0.17), day);
+                vec3 springHill = mix(vec3(0.10, 0.12, 0.19), vec3(0.25, 0.43, 0.22), day);
+                vec3 autumnHill = mix(vec3(0.16, 0.055, 0.055), vec3(0.66, 0.25, 0.075), day);
+                vec3 winterHill = mix(vec3(0.12, 0.17, 0.27), vec3(0.48, 0.59, 0.68), day);
+                if (uSeason == 1.0) midGreen = springHill;
+                if (uSeason == 3.0) midGreen = autumnHill;
+                if (uSeason == 4.0) midGreen = winterHill;
+                midGreen *= 0.82 + midTexture * 0.48;
 
                 vec3 color = sky;
                 color = mix(color, farRock, farMask * 0.92);
@@ -477,10 +496,14 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 float ripple = pow(max(0.0, sin(ripplePhase) * 0.5 + 0.5), 13.0);
                 float reflection = exp(-abs(uv.x - sunPos.x) * (3.0 + depth * 12.0));
                 float reflectionStreak = ripple * reflection * (0.10 + rippleNoise * 0.18) * day;
-                vec3 lake = mix(vec3(0.012, 0.028, 0.050), vec3(0.075, 0.17, 0.20), day);
-                lake = mix(lake, midGreen * 0.62, 0.18 + rippleNoise * 0.10);
-                lake += vec3(0.82, 0.62, 0.42) * reflectionStreak;
-                lake += vec3(0.10, 0.22, 0.26) * ripple * 0.08;
+                vec3 lakeDay = uSeason == 1.0 ? vec3(0.10, 0.42, 0.52) :
+                               uSeason == 3.0 ? vec3(0.40, 0.18, 0.16) :
+                               uSeason == 4.0 ? vec3(0.28, 0.48, 0.66) :
+                               vec3(0.035, 0.34, 0.48);
+                vec3 lake = mix(vec3(0.018, 0.025, 0.095), lakeDay, day);
+                lake = mix(lake, midGreen * 0.72, 0.22 + rippleNoise * 0.12);
+                lake += (uSeason == 3.0 ? vec3(1.0, 0.36, 0.12) : vec3(1.0, 0.72, 0.42)) * reflectionStreak;
+                lake += vec3(0.12, 0.36, 0.52) * ripple * 0.12;
                 color = mix(color, lake, waterMask * 0.97);
 
                 // Near bank, moss and stones frame the lake without a flat horizon.
@@ -499,10 +522,10 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 leaves = max(leaves, canopy(uv, vec2(0.96, 0.87), 0.29, 6.1));
                 leaves = max(leaves, canopy(uv, vec2(0.83, 0.98), 0.24, 8.4));
                 float foliageNoise = fbm(uv * vec2(125.0, 98.0));
-                vec3 foliage = mix(vec3(0.010, 0.035, 0.027), vec3(0.055, 0.19, 0.095), day);
-                if (uSeason == 1.0) foliage = mix(foliage, vec3(0.32, 0.105, 0.17), 0.48);
-                if (uSeason == 3.0) foliage = mix(foliage, vec3(0.42, 0.15, 0.045), 0.62);
-                if (uSeason == 4.0) foliage = mix(foliage, vec3(0.27, 0.33, 0.39), 0.62);
+                vec3 foliage = mix(vec3(0.012, 0.055, 0.035), vec3(0.075, 0.34, 0.12), day);
+                if (uSeason == 1.0) foliage = mix(vec3(0.13, 0.045, 0.12), vec3(0.82, 0.28, 0.48), day * 0.72);
+                if (uSeason == 3.0) foliage = mix(vec3(0.19, 0.035, 0.025), vec3(0.92, 0.25, 0.045), day * 0.82);
+                if (uSeason == 4.0) foliage = mix(vec3(0.12, 0.19, 0.31), vec3(0.62, 0.75, 0.86), day * 0.70);
                 foliage *= 0.68 + foliageNoise * 0.68;
                 color = mix(color, foliage, leaves * 0.96);
 
