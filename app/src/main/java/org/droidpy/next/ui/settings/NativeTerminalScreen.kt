@@ -936,16 +936,6 @@ fun NativeTerminalScreen(
                     )
                 }
                 IconButton(onClick = {
-                    val output = session?.getEmulator()?.screen?.transcriptText.orEmpty()
-                    if (output.isNotBlank()) {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal", output))
-                    }
-                }, enabled = session != null, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = "複製全部輸出",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                }
-                IconButton(onClick = {
                     showLogsDialog = true
                     loadingLogs = true
                     scope.launch {
