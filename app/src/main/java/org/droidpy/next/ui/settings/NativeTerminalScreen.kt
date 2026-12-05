@@ -77,6 +77,7 @@ import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.terminal.TextStyle
+import com.termux.terminal.WcWidth
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
 import kotlinx.coroutines.Dispatchers
@@ -274,16 +275,11 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
     fun resolveColor(encoded: Int): Int =
         if (encoded in 0 until TextStyle.NUM_INDEXED_COLORS) emulator.mColors.mCurrentColors[encoded] else encoded
 
-    fun cellWidth(cp: Int): Int {
-        val type = Character.getType(cp)
-        if (type == Character.NON_SPACING_MARK.toInt() ||
-            type == Character.COMBINING_SPACING_MARK.toInt() ||
-            type == Character.ENCLOSING_MARK.toInt()) return 0
-        return if (cp in 0x1100..0x11FF || cp in 0x2E80..0xA4CF ||
-            cp in 0xAC00..0xD7AF || cp in 0xF900..0xFAFF ||
-            cp in 0xFE10..0xFE6F || cp in 0xFF00..0xFF60 ||
-            cp in 0x1F300..0x1FAFF || cp in 0x20000..0x3FFFD) 2 else 1
-    }
+    // Use the exact Unicode 15 wcwidth implementation used by the Termux
+    // emulator itself. A hand-maintained range list misses common CJK Unified
+    // Ideographs (U+4E00..U+9FFF), shifting ANSI style lookups by one cell per
+    // Chinese character and fragmenting otherwise continuous text into spans.
+    fun cellWidth(cp: Int): Int = WcWidth.width(cp)
 
     fun spanFor(encodedStyle: Long, structuredRow: Boolean): SpanStyle {
         var foreground = resolveColor(TextStyle.decodeForeColor(encodedStyle))
@@ -333,7 +329,10 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
             // Hide the internal [DroidPy] marker from terminal presentation while
             // preserving the original VT column offset for ANSI style lookup.
             // Tabs or two-or-more separated columns indicate terminal tables / aligned output.
-            val structuredRow = displayLine.contains('\t') || Regex(" {2,}\\S").findAll(displayLine).count() >= 2
+            // Chinese prose must remain proportional even if a previous bad
+            // cell-width mapping made its spacing look column-aligned.
+            val proseRow = hasCjk && isSentence
+            val structuredRow = !proseRow && (displayLine.contains('\t') || Regex(" {2,}\\S").findAll(displayLine).count() >= 2)
             var column = displayStart
             var activeStyle: Long? = null
             val run = StringBuilder()
