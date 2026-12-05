@@ -65,7 +65,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install pinned font subsetting tool
-        run: python -m pip install --disable-pip-version-check fonttools==4.61.1
+        run: python -m pip install --disable-pip-version-check fonttools==4.63.0
 
       - name: Run legacy native regression tests
         run: |
