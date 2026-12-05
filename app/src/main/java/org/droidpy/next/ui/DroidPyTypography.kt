@@ -1,58 +1,37 @@
 package org.droidpy.next.ui
 
-import android.content.Context
 import android.graphics.Typeface
-import android.graphics.fonts.Font as AndroidFont
-import android.graphics.fonts.FontFamily as AndroidFontFamily
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 
 /**
- * GenSenRounded TW gives Traditional Chinese a visibly different, softer
- * drawing style than Android's stock Noto CJK fallback.
- *
- * The bundled file is a CP950 subset and intentionally excludes ASCII.
- * Code surfaces build a native fallback chain: custom Traditional Chinese
- * glyphs first, Android's real monospace family for Latin/code characters.
+ * Use Android's built-in typefaces only. This keeps the APK free of bundled
+ * font assets and lets each device use its own system font implementation.
  */
 object DroidPyTypography {
-    val uiFamily: FontFamily =
-        FontFamily(Font(org.droidpy.next.R.font.droidpy_gensen_rounded_tw_cjk))
-
-    fun codeTypeface(context: Context): Typeface {
-        val font = AndroidFont.Builder(
-            context.resources,
-            org.droidpy.next.R.font.droidpy_gensen_rounded_tw_cjk
-        ).build()
-        val cjkFamily = AndroidFontFamily.Builder(font).build()
-        return Typeface.CustomFallbackBuilder(cjkFamily)
-            .setSystemFallback("monospace")
-            .build()
-    }
-
-    fun codeFamily(context: Context): FontFamily = FontFamily(codeTypeface(context))
-
-    private fun androidx.compose.ui.text.TextStyle.withDroidPyFont() =
-        copy(fontFamily = uiFamily)
-
     val ui: Typography = Typography().let { base ->
+        fun androidx.compose.ui.text.TextStyle.systemSans() =
+            copy(fontFamily = FontFamily.SansSerif)
+
         base.copy(
-            displayLarge = base.displayLarge.withDroidPyFont(),
-            displayMedium = base.displayMedium.withDroidPyFont(),
-            displaySmall = base.displaySmall.withDroidPyFont(),
-            headlineLarge = base.headlineLarge.withDroidPyFont(),
-            headlineMedium = base.headlineMedium.withDroidPyFont(),
-            headlineSmall = base.headlineSmall.withDroidPyFont(),
-            titleLarge = base.titleLarge.withDroidPyFont(),
-            titleMedium = base.titleMedium.withDroidPyFont(),
-            titleSmall = base.titleSmall.withDroidPyFont(),
-            bodyLarge = base.bodyLarge.withDroidPyFont(),
-            bodyMedium = base.bodyMedium.withDroidPyFont(),
-            bodySmall = base.bodySmall.withDroidPyFont(),
-            labelLarge = base.labelLarge.withDroidPyFont(),
-            labelMedium = base.labelMedium.withDroidPyFont(),
-            labelSmall = base.labelSmall.withDroidPyFont(),
+            displayLarge = base.displayLarge.systemSans(),
+            displayMedium = base.displayMedium.systemSans(),
+            displaySmall = base.displaySmall.systemSans(),
+            headlineLarge = base.headlineLarge.systemSans(),
+            headlineMedium = base.headlineMedium.systemSans(),
+            headlineSmall = base.headlineSmall.systemSans(),
+            titleLarge = base.titleLarge.systemSans(),
+            titleMedium = base.titleMedium.systemSans(),
+            titleSmall = base.titleSmall.systemSans(),
+            bodyLarge = base.bodyLarge.systemSans(),
+            bodyMedium = base.bodyMedium.systemSans(),
+            bodySmall = base.bodySmall.systemSans(),
+            labelLarge = base.labelLarge.systemSans(),
+            labelMedium = base.labelMedium.systemSans(),
+            labelSmall = base.labelSmall.systemSans(),
         )
     }
+
+    val codeTypeface: Typeface = Typeface.MONOSPACE
+    val codeFamily: FontFamily = FontFamily.Monospace
 }
