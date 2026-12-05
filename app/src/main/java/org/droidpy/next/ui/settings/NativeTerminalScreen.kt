@@ -1042,6 +1042,7 @@ fun NativeTerminalScreen(
             }
             Box(
                 modifier = Modifier.fillMaxWidth().weight(1f)
+                    .heightIn(min = 0.dp)
                     .padding(horizontal = 3.dp, vertical = 0.dp)
                     .clipToBounds()
             ) {
@@ -1095,7 +1096,6 @@ fun NativeTerminalScreen(
                 Column(
                     modifier = Modifier.fillMaxSize()
                         .clipToBounds()
-                        .horizontalScroll(transcriptHorizontalScrollState)
                         .verticalScroll(transcriptScrollState)
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1113,6 +1113,11 @@ fun NativeTerminalScreen(
                         }
                     } else {
                         val transcriptTextColor = MaterialTheme.colorScheme.onBackground.toArgb()
+                        Box(
+                            modifier = Modifier.fillMaxWidth()
+                                .horizontalScroll(transcriptHorizontalScrollState)
+                                .clipToBounds()
+                        ) {
                         AndroidView(
                             modifier = Modifier.wrapContentWidth(unbounded = true),
                             factory = { viewContext ->
@@ -1153,6 +1158,7 @@ fun NativeTerminalScreen(
                                 }
                             }
                         )
+                        }
                     }
                     if (packageOutput.isNotBlank()) {
                         Text("[套件管理]\\n${cleanTerminalDisplayText(packageOutput).replace(Regex("(?m)^\\s*\\[DroidPy] ?"), "")}",
