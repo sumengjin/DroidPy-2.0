@@ -50,6 +50,60 @@ private suspend fun packagePost(endpoint: String, token: String, path: String, b
         } finally { c.disconnect() }
     }
 
+private data class PackageStreamResult(val output: String, val exitCode: Int)
+
+private suspend fun packageStream(
+    endpoint: String,
+    token: String,
+    path: String,
+    body: JSONObject,
+    timeoutMs: Int = 900000,
+    onOutput: (String) -> Unit
+): PackageStreamResult = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 10000
+        readTimeout = timeoutMs
+        setRequestProperty("X-DroidPy-Token", token)
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        doOutput = true
+    }
+    val collected = StringBuilder()
+    var exitCode = 1
+    var receivedDone = false
+    try {
+        connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        if (code !in 200..299) {
+            val raw = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            error("HTTP $code: " + raw.ifBlank { "Request failed" })
+        }
+        connection.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            lines.forEach { line ->
+                if (line.isBlank()) return@forEach
+                val event = try { JSONObject(line) } catch (_: Exception) { null } ?: return@forEach
+                when (event.optString("type")) {
+                    "stdout", "stderr" -> {
+                        val chunk = event.optString("data")
+                        if (chunk.isNotEmpty()) {
+                            collected.append(chunk)
+                            onOutput(collected.toString())
+                        }
+                    }
+                    "done" -> {
+                        exitCode = event.optInt("exitCode", 1)
+                        receivedDone = true
+                    }
+                }
+            }
+        }
+        if (!receivedDone) error("Install stream ended before completion status was received.")
+        PackageStreamResult(collected.toString(), exitCode)
+    } finally {
+        connection.disconnect()
+    }
+}
+
 private suspend fun packageHealth(endpoint: String, token: String): JSONObject =
     withContext(Dispatchers.IO) {
         val c = (URL(endpoint.trimEnd('/') + "/health").openConnection() as HttpURLConnection).apply {
@@ -149,17 +203,38 @@ fun NativePackageManagerScreen(
         } finally { loading = false }
     }
 
-    suspend fun runOperation(path: String, body: JSONObject, label: String, timeoutMs: Int = 180000) {
+    suspend fun runOperation(
+        path: String,
+        body: JSONObject,
+        label: String,
+        timeoutMs: Int = 180000,
+        clearSearchOnSuccess: Boolean = false
+    ) {
         if (busy) return
         busy = true
         showOperationDialog = true
+        output = label + "\n" + (if (zh) "正在連線並等待套件輸出…\n" else "Connecting and waiting for package output…\n")
         try {
-            output = label + "\n" + packagePost(endpoint, token, path, body, timeoutMs)
+            if (path == "/install-stream" || path == "/shell-stream") {
+                val result = packageStream(endpoint, token, path, body, timeoutMs) { streamed ->
+                    output = label + "\n" + streamed
+                }
+                output = label + "\n" + result.output +
+                    if (result.exitCode == 0) {
+                        if (zh) "\n操作已完成。" else "\nOperation completed."
+                    } else {
+                        (if (zh) "\n操作失敗，退出碼：" else "\nOperation failed, exit code: ") + result.exitCode
+                    }
+                if (result.exitCode != 0) error("Package operation exited with code " + result.exitCode)
+            } else {
+                output = label + "\n" + packagePost(endpoint, token, path, body, timeoutMs)
+            }
             refreshInventory()
             outdatedPip = emptyList()
+            if (clearSearchOnSuccess) packageName = ""
         } catch (e: Exception) {
-            output = (if (zh) "操作失敗：" else "Operation failed: ") +
-                (e.message ?: "Unknown error")
+            val detail = e.message ?: "Unknown error"
+            if (!output.contains(detail)) output += "\n" + (if (zh) "操作失敗：" else "Operation failed: ") + detail
         } finally { busy = false }
     }
 
@@ -466,7 +541,8 @@ fun NativePackageManagerScreen(
                                     runOperation("/install-stream",
                                         JSONObject().put("mode", if (source == "apt") "pkg" else "pip")
                                             .put("target", name).put("trustedHost", trustedHost),
-                                        if (zh) "安裝結果" else "Install result")
+                                        (if (zh) "安裝 " else "Installing ") + name,
+                                        clearSearchOnSuccess = true)
                                 }
                             }
                         ) { Text(if (zh) "安裝" else "Install") }
@@ -639,7 +715,8 @@ fun NativePackageManagerScreen(
                                                                 JSONObject().put("mode", item.mode)
                                                                     .put("target", item.target)
                                                                     .put("trustedHost", trustedHost),
-                                                                (if (zh) "安裝 " else "Installing ") + item.name
+                                                                (if (zh) "安裝 " else "Installing ") + item.name,
+                                                                clearSearchOnSuccess = true
                                                             )
                                                         }
                                                     },
@@ -771,7 +848,7 @@ fun NativePackageManagerScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text(if (zh) "正在處理套件，請稍候…" else "Processing package, please wait…")
+                            Text(if (zh) "正在即時接收安裝輸出…" else "Receiving live installation output…")
                         }
                     }
                     Surface(
