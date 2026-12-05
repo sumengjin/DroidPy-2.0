@@ -278,8 +278,8 @@ fun NativePackageManagerScreen(
                     aptPackages.none { normalizePackageName(it.substringBefore("==")) == normalized }
             }.distinct()
         val hostFlags = if (trustedHost) " --trusted-host pypi.org --trusted-host files.pythonhosted.org" else ""
-        val command = if (targets.isEmpty()) "python -m pip install --upgrade$hostFlags pip"
-            else "python -m pip install --upgrade$hostFlags " + targets.joinToString(" ") { quotePackage(it) }
+        val command = if (targets.isEmpty()) "python -m pip install --upgrade --index-url https://pypi.org/simple$hostFlags pip"
+            else "python -m pip install --upgrade --index-url https://pypi.org/simple$hostFlags " + targets.joinToString(" ") { quotePackage(it) }
         scope.launch {
             runOperation(
                 "/shell", JSONObject().put("command", command),
@@ -520,7 +520,7 @@ fun NativePackageManagerScreen(
                                     output = if (zh) "正在搜尋套件…" else "Searching packages…"
                                     try {
                                         val command = if (source == "apt") "pkg search " + quotePackage(name)
-                                            else "python -m pip index versions " + quotePackage(name)
+                                            else "python -m pip index versions --index-url https://pypi.org/simple " + quotePackage(name)
                                         output = packagePost(endpoint, token, "/shell", JSONObject().put("command", command))
                                     } catch (e: Exception) {
                                         output = e.message ?: "Request failed"
