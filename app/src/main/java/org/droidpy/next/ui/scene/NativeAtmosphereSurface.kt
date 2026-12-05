@@ -212,7 +212,7 @@ private class CompatibleEglConfigChooser : GLSurfaceView.EGLConfigChooser {
     }
 }
 
-private const val FRAME_INTERVAL_MS = 83L // ~12 FPS: subtle ambience with extra GPU headroom for the editor and terminal
+private const val FRAME_INTERVAL_MS = 125L // ~8 FPS: reduce background GPU wakeups while keeping slow ambient motion
 
 private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     @Volatile private var season = initialSeason.coerceIn(0, 4)
