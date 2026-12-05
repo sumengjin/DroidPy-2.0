@@ -1755,6 +1755,7 @@ private fun EditorPane(
     val focusRequester = remember { FocusRequester() }
     val editorCodeFontFamily = DroidPyTypography.codeFamily
     val keyboardController = LocalSoftwareKeyboardController.current
+    var showSymbolPanel by remember { mutableStateOf(false) }
     var editorValue by remember {
         mutableStateOf(
             androidx.compose.ui.text.input.TextFieldValue(
@@ -1847,11 +1848,11 @@ private fun EditorPane(
                         tint = toolbarIconTint, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
-                    focusRequester.requestFocus()
-                    keyboardController?.show()
+                    showSymbolPanel = !showSymbolPanel
                 }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Outlined.Keyboard, contentDescription = "鍵盤",
-                        tint = toolbarIconTint, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Keyboard, contentDescription = if (showSymbolPanel) "收起程式符號" else "程式符號",
+                        tint = if (showSymbolPanel) MaterialTheme.colorScheme.primary else toolbarIconTint,
+                        modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onSave, enabled = true, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Save, contentDescription = "儲存",
@@ -1919,21 +1920,31 @@ private fun EditorPane(
                     disabledContainerColor = Color.Transparent
                 )
             )
-            if (symbolsAtBottom && editorSymbolBar) {
+            if (editorSymbolBar && showSymbolPanel) {
+                val pythonSymbols = listOf(
+                    "()", "[]", "{}", ":", "=", "==", "!=", "<", "<=", ">", ">=",
+                    "+", "-", "*", "**", "/", "//", "%", "+=", "-=", "*=", "/=",
+                    "->", ",", ".", "_", "'", "\"",
+                    "@", "#", "⇥"
+                )
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    listOf("()", "[]", "{}", ":", "=", "==", "->", "#", "⇥").forEach { symbol ->
+                    pythonSymbols.forEach { symbol ->
                         DroidPyActionButton(
                             onClick = {
-                                val insertion = if (symbol == "⇥") " ".repeat(editorTabSize) else symbol
+                                val paired = symbol in setOf("()", "[]", "{}", "'", "\"")
+                                val insertion = when (symbol) {
+                                    "⇥" -> " ".repeat(editorTabSize)
+                                    else -> symbol
+                                }
                                 val current = editorValue
                                 val start = current.selection.min.coerceIn(0, current.text.length)
                                 val end = current.selection.max.coerceIn(start, current.text.length)
                                 val updatedText = current.text.replaceRange(start, end, insertion)
-                                val cursor = start + insertion.length
+                                val cursor = start + if (paired) 1 else insertion.length
                                 editorValue = androidx.compose.ui.text.input.TextFieldValue(
                                     text = updatedText,
                                     selection = androidx.compose.ui.text.TextRange(cursor)
