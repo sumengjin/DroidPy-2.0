@@ -882,7 +882,7 @@ fun NativeTerminalScreen(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 420.dp)
                                 .verticalScroll(rememberScrollState()),
                             style = MaterialTheme.typography.bodySmall,
-                            fontFamily = DroidPyTypography.code
+                            fontFamily = terminalCodeFontFamily
                         )
                     }
                     Text(
