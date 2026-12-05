@@ -195,8 +195,8 @@ internal class NativeNightSkyLayer {
                 float glow = exp(-d * d * (vKind > 0.5 ? 5.0 : 8.0));
                 float core = 1.0 - smoothstep(0.05, 0.55, d);
                 float alpha = glow * (vKind > 0.5 ? 0.50 : 0.72) * vIntensity;
-                vec3 starColor = mix(vec3(0.70, 0.82, 1.0), vec3(1.0, 0.78, 0.68), smoothstep(0.18, 0.82, vUv.x));
-                starColor = mix(starColor, vec3(0.86, 0.73, 1.0), smoothstep(0.68, 0.98, vUv.y) * 0.55);
+                vec3 starColor = mix(vec3(0.70, 0.82, 1.0), vec3(1.0, 0.78, 0.68), smoothstep(0.42, 0.66, vIntensity));
+                starColor = mix(starColor, vec3(0.86, 0.73, 1.0), smoothstep(0.58, 0.72, vIntensity) * 0.55);
                 vec3 color = vKind > 0.5 ? vec3(1.0, 0.78, 0.42) : starColor;
                 color += vec3(0.10, 0.08, 0.02) * core;
                 gl_FragColor = vec4(color, alpha);
