@@ -1100,12 +1100,17 @@ fun NativeTerminalScreen(
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (terminalTranscript.isBlank()) {
-                        Text("終端機已就緒", color = MaterialTheme.colorScheme.onBackground,
-                            style = MaterialTheme.typography.bodyMedium)
-                        Text("點擊此處輸入命令；執行 Python 程式後，輸出也會顯示在這裡。",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall)
+                    if (terminalTranscript.isBlank() && packageOutput.isBlank()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "執行 Python 程式後，輸出也會顯示在這裡。",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     } else {
                         val transcriptTextColor = MaterialTheme.colorScheme.onBackground.toArgb()
                         AndroidView(
