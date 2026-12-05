@@ -217,6 +217,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     private var timeHandle = 0
     private var seasonHandle = 0
     private var solarHourHandle = 0
+    private var positionHandle = -1
     private var startedAt = 0L
     private var lastClockSecond = -1L
     private var cachedSolarHour = 12f
@@ -267,6 +268,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         timeHandle = GLES20.glGetUniformLocation(program, "uTime")
         seasonHandle = GLES20.glGetUniformLocation(program, "uSeason")
         solarHourHandle = GLES20.glGetUniformLocation(program, "uSolarHour")
+        positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
         val data = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
         vertices = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().apply { put(data); position(0) }
@@ -304,11 +306,10 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         }
         GLES20.glUniform1f(seasonHandle, cachedActiveSeason.toFloat())
         GLES20.glUniform1f(solarHourHandle, cachedSolarHour)
-        val position = GLES20.glGetAttribLocation(program, "aPosition")
-        GLES20.glEnableVertexAttribArray(position)
-        GLES20.glVertexAttribPointer(position, 2, GLES20.GL_FLOAT, false, 8, vertices)
+        GLES20.glEnableVertexAttribArray(positionHandle)
+        GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 8, vertices)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        GLES20.glDisableVertexAttribArray(position)
+        GLES20.glDisableVertexAttribArray(positionHandle)
 
         // Render low-count foreground elements after the atmospheric landscape.
         // At 15 FPS these add depth and seasonal motion without a second renderer.
@@ -393,13 +394,13 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 return v;
             }
             float mountain(float x, float scale, float seed) {
-                float broad = fbm(vec2(x * scale + seed, seed * 2.7));
+                float broad = noise(vec2(x * scale + seed, seed * 2.7));
                 float detail = noise(vec2(x * scale * 3.2 + seed * 7.0, seed));
                 return broad * 0.075 + detail * 0.018;
             }
             float canopy(vec2 p, vec2 center, float radius, float seed) {
                 vec2 q = (p - center) / radius;
-                float n = fbm(q * 3.8 + seed);
+                float n = noise(q * 3.8 + seed);
                 float d = length(q) + (n - 0.5) * 0.30;
                 return 1.0 - smoothstep(0.78, 1.08, d);
             }
@@ -440,8 +441,8 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
 
                 // Volumetric-looking cloud banks with soft lit edges and shadows.
                 vec2 cloudP = vec2(uv.x * 2.6 + uTime * 0.003, uv.y * 5.5);
-                float cloudA = fbm(cloudP);
-                float cloudB = fbm(cloudP * 1.9 + vec2(4.2, 8.1));
+                float cloudA = noise(cloudP);
+                float cloudB = noise(cloudP * 1.9 + vec2(4.2, 8.1));
                 float cloudShape = smoothstep(0.49, 0.72, cloudA + (cloudB - 0.5) * 0.18);
                 float cloudBand = smoothstep(0.34, 0.52, uv.y) * (1.0 - smoothstep(0.80, 0.96, uv.y));
                 float cloudAlpha = cloudShape * cloudBand * 0.46;
@@ -462,7 +463,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 float farLine = 0.405 + mountain(uv.x, 3.8, 2.1)
                     + 0.022 * sin(uv.x * 8.0 + 0.7);
                 float farMask = 1.0 - smoothstep(farLine - 0.004, farLine + 0.004, uv.y);
-                float farGrain = fbm(vec2(uv.x * 18.0, uv.y * 28.0));
+                float farGrain = noise(vec2(uv.x * 18.0, uv.y * 28.0));
                 vec3 farRock = mix(vec3(0.075, 0.10, 0.16), vec3(0.37, 0.43, 0.44), day);
                 farRock = mix(farRock, vec3(0.48, 0.31, 0.29), warm * 0.35);
                 farRock *= 0.82 + farGrain * 0.34;
@@ -470,9 +471,10 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 // Mid hills create a second, darker depth plane and a valley opening.
                 float midLine = 0.315 + mountain(uv.x + 0.17, 6.4, 5.7)
                     + 0.018 * sin(uv.x * 13.0 + 2.4);
-                midLine -= 0.055 * exp(-pow((uv.x - 0.50) * 4.2, 2.0));
+                float valley = (uv.x - 0.50) * 4.2;
+                midLine -= 0.055 * exp(-(valley * valley));
                 float midMask = 1.0 - smoothstep(midLine - 0.004, midLine + 0.004, uv.y);
-                float midTexture = fbm(uv * vec2(42.0, 31.0));
+                float midTexture = noise(uv * vec2(42.0, 31.0));
                 vec3 midGreen = mix(vec3(0.018, 0.075, 0.065), vec3(0.10, 0.34, 0.17), day);
                 vec3 springHill = mix(vec3(0.10, 0.12, 0.19), vec3(0.25, 0.43, 0.22), day);
                 vec3 autumnHill = mix(vec3(0.16, 0.055, 0.055), vec3(0.66, 0.25, 0.075), day);
@@ -511,7 +513,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                     + 0.012 * noise(uv * vec2(22.0, 9.0));
                 float bankMask = 1.0 - smoothstep(bankLine - 0.005, bankLine + 0.005, uv.y);
                 vec3 bank = mix(vec3(0.010, 0.025, 0.025), vec3(0.035, 0.105, 0.060), day);
-                float groundGrain = fbm(uv * vec2(95.0, 68.0));
+                float groundGrain = noise(uv * vec2(95.0, 68.0));
                 bank *= 0.65 + groundGrain * 0.65;
                 color = mix(color, bank, bankMask);
 
@@ -521,7 +523,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 leaves = max(leaves, canopy(uv, vec2(0.18, 0.96), 0.22, 3.7));
                 leaves = max(leaves, canopy(uv, vec2(0.96, 0.87), 0.29, 6.1));
                 leaves = max(leaves, canopy(uv, vec2(0.83, 0.98), 0.24, 8.4));
-                float foliageNoise = fbm(uv * vec2(125.0, 98.0));
+                float foliageNoise = noise(uv * vec2(125.0, 98.0));
                 vec3 foliage = mix(vec3(0.012, 0.055, 0.035), vec3(0.075, 0.34, 0.12), day);
                 if (uSeason == 1.0) foliage = mix(vec3(0.13, 0.045, 0.12), vec3(0.82, 0.28, 0.48), day * 0.72);
                 if (uSeason == 3.0) foliage = mix(vec3(0.19, 0.035, 0.025), vec3(0.92, 0.25, 0.045), day * 0.82);
