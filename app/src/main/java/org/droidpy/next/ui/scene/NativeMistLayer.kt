@@ -20,6 +20,7 @@ internal class NativeMistLayer {
     private var positionHandle = -1
     private var uvHandle = -1
     private var timeHandle = -1
+    private var seasonHandle = -1
 
     fun onSurfaceCreated() {
         val vertex = compile(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
@@ -46,9 +47,10 @@ internal class NativeMistLayer {
         positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
         uvHandle = GLES20.glGetAttribLocation(program, "aUv")
         timeHandle = GLES20.glGetUniformLocation(program, "uTime")
+        seasonHandle = GLES20.glGetUniformLocation(program, "uSeason")
     }
 
-    fun draw(time: Float, aspect: Float) {
+    fun draw(time: Float, aspect: Float, season: Int) {
         if (program == 0) return
         var offset = 0
         for (i in 0 until ribbonCount) {
@@ -70,6 +72,7 @@ internal class NativeMistLayer {
         buffer.position(0)
         GLES20.glUseProgram(program)
         GLES20.glUniform1f(timeHandle, time)
+        GLES20.glUniform1f(seasonHandle, season.toFloat())
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         val byteStride = stride * 4
@@ -122,13 +125,18 @@ internal class NativeMistLayer {
             precision mediump float;
             varying vec2 vUv;
             uniform float uTime;
+            uniform float uSeason;
             void main() {
                 float vertical = abs(vUv.y - 0.5) * 2.0;
                 float softEdge = exp(-vertical * vertical * 5.5);
                 float horizontal = smoothstep(0.0, 0.22, vUv.x) * (1.0 - smoothstep(0.78, 1.0, vUv.x));
                 float drift = 0.82 + 0.18 * sin(uTime * 0.24 + vUv.x * 5.0);
                 float alpha = softEdge * horizontal * drift * 0.105;
-                gl_FragColor = vec4(0.68, 0.76, 0.84, alpha);
+                vec3 mistColor = uSeason == 1.0 ? vec3(0.86, 0.66, 0.80) :
+                                 uSeason == 3.0 ? vec3(0.91, 0.67, 0.48) :
+                                 uSeason == 4.0 ? vec3(0.66, 0.78, 0.96) :
+                                 vec3(0.62, 0.84, 0.88);
+                gl_FragColor = vec4(mistColor, alpha);
             }
         """
     }
