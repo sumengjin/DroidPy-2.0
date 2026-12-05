@@ -370,6 +370,16 @@ fun NativeTerminalScreen(
     var scriptStartedAtMs by remember { mutableStateOf<Long?>(null) }
     var displayedScriptDurationMs by remember { mutableStateOf<Long?>(null) }
     var elapsedClockMs by remember { mutableStateOf(0L) }
+    var terminalCommandStartedAtMs by remember { mutableStateOf<Long?>(null) }
+    var terminalCommandDurationMs by remember { mutableStateOf<Long?>(null) }
+    var terminalCommandElapsedMs by remember { mutableStateOf(0L) }
+    LaunchedEffect(terminalCommandStartedAtMs) {
+        val startedAt = terminalCommandStartedAtMs ?: return@LaunchedEffect
+        while (true) {
+            terminalCommandElapsedMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+            delay(250)
+        }
+    }
     LaunchedEffect(isScriptRunning) {
         if (isScriptRunning) {
             val startedAt = SystemClock.elapsedRealtime()
@@ -388,6 +398,8 @@ fun NativeTerminalScreen(
         }
     }
     val visibleScriptDurationMs = if (scriptStartedAtMs != null) elapsedClockMs else displayedScriptDurationMs
+    val visibleTerminalCommandDurationMs = terminalCommandStartedAtMs?.let { terminalCommandElapsedMs }
+        ?: terminalCommandDurationMs
     var errorText by remember(bridge) { mutableStateOf<String?>(null) }
     var showPackageDialog by remember { mutableStateOf(false) }
     var showMoreActions by remember { mutableStateOf(false) }
@@ -443,7 +455,16 @@ fun NativeTerminalScreen(
                 terminalViewRef.value?.onScreenUpdated()
             }
             override fun onTitleChanged(changedSession: TerminalSession) {
-                changedSession.getTitle()?.takeIf { it.isNotBlank() }?.let { status = it.take(80) }
+                val terminalTitle = changedSession.getTitle().orEmpty()
+                if (terminalTitle == "DROIDPY_PROMPT") {
+                    terminalCommandStartedAtMs?.let { startedAt ->
+                        terminalCommandDurationMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+                    }
+                    terminalCommandStartedAtMs = null
+                    status = runningLabel
+                } else {
+                    terminalTitle.takeIf { it.isNotBlank() }?.let { status = it.take(80) }
+                }
             }
             override fun onSessionFinished(finishedSession: TerminalSession) {
                 status = endedLabel
@@ -500,7 +521,14 @@ fun NativeTerminalScreen(
             override fun readAltKey(): Boolean = false
             override fun readShiftKey(): Boolean = false
             override fun readFnKey(): Boolean = false
-            override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean = false
+            override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean {
+                // Enter submits an interactive shell command; the prompt marker ends its timer.
+                if (codePoint == 10 || codePoint == 13) {
+                    terminalCommandStartedAtMs = SystemClock.elapsedRealtime()
+                    terminalCommandDurationMs = null
+                }
+                return false
+            }
             override fun onEmulatorSet() {
                 terminalViewRef.value?.post {
                     enforceTransparentTerminalBackground(session)
@@ -551,6 +579,10 @@ fun NativeTerminalScreen(
                 // First-use Python setup runs inside this visible interactive PTY.
                 // Do not open a separate setup window or stream it through a side channel.
                 val pythonMarker = java.io.File(context.filesDir, "usr/var/lib/droidpy/python-initialized")
+                // Preserve existing Bash prompt commands and emit a private marker on each returned prompt.
+                val promptHook = "function __droidpy_prompt_timer(){ printf '\\033]0;DROIDPY_PROMPT\\007'; }; PROMPT_COMMAND=\"__droidpy_prompt_timer\${PROMPT_COMMAND:+;\$PROMPT_COMMAND}\""
+                val hookBytes = (promptHook + "\n").toByteArray(Charsets.UTF_8)
+                activeSession.write(hookBytes, 0, hookBytes.size)
                 if (!pythonMarker.isFile) {
                     val command = "echo '[DroidPy] 首次初始化 Python 與 pip…' && pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\" && echo '[DroidPy] Python 與 pip 初始化完成。'"
                     val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
@@ -589,7 +621,7 @@ fun NativeTerminalScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                visibleScriptDurationMs?.let { duration ->
+                (visibleTerminalCommandDurationMs ?: visibleScriptDurationMs)?.let { duration ->
                     Text(
                         formatElapsedDuration(duration),
                         style = MaterialTheme.typography.labelSmall.copy(
