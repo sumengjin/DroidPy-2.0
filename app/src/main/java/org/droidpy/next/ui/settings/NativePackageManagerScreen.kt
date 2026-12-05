@@ -580,7 +580,6 @@ fun NativePackageManagerScreen(
                                 "data" -> if (zh) "科學數據" else "Data"
                                 "media" -> if (zh) "影音文件" else "Media"
                                 "web" -> if (zh) "Web API" else "Web/API"
-                                "niche" -> if (zh) "進階套件" else "Advanced"
                                 else -> if (zh) "系統工具" else "System"
                             }
                             FilterChip(
