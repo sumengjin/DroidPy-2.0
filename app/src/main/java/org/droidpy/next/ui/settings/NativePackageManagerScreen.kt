@@ -87,7 +87,7 @@ private suspend fun packageStream(
                         val chunk = event.optString("data")
                         if (chunk.isNotEmpty()) {
                             collected.append(chunk)
-                            onOutput(collected.toString())
+                            withContext(Dispatchers.Main) { onOutput(collected.toString()) }
                         }
                     }
                     "done" -> {
