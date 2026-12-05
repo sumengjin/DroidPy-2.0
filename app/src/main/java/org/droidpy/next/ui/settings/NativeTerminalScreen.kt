@@ -355,7 +355,7 @@ fun NativeTerminalScreen(
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
         .getInt("font_size", 13).coerceIn(12, 14)
     val terminalTypeface = remember(context) {
-        ResourcesCompat.getFont(context, R.font.droidpy_jetbrains_mono_regular)
+        ResourcesCompat.getFont(context, R.font.droidpy_noto_sans_mono_cjk_tc_regular)
             ?: Typeface.create("sans-serif-monospace", Typeface.NORMAL)
     }
     val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
