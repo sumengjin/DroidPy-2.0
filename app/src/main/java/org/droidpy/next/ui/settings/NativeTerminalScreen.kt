@@ -365,7 +365,7 @@ fun NativeTerminalScreen(
             val renderer = view.mRenderer ?: return@runCatching null
             val field = renderer.javaClass.getDeclaredField("mTypeface")
             field.isAccessible = true
-            field.get(renderer) as? Typeface
+            field.get(renderer) as? android.graphics.Typeface
         }.getOrNull()
 
         if (readRendererTypeface() != terminalTypeface) {
