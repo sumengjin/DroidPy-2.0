@@ -2002,12 +2002,14 @@ def clipboard_set(text):
             }
         }
         val cacheNames = listOf(
-            "pip", "uv", "poetry", "pip-tools", "matplotlib", "numba",
-            "torch", "huggingface", "scikit_learn", "joblib", "pytest", "mypy", "ruff"
+            "pip", "uv", "poetry", "pip-tools", "wheels", "pip-wheel-cache",
+            "matplotlib", "numba", "pytest", "mypy", "ruff",
+            "ccache", "meson", "ninja", "cmake", "clangd"
         )
         val homeCache = File(homeDir, ".cache")
         val pythonCacheBytes = cacheNames.sumOf { calcDirSize(File(homeCache, it)) }
         val aptArchiveBytes = calcDirSize(File(usrDir, "var/cache/apt/archives"))
+        val pipPrefixCacheBytes = calcDirSize(File(usrDir, "var/cache/pip"))
         val aptListsDir = File(usrDir, "var/lib/apt/lists")
         val aptListsBytes = aptListsDir.listFiles()?.filter { it.name != "lock" }?.sumOf { calcDirSize(it) } ?: 0L
         val usrTempBytes = File(usrDir, "tmp").listFiles()
@@ -2015,20 +2017,21 @@ def clipboard_set(text):
             ?.sumOf { calcDirSize(it) } ?: 0L
         val appCacheBytes = calcDirSize(appContext.cacheDir) +
             (appContext.externalCacheDir?.let { calcDirSize(it) } ?: 0L)
-        val cacheBytes = calcDirSize(homeCache) + aptArchiveBytes + appCacheBytes
+        val cacheBytes = calcDirSize(homeCache) + aptArchiveBytes + pipPrefixCacheBytes + appCacheBytes
         val workspaceBytes = calcDirSize(workspaceDir)
         val logBytes = if (nativeLogFile.isFile) nativeLogFile.length() else 0L
         val updatesDir = File(appContext.filesDir, "updates")
         val updateApks = updatesDir.listFiles()?.filter { it.isFile && it.extension.equals("apk", true) }
             ?.sortedByDescending { it.lastModified() } ?: emptyList()
         val apkUpdatesBytes = updateApks.drop(1).sumOf { it.length() }
-        val reclaimableBytes = tmpBytes + usrTempBytes + pythonCacheBytes + aptArchiveBytes + aptListsBytes + appCacheBytes + apkUpdatesBytes
+        val reclaimableBytes = tmpBytes + usrTempBytes + pythonCacheBytes + aptArchiveBytes + pipPrefixCacheBytes + aptListsBytes + appCacheBytes + apkUpdatesBytes
         return JSONObject()
             .put("ok", true)
             .put("usrBytes", usrBytes)
             .put("tmpBytes", tmpBytes)
             .put("pythonCacheBytes", pythonCacheBytes)
             .put("aptCacheBytes", aptArchiveBytes)
+            .put("pipPrefixCacheBytes", pipPrefixCacheBytes)
             .put("aptListsBytes", aptListsBytes)
             .put("usrTempBytes", usrTempBytes)
             .put("appCacheBytes", appCacheBytes)
@@ -2067,8 +2070,8 @@ def clipboard_set(text):
             }
         }
 
-        // Explicit allow-list of regenerable developer-tool caches. Installed modules
-        // are stored under usr/lib and are never included in these paths.
+        // Explicit allow-list of regenerable package/build-tool caches. Model downloads,
+        // user datasets, installed modules and workspace files are intentionally excluded.
         listOf(
             "pip", "uv", "poetry", "pip-tools", "matplotlib", "numba",
             "torch", "huggingface", "scikit_learn", "joblib", "pytest", "mypy", "ruff"
@@ -2078,7 +2081,8 @@ def clipboard_set(text):
         removeTree(appContext.cacheDir)
         appContext.externalCacheDir?.let { removeTree(it) }
 
-        // APT archives and partial downloads can be fetched again.
+        // APT and pip prefix caches are downloadable again.
+        removeTree(File(usrDir, "var/cache/pip"))
         val aptArchives = File(usrDir, "var/cache/apt/archives")
         aptArchives.listFiles()?.forEach { f ->
             if (f.isFile && f.extension.equals("deb", true)) removeTree(f)
