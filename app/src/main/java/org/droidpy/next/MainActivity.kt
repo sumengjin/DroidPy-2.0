@@ -1046,7 +1046,11 @@ private fun WorkspaceFoundation(
                 )
             }
         ) {
-            NativeAtmosphereSurface(scenePreset.rendererIndex, Modifier.fillMaxSize())
+            NativeAtmosphereSurface(
+                scenePreset.rendererIndex,
+                Modifier.fillMaxSize(),
+                isVisible = !showSettings && !showCrawlerBrowser && !showExamples
+            )
             // One adjustable translucent paper sheet spans the entire workspace.
             Box(Modifier.fillMaxSize().background(preset.surface.copy(alpha = (paneOpacity / 100f).coerceIn(0f, 1f))))
             Column(
