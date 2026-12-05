@@ -1649,24 +1649,30 @@ private fun WorkspaceFoundation(
             onDismissRequest = { if (!saveDialogBusy) showSaveDialog = false },
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
             tonalElevation = 6.dp,
-            title = { Text("儲存 Python 程式") },
+            title = {
+                Text("儲存 Python 程式", color = MaterialTheme.colorScheme.onSurface)
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = saveFileName,
                         onValueChange = { saveFileName = it; saveDialogMessage = "" },
                         singleLine = true,
-                        label = { Text("檔案名稱") },
+                        label = { Text("檔案名稱", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                         placeholder = { Text("例如：main.py") },
-                        enabled = !saveDialogBusy
+                        enabled = !saveDialogBusy,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            focusedLabelColor = MaterialTheme.colorScheme.primary,
+                            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            cursorColor = MaterialTheme.colorScheme.primary
+                        )
                     )
                     Text(
-                        "儲存位置：手機內部儲存空間 / DroidPy/",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        "只會儲存編輯器中的 Python 程式碼。",
+                        "儲存至：內部儲存空間 / DroidPy/",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1694,10 +1700,15 @@ private fun WorkspaceFoundation(
             onDismissRequest = { if (!saveDialogBusy) showOverwriteSaveDialog = false },
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
             tonalElevation = 6.dp,
-            title = { Text("檔案已存在") },
+            title = {
+                Text("檔案已存在", color = MaterialTheme.colorScheme.onSurface)
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("「${pendingSavePath.substringAfterLast('/')}」已存在。要用目前編輯器中的程式碼覆蓋它嗎？")
+                    Text(
+                        "「${pendingSavePath.substringAfterLast('/')}」已存在。要用目前編輯器中的程式碼覆蓋它嗎？",
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                     if (saveDialogMessage.isNotBlank()) {
                         Text(saveDialogMessage, color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall)
