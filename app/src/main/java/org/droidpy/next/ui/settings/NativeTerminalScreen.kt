@@ -914,6 +914,54 @@ fun NativeTerminalScreen(
                 }
             }
 
+            // Session creation stays attached to the native host even though its Canvas is hidden.
+            LaunchedEffect(bridge, terminalViewRef.value) {
+                val terminalView = terminalViewRef.value ?: return@LaunchedEffect
+                val active = session
+                if (active != null) {
+                    if (terminalView.mTermSession !== active) terminalView.attachSession(active)
+                    return@LaunchedEffect
+                }
+                try {
+                    terminalViewReady = false
+                    val created = bridge.createNativeTerminalSession(sessionClient)
+                    if (created == null) {
+                        errorText = busyLabel
+                    } else {
+                        session = created
+                        terminalView.attachSession(created)
+                        terminalTranscript = created.getEmulator()?.screen?.transcriptText.orEmpty()
+                        enforceTransparentTerminalBackground(created)
+                        terminalView.onScreenUpdated()
+                        terminalViewReady = created.getPid() > 0
+                    }
+                } catch (error: Exception) {
+                    errorText = error.message ?: unavailableLabel
+                }
+            }
+
+            // Bridge-produced Python output is still injected into the same VT session,
+            // so its line endings and terminal control handling remain consistent.
+            LaunchedEffect(externalOutput, session, terminalViewReady, terminalViewRef.value) {
+                val activeSession = session ?: return@LaunchedEffect
+                val emulator = activeSession.getEmulator() ?: return@LaunchedEffect
+                val previous = lastExternalOutput
+                val appended = if (externalOutput.startsWith(previous)) {
+                    externalOutput.substring(previous.length)
+                } else {
+                    val clear = "\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
+                    emulator.append(clear, clear.size)
+                    externalOutput
+                }
+                if (appended.isNotEmpty()) {
+                    val bytes = appended.toByteArray(Charsets.UTF_8)
+                    emulator.append(bytes, bytes.size)
+                    lastExternalOutput = externalOutput
+                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                    terminalViewRef.value?.onScreenUpdated()
+                }
+            }
+
             errorText?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
