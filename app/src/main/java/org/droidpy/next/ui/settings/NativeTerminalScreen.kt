@@ -361,7 +361,7 @@ fun NativeTerminalScreen(
         // TerminalRenderer.mTypeface is package-private in Termux 0.118.0.
         // Read it reflectively so Beta logs prove what the native renderer holds,
         // rather than merely proving that our setter was called.
-        fun readRendererTypeface(): Typeface? = runCatching {
+        fun readRendererTypeface(): android.graphics.Typeface? = runCatching {
             val renderer = view.mRenderer ?: return@runCatching null
             val field = renderer.javaClass.getDeclaredField("mTypeface")
             field.isAccessible = true
