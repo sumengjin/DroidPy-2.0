@@ -111,7 +111,7 @@ val downloadDroidPyTypographyFonts by tasks.registering {
             10_000_000L
         )
         fetch(
-            "https://raw.githubusercontent.com/notofonts/noto-cjk/main/LICENSE",
+            "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/LICENSE",
             licenseFile,
             1_000L
         )
