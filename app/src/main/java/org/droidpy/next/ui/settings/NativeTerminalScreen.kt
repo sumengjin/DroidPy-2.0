@@ -1114,6 +1114,18 @@ fun NativeTerminalScreen(
                                 TextView(viewContext).apply {
                                     setTextIsSelectable(true)
                                     isLongClickable = true
+                                    // A normal tap on transcript text must still return focus to
+                                    // the PTY IME host. Long-press remains owned by TextView's
+                                    // native selection/action-mode implementation.
+                                    setOnClickListener {
+                                        val host = terminalInputHostRef.value ?: return@setOnClickListener
+                                        host.post {
+                                            host.requestFocus()
+                                            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                                            imm.restartInput(host)
+                                            imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
+                                        }
+                                    }
                                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
                                     setTextColor(transcriptTextColor)
                                     textSize = 13f
