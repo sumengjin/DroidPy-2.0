@@ -5,6 +5,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
+import org.droidpy.next.ui.DroidPyTypography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -202,7 +203,7 @@ fun DroidPyTheme(
     }
     MaterialTheme(
         colorScheme = colors,
-        typography = Typography(),
+        typography = DroidPyTypography.ui,
         shapes = DroidPyShapes,
         content = content,
     )
