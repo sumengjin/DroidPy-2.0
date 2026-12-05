@@ -207,7 +207,7 @@ fun NativePackageManagerScreen(
         path: String,
         body: JSONObject,
         label: String,
-        timeoutMs: Int = 180000,
+        timeoutMs: Int = if (path == "/install-stream" || path == "/shell-stream") 900000 else 180000,
         clearSearchOnSuccess: Boolean = false
     ) {
         if (busy) return
