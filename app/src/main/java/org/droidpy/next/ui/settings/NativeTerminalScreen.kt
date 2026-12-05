@@ -49,6 +49,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.res.ResourcesCompat
+import org.droidpy.next.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
@@ -346,7 +348,10 @@ fun NativeTerminalScreen(
     // session attachment because TerminalView may rebuild its renderer for a new PTY.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
         .getInt("font_size", 13).coerceIn(12, 14)
-    val terminalTypeface = remember { Typeface.create("sans-serif-monospace", Typeface.NORMAL) }
+    val terminalTypeface = remember(context) {
+        ResourcesCompat.getFont(context, R.font.droidpy_jetbrains_mono_regular)
+            ?: Typeface.create("sans-serif-monospace", Typeface.NORMAL)
+    }
     val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
     fun applyEditorTypography(view: TerminalView?) {
