@@ -1,3 +1,6 @@
+import java.io.File
+import java.net.URL
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -88,11 +91,11 @@ val downloadDroidPyTypographyFonts by tasks.registering {
     val codeFont = fontDir.resolve("droidpy_noto_sans_mono_cjk_tc_regular.otf")
     outputs.files(uiFont, codeFont, licenseFile)
     doLast {
-        fun fetch(url: String, target: java.io.File, minimumBytes: Long) {
+        fun fetch(url: String, target: File, minimumBytes: Long) {
             if (target.isFile && target.length() >= minimumBytes) return
             target.parentFile.mkdirs()
-            val temporary = java.io.File(target.parentFile, target.name + ".download")
-            java.net.URL(url).openStream().use { input ->
+            val temporary = File(target.parentFile, target.name + ".download")
+            URL(url).openStream().use { input ->
                 temporary.outputStream().use { output -> input.copyTo(output) }
             }
             check(temporary.length() >= minimumBytes) {
