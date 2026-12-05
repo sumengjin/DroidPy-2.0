@@ -115,7 +115,7 @@ fun NativeSettingsHub(
                         )
                     }
                 } else if (!detailVisible) {
-                    CategoryList(category, { category = it; detailVisible = true }, Modifier.fillMaxSize())
+                    CategoryList(null, { category = it; detailVisible = true }, Modifier.fillMaxSize())
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         SettingsContent(
@@ -161,7 +161,7 @@ fun NativeSettingsHub(
 }
 
 @Composable
-private fun CategoryList(selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun CategoryList(selected: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.verticalScroll(rememberScrollState())) {
         settingsCategories.forEach { item ->
             val active = selected == item.title
