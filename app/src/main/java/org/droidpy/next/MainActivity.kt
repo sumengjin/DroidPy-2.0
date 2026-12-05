@@ -145,6 +145,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDateTime
@@ -1752,6 +1754,7 @@ private fun EditorPane(
     onNewFile: () -> Unit = {}
 ) {
     val focusRequester = remember { FocusRequester() }
+    val editorCodeFontFamily = remember { FontFamily(Font(R.font.droidpy_jetbrains_mono_regular)) }
     val keyboardController = LocalSoftwareKeyboardController.current
     var editorValue by remember {
         mutableStateOf(
@@ -1818,7 +1821,7 @@ private fun EditorPane(
                     modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                        fontFamily = editorCodeFontFamily
                     ),
                     maxLines = 1
                 )
