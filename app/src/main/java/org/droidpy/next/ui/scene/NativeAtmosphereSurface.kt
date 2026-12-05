@@ -450,7 +450,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 // Greenhouse silhouette: a high arched conservatory, fine ribs and panes.
                 vec2 gp = vec2((uv.x-0.50)*aspect, uv.y);
                 float roofY = 0.32 + 0.47*sqrt(max(0.0,1.0-pow(clamp(gp.x/0.94,-1.0,1.0),2.0)));
-                float inside = smoothstep(0.006,-0.006,abs(uv.y-roofY)) *
+                float inside = (1.0-smoothstep(0.006,0.018,abs(uv.y-roofY))) *
                                step(abs(gp.x),0.94) * step(0.29,uv.y);
                 float frame = 1.0-smoothstep(0.0035,0.008,abs(uv.y-roofY));
                 float ribX = 1.0-smoothstep(0.0025,0.006,abs(sin((gp.x+0.94)*8.2)));
@@ -519,8 +519,8 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 sky += bloom*blossoms*0.72;
 
                 // Soft foreground branch silhouettes frame the glasshouse.
-                float branchL = smoothstep(0.014,0.002,abs(uv.y-(0.72-0.34*uv.x+0.025*sin(uv.x*11.0))));
-                float branchR = smoothstep(0.014,0.002,abs(uv.y-(0.70+0.29*(uv.x-1.0)+0.02*sin(uv.x*12.0))));
+                float branchL = (1.0-smoothstep(0.002,0.014,abs(uv.y-(0.72-0.34*uv.x+0.025*sin(uv.x*11.0))));
+                float branchR = (1.0-smoothstep(0.002,0.014,abs(uv.y-(0.70+0.29*(uv.x-1.0)+0.02*sin(uv.x*12.0))));
                 float canopy = max(branchL,branchR)*step(0.55,uv.y);
                 sky = mix(sky,foliage*0.78,canopy*0.72);
 
