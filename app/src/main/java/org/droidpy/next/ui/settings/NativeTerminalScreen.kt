@@ -1137,7 +1137,9 @@ fun NativeTerminalScreen(
                             update = { textView ->
                                 textView.setTextColor(transcriptTextColor)
                                 val nextText = terminalStyledTranscript.toNativeSelectableText()
-                                if (textView.text.toString() != nextText.toString()) {
+                                if (textView.text.toString() != nextText.toString() && !textView.hasSelection()) {
+                                    // Do not replace the buffer during an active selection:
+                                    // streaming output would otherwise cancel the long-press range.
                                     textView.text = nextText
                                 }
                             }
