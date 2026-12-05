@@ -18,7 +18,7 @@ import kotlin.math.sqrt
 internal class NativeSakuraPetalLayer {
     private val petalCount = 38
     private val blossomPetalCount = 35
-    private val segments = 32
+    private val segments = 20
     private val stride = 5 // clip x/y, uv x/y, lighting
     private val branchVertexCount = 6 * 12 * 6
     private val stamenVertexCount = 7 * 6 * 3
