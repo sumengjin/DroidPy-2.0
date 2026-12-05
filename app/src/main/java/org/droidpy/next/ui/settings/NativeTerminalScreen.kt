@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -1044,7 +1045,9 @@ fun NativeTerminalScreen(
                 }
             }
             Box(
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 3.dp, vertical = 0.dp)
+                modifier = Modifier.fillMaxWidth().weight(1f)
+                    .padding(horizontal = 3.dp, vertical = 0.dp)
+                    .clipToBounds()
             ) {
                 // Keep the native VT host measured for PTY sizing and keyboard input, but hide
                 // its fixed-cell Canvas. Compose renders the transcript with proportional text.
@@ -1095,6 +1098,7 @@ fun NativeTerminalScreen(
                 )
                 Column(
                     modifier = Modifier.fillMaxSize()
+                        .clipToBounds()
                         .verticalScroll(transcriptScrollState)
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
