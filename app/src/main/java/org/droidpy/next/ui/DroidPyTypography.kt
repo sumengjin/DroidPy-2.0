@@ -1,19 +1,37 @@
 package org.droidpy.next.ui
 
+import android.content.Context
+import android.graphics.Typeface
+import android.graphics.fonts.Font as AndroidFont
+import android.graphics.fonts.FontFamily as AndroidFontFamily
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 
 /**
- * Explicit, bundled typography. UI copy uses Noto Sans TC; code surfaces use
- * Noto Sans Mono CJK TC so Traditional Chinese glyphs are monospaced and do
- * not depend on a device manufacturer's fallback font.
+ * GenSenRounded TW gives Traditional Chinese a visibly different, softer
+ * drawing style than Android's stock Noto CJK fallback.
  *
- * Font files are downloaded by the app preBuild task from notofonts/noto-cjk.
+ * The bundled file is a CP950 subset and intentionally excludes ASCII.
+ * Code surfaces build a native fallback chain: custom Traditional Chinese
+ * glyphs first, Android's real monospace family for Latin/code characters.
  */
 object DroidPyTypography {
-    val uiFamily: FontFamily = FontFamily(Font(org.droidpy.next.R.font.droidpy_noto_sans_tc_regular))
-    val code: FontFamily = FontFamily(Font(org.droidpy.next.R.font.droidpy_noto_sans_mono_cjk_tc_regular))
+    val uiFamily: FontFamily =
+        FontFamily(Font(org.droidpy.next.R.font.droidpy_gensen_rounded_tw_cjk))
+
+    fun codeTypeface(context: Context): Typeface {
+        val font = AndroidFont.Builder(
+            context.resources,
+            org.droidpy.next.R.font.droidpy_gensen_rounded_tw_cjk
+        ).build()
+        val cjkFamily = AndroidFontFamily.Builder(font).build()
+        return Typeface.CustomFallbackBuilder(cjkFamily)
+            .setSystemFallback("monospace")
+            .build()
+    }
+
+    fun codeFamily(context: Context): FontFamily = FontFamily(codeTypeface(context))
 
     private fun androidx.compose.ui.text.TextStyle.withDroidPyFont() =
         copy(fontFamily = uiFamily)
