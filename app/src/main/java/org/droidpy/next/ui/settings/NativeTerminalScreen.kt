@@ -381,14 +381,26 @@ fun NativeTerminalScreen(
         val paintTypeface = textPaint?.typeface
         val paintLatinWidth = textPaint?.measureText("ABCabc0123")
         val paintCjkWidth = textPaint?.measureText("中文測試")
-        val paintHasCjkGlyphs = runCatching { textPaint?.hasGlyph("中文測試") }.getOrNull()
+        val cjkGlyphChecks = listOf('中', '文', '測', '試').joinToString(",") { character ->
+            "$character:${runCatching { textPaint?.hasGlyph(character.toString()) }.getOrNull()}"
+        }
+        val candidateWidths = listOf(
+            "sans-serif" to android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL),
+            "default" to android.graphics.Typeface.DEFAULT,
+            "monospace" to android.graphics.Typeface.MONOSPACE
+        ).joinToString(";") { (name, typeface) ->
+            val candidatePaint = android.graphics.Paint(textPaint ?: android.graphics.Paint()).apply {
+                this.typeface = typeface
+            }
+            "$name=${candidatePaint.measureText("ABCabc0123")}/${candidatePaint.measureText("中文測試")}"
+        }
         android.util.Log.i(
             "DroidPyFont",
             "renderer=${rendererTypeface}; paint=${paintTypeface}; requested=${terminalTypeface}; " +
                 "rendererMatch=${rendererTypeface == terminalTypeface}; " +
                 "paintMatch=${paintTypeface == terminalTypeface}; " +
                 "latinWidth=${paintLatinWidth}; cjkWidth=${paintCjkWidth}; " +
-                "paintHasCjkGlyphs=${paintHasCjkGlyphs}"
+                "cjkGlyphs=[${cjkGlyphChecks}]; candidates=[${candidateWidths}]"
         )
         if (rendererTypeface != terminalTypeface || paintTypeface != terminalTypeface) {
             android.util.Log.e(
