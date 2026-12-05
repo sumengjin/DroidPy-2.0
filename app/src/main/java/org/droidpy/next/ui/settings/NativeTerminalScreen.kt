@@ -355,7 +355,7 @@ fun NativeTerminalScreen(
     val terminalCodeFontFamily = remember(terminalTypeface) { androidx.compose.ui.text.font.FontFamily(terminalTypeface) }
     val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
-    fun applyEditorTypography(view: TerminalView?) {
+    fun applyTerminalTypography(view: TerminalView?) {
         view ?: return
         view.setTypeface(terminalTypeface)
         view.setTextSize(terminalTextSizePx)
@@ -810,7 +810,7 @@ fun NativeTerminalScreen(
                         session?.let { active ->
                             if (host.terminalView.mTermSession !== active) host.terminalView.attachSession(active)
                         }
-                        applyEditorTypography(host.terminalView)
+                        applyTerminalTypography(host.terminalView)
                     }
                 )
             }
@@ -819,6 +819,9 @@ fun NativeTerminalScreen(
                 val active = session
                 if (active != null) {
                     if (terminalView.mTermSession !== active) terminalView.attachSession(active)
+                    // attachSession/updateSize can recreate TerminalRenderer; always
+                    // reapply the user's current Android default typeface afterwards.
+                    applyTerminalTypography(terminalView)
                     return@LaunchedEffect
                 }
                 try {
@@ -829,6 +832,7 @@ fun NativeTerminalScreen(
                     } else {
                         session = created
                         terminalView.attachSession(created)
+                        applyTerminalTypography(terminalView)
                         enforceTransparentTerminalBackground(created)
                         terminalView.onScreenUpdated()
                         // Reveal the Android terminal surface only after its PTY is attached
