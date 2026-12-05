@@ -367,8 +367,6 @@ fun NativeTerminalScreen(
         view.setTextSize(terminalTextSizePx)
         view.invalidate()
     }
-    // The PTY renderer and Compose-rendered output share the same bundled font.
-    val terminalOutputFont = remember { FontFamily(Font(R.font.droidpy_jetbrains_mono_regular)) }
     val terminalForeground = MaterialTheme.colorScheme.onBackground
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val ja = locale == "ja"
