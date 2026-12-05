@@ -3136,13 +3136,17 @@ def clipboard_set(text):
                             } else if (mode == "pkg") {
                                 // pandas and scipy are distributed through TUR, not the default Termux main repo.
                                 // Enable TUR and refresh indexes before installing their prebuilt Android packages.
-                                if (target.equals("python-pandas", true) || target.equals("python-scipy", true)) {
-                                    // Refresh main before enabling TUR, then refresh both indexes before resolving the target.
-                                    "pkg update -y && pkg install -y tur-repo && pkg update -y && pkg install -y '$target'"
+                                // Termux main is enabled by default. Enable the official optional root and X11 channels once.
+                                // Game and science packages have been merged into main; no obsolete repo packages are installed.
+                                val officialRepoSetup = "if [ ! -f \"\$PREFIX/var/lib/droidpy/official-repos-enabled\" ]; then " +
+                                    "pkg install -y root-repo x11-repo && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/official-repos-enabled\"; fi"
+                                val needsTur = target.equals("python-pandas", true) ||
+                                    target.equals("python-scipy", true) || target.equals("python-polars", true)
+                                if (needsTur) {
+                                    // TUR is third-party; use it only for verified prebuilt scientific packages not supplied by Termux main.
+                                    "pkg update -y && ($officialRepoSetup) && pkg install -y tur-repo && pkg update -y && pkg install -y '$target'"
                                 } else {
-                                    // A fresh bootstrap or a storage cleanup may leave APT with no usable package indexes.
-                                    // Refresh signed repository metadata before every package-manager catalog install.
-                                    "pkg update -y && pkg install -y '$target'"
+                                    "pkg update -y && ($officialRepoSetup) && pkg update -y && pkg install -y '$target'"
                                 }
                             } else if (mode == "pkg-upgrade") {
                                 // The embedded pkg wrapper's upgrade subcommand updates all packages.
@@ -3160,9 +3164,9 @@ def clipboard_set(text):
                                     val pythonCmd = File(usrDir, "bin/python3").absolutePath
                                     val upgradeArg = if (mode == "pip-upgrade") "--upgrade " else ""
                                     if (trustedHost) {
-                                        "$pythonCmd -m pip install --no-cache-dir $upgradeArg--trusted-host pypi.org --trusted-host files.pythonhosted.org '$target'"
+                                        "$pythonCmd -m pip install --no-cache-dir $upgradeArg--index-url https://pypi.org/simple --trusted-host pypi.org --trusted-host files.pythonhosted.org '$target'"
                                     } else {
-                                        "$pythonCmd -m pip install --no-cache-dir $upgradeArg'$target'"
+                                        "$pythonCmd -m pip install --no-cache-dir $upgradeArg--index-url https://pypi.org/simple '$target'"
                                     }
                                 }
                             } else {
@@ -3567,12 +3571,12 @@ def clipboard_set(text):
                 } else {
                     "--no-cache-dir $upgradeArg"
                 }
-                "pkg update -y && pkg install -y python-lxml && $pythonCmd -m pip install $pipArgs 'w3lib>=2.6' parsel"
+                "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y python-lxml && $pythonCmd -m pip install $pipArgs --index-url https://pypi.org/simple 'w3lib>=2.6' parsel"
             }
-            "scipy" -> "pkg update -y && pkg install -y python-scipy"
-            "polars" -> "pkg update -y && pkg install -y tur-repo && pkg update -y && pkg install -y python-polars"
+            "scipy" -> "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y python-scipy"
+            "polars" -> "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y tur-repo && pkg update -y && pkg install -y python-polars"
             "scikit-learn", "sklearn" -> "echo 'DroidPy: no verified Termux ARM64 / Python 3.14 prebuilt scikit-learn package is available; on-device source builds are disabled.' >&2; exit 1"
-            else -> nativeTermuxPackageForPip(packageName)?.let { "pkg update -y && pkg install -y $it" }
+            else -> nativeTermuxPackageForPip(packageName)?.let { "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y $it" }
         }
     }
 
