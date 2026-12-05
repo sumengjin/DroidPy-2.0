@@ -260,8 +260,8 @@ private suspend fun terminalControl(endpoint: String, token: String, path: Strin
  */
 private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): AnnotatedString {
     val buffer = emulator.screen
-    val rows = emulator.rows
-    val columns = emulator.columns
+    val rows = emulator.mRows
+    val columns = emulator.mColumns
     // Bound snapshot work so a long-running shell cannot make each output update quadratic.
     // Keep the most recent 1,000 rows; the emulator itself retains its full scrollback.
     val firstVisibleRow = maxOf(-buffer.activeTranscriptRows, rows - 1_000)
