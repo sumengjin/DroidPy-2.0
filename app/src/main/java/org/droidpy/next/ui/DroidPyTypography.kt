@@ -6,13 +6,14 @@ import androidx.compose.ui.text.font.FontFamily
 import org.droidpy.next.R
 
 /**
- * Shared typography for every native DroidPy screen.
+ * Shared typography resources for native DroidPy screens.
  *
- * UI text deliberately follows Android's native sans-serif family. Code, terminal
- * output, diagnostics and timers use the bundled JetBrains Mono family so those
- * surfaces do not silently fall back to different generic monospace aliases.
+ * Material 3 Typography in the project's Compose BOM does not expose a
+ * defaultFontFamily constructor parameter. Keep its supported platform-default
+ * text styles here, and use the bundled JetBrains Mono family explicitly for
+ * code-oriented surfaces.
  */
 object DroidPyTypography {
-    val ui: Typography = Typography(defaultFontFamily = FontFamily.SansSerif)
+    val ui: Typography = Typography()
     val code: FontFamily = FontFamily(Font(R.font.droidpy_jetbrains_mono_regular))
 }
