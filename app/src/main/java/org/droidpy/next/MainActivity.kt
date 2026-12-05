@@ -1932,6 +1932,64 @@ private fun EditorPane(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Match the legacy Android symbol panel: history and cursor controls
+                    // live inside the keyboard panel, not in the editor toolbar.
+                    DroidPyActionButton(
+                        onClick = {
+                            if (historyIndex > 0) {
+                                val nextIndex = historyIndex - 1
+                                historyIndex = nextIndex
+                                val restored = editHistory[nextIndex]
+                                editorValue = androidx.compose.ui.text.input.TextFieldValue(
+                                    text = restored,
+                                    selection = androidx.compose.ui.text.TextRange(
+                                        editorValue.selection.start.coerceIn(0, restored.length)
+                                    )
+                                )
+                                onSourceChange(restored)
+                            }
+                        },
+                        enabled = historyIndex > 0,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Filled.Undo, contentDescription = "復原", modifier = Modifier.size(18.dp))
+                    }
+                    DroidPyActionButton(
+                        onClick = {
+                            if (historyIndex < editHistory.lastIndex) {
+                                val nextIndex = historyIndex + 1
+                                historyIndex = nextIndex
+                                val restored = editHistory[nextIndex]
+                                editorValue = androidx.compose.ui.text.input.TextFieldValue(
+                                    text = restored,
+                                    selection = androidx.compose.ui.text.TextRange(
+                                        editorValue.selection.start.coerceIn(0, restored.length)
+                                    )
+                                )
+                                onSourceChange(restored)
+                            }
+                        },
+                        enabled = historyIndex < editHistory.lastIndex,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Filled.Redo, contentDescription = "重做", modifier = Modifier.size(18.dp))
+                    }
+                    DroidPyActionButton(
+                        onClick = {
+                            val cursor = (editorValue.selection.start - 1).coerceAtLeast(0)
+                            editorValue = editorValue.copy(selection = androidx.compose.ui.text.TextRange(cursor))
+                            focusRequester.requestFocus()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) { Text("‹", fontSize = 20.sp) }
+                    DroidPyActionButton(
+                        onClick = {
+                            val cursor = (editorValue.selection.start + 1).coerceAtMost(editorValue.text.length)
+                            editorValue = editorValue.copy(selection = androidx.compose.ui.text.TextRange(cursor))
+                            focusRequester.requestFocus()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) { Text("›", fontSize = 20.sp) }
                     pythonSymbols.forEach { symbol ->
                         DroidPyActionButton(
                             onClick = {
