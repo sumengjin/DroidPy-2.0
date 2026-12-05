@@ -1902,7 +1902,7 @@ private fun EditorPane(
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth().focusRequester(focusRequester),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    fontFamily = editorCodeFontFamily,
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = editorFontSize.sp,
                     lineHeight = (editorFontSize * 1.65f).sp
