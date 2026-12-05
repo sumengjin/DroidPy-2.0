@@ -80,16 +80,17 @@ android {
 
 
 /*
- * DroidPy bundles explicit Traditional Chinese fonts so rendering does not
- * depend on the handset's vendor-specific system font fallback.
- * Sources: notofonts/noto-cjk (SIL Open Font License 1.1).
+ * Bundle a distinctive Taiwan Traditional Chinese face, but subset it to the
+ * Big5/CP950 repertoire. The subset excludes ASCII so code surfaces can keep
+ * Android's native monospace Latin glyphs through Typeface's fallback chain.
+ * Source: ButTaiwan/gensen-font (SIL Open Font License 1.1).
  */
 val downloadDroidPyTypographyFonts by tasks.registering {
     val fontDir = layout.projectDirectory.dir("src/main/res/font").asFile
-    val licenseFile = layout.projectDirectory.file("src/main/assets/licenses/Noto-CJK-OFL.txt").asFile
-    val uiFont = fontDir.resolve("droidpy_noto_sans_tc_regular.otf")
-    val codeFont = fontDir.resolve("droidpy_noto_sans_mono_cjk_tc_regular.otf")
-    outputs.files(uiFont, codeFont, licenseFile)
+    val licenseFile = layout.projectDirectory.file("src/main/assets/licenses/GenSenRounded-OFL.txt").asFile
+    val sourceFont = layout.buildDirectory.file("generated/fonts/GenSenRounded2TW-R.otf").get().asFile
+    val subsetFont = fontDir.resolve("droidpy_gensen_rounded_tw_cjk.otf")
+    outputs.files(subsetFont, licenseFile)
     doLast {
         fun fetch(url: String, target: File, minimumBytes: Long) {
             if (target.isFile && target.length() >= minimumBytes) return
@@ -99,25 +100,35 @@ val downloadDroidPyTypographyFonts by tasks.registering {
                 temporary.outputStream().use { output -> input.copyTo(output) }
             }
             check(temporary.length() >= minimumBytes) {
-                "Downloaded font is incomplete: ${target.name} (${temporary.length()} bytes)"
+                "Downloaded font/license is incomplete: ${target.name} (${temporary.length()} bytes)"
             }
             check(temporary.renameTo(target)) { "Unable to install font resource: ${target.name}" }
         }
         fetch(
-            "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/SubsetOTF/TC/NotoSansTC-Regular.otf",
-            uiFont,
-            1_000_000L
+            "https://raw.githubusercontent.com/ButTaiwan/gensen-font/master/otf/TW/GenSenRounded2TW-R.otf",
+            sourceFont,
+            15_000_000L
         )
         fetch(
-            "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/Mono/NotoSansMonoCJKtc-Regular.otf",
-            codeFont,
-            10_000_000L
-        )
-        fetch(
-            "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/LICENSE",
+            "https://raw.githubusercontent.com/ButTaiwan/gensen-font/master/SIL_Open_Font_License_1.1.txt",
             licenseFile,
             1_000L
         )
+        if (!subsetFont.isFile || subsetFont.length() < 1_000_000L) {
+            subsetFont.parentFile.mkdirs()
+            val python = System.getenv("PYTHON") ?: "python3"
+            exec {
+                commandLine(
+                    python,
+                    rootProject.file("scripts/subset_traditional_chinese_font.py").absolutePath,
+                    sourceFont.absolutePath,
+                    subsetFont.absolutePath
+                )
+            }
+        }
+        check(subsetFont.isFile && subsetFont.length() >= 1_000_000L) {
+            "Traditional Chinese font subset was not generated"
+        }
     }
 }
 
