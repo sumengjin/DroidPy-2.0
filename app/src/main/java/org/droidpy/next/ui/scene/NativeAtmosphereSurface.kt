@@ -390,7 +390,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
             float fbm(vec2 p) {
                 float v = 0.0;
                 float a = 0.56;
-                for (int i = 0; i < 3; i++) {
+                for (int i = 0; i < 2; i++) {
                     v += noise(p) * a;
                     p = p * 2.02 + vec2(13.7, 8.3);
                     a *= 0.47;
