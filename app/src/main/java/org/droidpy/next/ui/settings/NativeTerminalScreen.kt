@@ -358,27 +358,43 @@ fun NativeTerminalScreen(
         .toInt().coerceAtLeast(1)
     fun applyTerminalTypography(view: TerminalView?) {
         view ?: return
-        // TerminalRenderer.mTypeface is package-private in Termux 0.118.0.
-        // Read it reflectively so Beta logs prove what the native renderer holds,
-        // rather than merely proving that our setter was called.
-        fun readRendererTypeface(): android.graphics.Typeface? = runCatching {
-            val renderer = view.mRenderer ?: return@runCatching null
-            val field = renderer.javaClass.getDeclaredField("mTypeface")
-            field.isAccessible = true
-            field.get(renderer) as? android.graphics.Typeface
-        }.getOrNull()
+        // Inspect both the renderer's configured typeface and the Paint that actually
+        // reaches Canvas.drawText(). A matching mTypeface alone is not proof that the
+        // active Paint uses it.
+        fun rendererFields(): Pair<android.graphics.Typeface?, android.graphics.Paint?> =
+            runCatching {
+                val renderer = view.mRenderer ?: return@runCatching null to null
+                val typefaceField = renderer.javaClass.getDeclaredField("mTypeface").apply {
+                    isAccessible = true
+                }
+                val paintField = renderer.javaClass.getDeclaredField("mTextPaint").apply {
+                    isAccessible = true
+                }
+                (typefaceField.get(renderer) as? android.graphics.Typeface) to
+                    (paintField.get(renderer) as? android.graphics.Paint)
+            }.getOrElse { null to null }
 
-        if (readRendererTypeface() != terminalTypeface) {
+        if (rendererFields().first != terminalTypeface) {
             view.setTypeface(terminalTypeface)
         }
-        val appliedTypeface = readRendererTypeface()
+        val (rendererTypeface, textPaint) = rendererFields()
+        val paintTypeface = textPaint?.typeface
+        val paintLatinWidth = textPaint?.measureText("ABCabc0123")
+        val paintCjkWidth = textPaint?.measureText("中文測試")
+        val paintHasCjkGlyphs = runCatching { textPaint?.hasGlyph("中文測試") }.getOrNull()
         android.util.Log.i(
             "DroidPyFont",
-            "PTY renderer=${appliedTypeface}; systemSans=${terminalTypeface}; " +
-                "applied=${appliedTypeface == terminalTypeface}"
+            "renderer=${rendererTypeface}; paint=${paintTypeface}; requested=${terminalTypeface}; " +
+                "rendererMatch=${rendererTypeface == terminalTypeface}; " +
+                "paintMatch=${paintTypeface == terminalTypeface}; " +
+                "latinWidth=${paintLatinWidth}; cjkWidth=${paintCjkWidth}; " +
+                "paintHasCjkGlyphs=${paintHasCjkGlyphs}"
         )
-        if (appliedTypeface != terminalTypeface) {
-            android.util.Log.e("DroidPyFont", "PTY renderer rejected the Android system typeface")
+        if (rendererTypeface != terminalTypeface || paintTypeface != terminalTypeface) {
+            android.util.Log.e(
+                "DroidPyFont",
+                "PTY Canvas Paint does not hold the requested Android system typeface"
+            )
         }
     }
     val terminalForeground = MaterialTheme.colorScheme.onBackground
