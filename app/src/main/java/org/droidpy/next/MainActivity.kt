@@ -988,7 +988,7 @@ private fun WorkspaceFoundation(
         if (rawName.contains('/') || rawName.contains('\\') || rawName.contains("..") ||
             rawName.any { it.isISOControl() }) {
             saveDialogMessage = "檔名不可包含路徑或特殊控制字元"
-            return@onSaveEditorCode
+            return@confirmSaveDialog
         }
         val safeName = if (rawName.endsWith(".py", ignoreCase = true)) rawName else "$rawName.py"
         val targetPath = "DroidPy/$safeName"
