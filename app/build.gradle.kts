@@ -1,6 +1,3 @@
-import java.io.File
-import java.net.URL
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
