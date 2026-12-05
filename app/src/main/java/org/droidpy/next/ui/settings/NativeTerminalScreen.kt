@@ -49,8 +49,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.res.ResourcesCompat
-import org.droidpy.next.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
@@ -266,7 +264,8 @@ private fun LegacyTerminalOutputFeed(
 ) {
     // Use the bundled offline code font in the Compose output feed too; previously
     // this path used Android's generic Monospace/SansSerif families, so it looked unchanged.
-    val terminalOutputFont = DroidPyTypography.code
+    val context = LocalContext.current
+    val terminalOutputFont = remember(context) { DroidPyTypography.codeFamily(context) }
     val content = buildString {
         if (externalOutput.isNotBlank()) append(cleanTerminalDisplayText(externalOutput).trimEnd())
         if (packageOutput.isNotBlank()) {
@@ -354,10 +353,8 @@ fun NativeTerminalScreen(
     // session attachment because TerminalView may rebuild its renderer for a new PTY.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
         .getInt("font_size", 13).coerceIn(12, 14)
-    val terminalTypeface = remember(context) {
-        ResourcesCompat.getFont(context, R.font.droidpy_noto_sans_mono_cjk_tc_regular)
-            ?: Typeface.create("sans-serif-monospace", Typeface.NORMAL)
-    }
+    val terminalTypeface = remember(context) { DroidPyTypography.codeTypeface(context) }
+    val terminalCodeFontFamily = remember(terminalTypeface) { androidx.compose.ui.text.font.FontFamily(terminalTypeface) }
     val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
     fun applyEditorTypography(view: TerminalView?) {
@@ -637,7 +634,7 @@ fun NativeTerminalScreen(
                     Text(
                         formatElapsedDuration(duration),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = DroidPyTypography.code,
+                            fontFamily = terminalCodeFontFamily,
                             fontFeatureSettings = "tnum"
                         ),
                         color = MaterialTheme.colorScheme.primary,
