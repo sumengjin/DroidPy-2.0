@@ -654,7 +654,6 @@ fun NativePackageManagerScreen(
                                     Column(
                                         Modifier.fillMaxWidth()
                                             .clickable(enabled = !busy) {
-                                                packageName = item.target
                                                 source = if (item.mode == "pkg") "apt" else "pip"
                                                 output = item.runtimeHint
                                             }
