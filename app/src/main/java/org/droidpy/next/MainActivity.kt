@@ -117,6 +117,7 @@ import org.droidpy.next.ui.settings.NativeUpdaterDownloadState
 import org.droidpy.next.ui.settings.NativeSettingsFileItem
 import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
 import org.droidpy.next.ui.examples.NativeExamplesScreen
+import org.droidpy.next.ui.examples.BookOpenMark
 import org.droidpy.next.ui.scene.NativeAtmosphereSurface
 import org.droidpy.next.ui.layout.DroidPyAdaptiveWorkspace
 import org.droidpy.next.ui.layout.DroidPyWorkspacePane
@@ -2011,7 +2012,7 @@ private fun EditorPane(
                         tint = toolbarIconTint, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onOpenExamples, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Outlined.FolderOpen, contentDescription = "範例", tint = toolbarIconTint, modifier = Modifier.size(16.dp))
+                    BookOpenMark(Modifier.size(18.dp))
                 }
                 IconButton(onClick = onNewFile, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Add, contentDescription = "新增 Python 檔案",
