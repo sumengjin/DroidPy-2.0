@@ -32,6 +32,13 @@ object DroidPyTypography {
         )
     }
 
+    // Terminal output follows the device's actual UI font. Termux's renderer measures
+    // glyph widths and scales them into terminal cells, so proportional system fonts
+    // remain column-aligned without shipping a bundled typeface.
+    val terminalTypeface: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    val terminalFamily: FontFamily = FontFamily.SansSerif
+
+    // Source code remains fixed-width for editing and code-oriented surfaces.
     val codeTypeface: Typeface = Typeface.MONOSPACE
     val codeFamily: FontFamily = FontFamily.Monospace
 }
