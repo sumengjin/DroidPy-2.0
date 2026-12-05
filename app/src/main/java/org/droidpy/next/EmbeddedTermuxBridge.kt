@@ -355,6 +355,25 @@ class EmbeddedTermuxBridge(
      * Register the PID after TerminalView attaches the session and initializes its PTY.
      * The pinned terminal-view API does not expose a shell-PID callback in Kotlin.
      */
+    /** Forward keyboard input to the Python runner's private PTY while a script is active. */
+    fun writeActivePythonInput(text: String): Boolean {
+        val process = synchronized(activeProcessLock) {
+            activeProcess?.takeIf { activeProcessUsesPty && it.isAlive }
+        } ?: return false
+        val normalized = text.replace("\r\n", "\n").replace('\n', '\r')
+        return try {
+            synchronized(activeProcessInputLock) {
+                val control = JSONObject().put("data", normalized).toString() + "\n"
+                process.outputStream.write(control.toByteArray(Charsets.UTF_8))
+                process.outputStream.flush()
+            }
+            true
+        } catch (error: Exception) {
+            appendNativeLog("Exec", "Interactive Python input forwarding failed: ${error.javaClass.simpleName}: ${error.message}")
+            false
+        }
+    }
+
     fun registerNativeTerminalPid(session: TerminalSession, pid: Int) {
         if (pid <= 0) return
         synchronized(activeProcessLock) {
