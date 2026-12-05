@@ -1647,6 +1647,8 @@ private fun WorkspaceFoundation(
     if (showSaveDialog) {
         AlertDialog(
             onDismissRequest = { if (!saveDialogBusy) showSaveDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+            tonalElevation = 6.dp,
             title = { Text("儲存 Python 程式") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1690,6 +1692,8 @@ private fun WorkspaceFoundation(
     if (showOverwriteSaveDialog) {
         AlertDialog(
             onDismissRequest = { if (!saveDialogBusy) showOverwriteSaveDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+            tonalElevation = 6.dp,
             title = { Text("檔案已存在") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
