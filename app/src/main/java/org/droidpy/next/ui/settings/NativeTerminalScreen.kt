@@ -1098,7 +1098,7 @@ fun NativeTerminalScreen(
                     modifier = Modifier.fillMaxSize()
                         .clipToBounds()
                         .verticalScroll(transcriptScrollState)
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 48.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (terminalTranscript.isBlank() && packageOutput.isBlank()) {
@@ -1127,7 +1127,7 @@ fun NativeTerminalScreen(
                                 // Keep the native transcript's vertical measurement bounded by
                                 // the scroll container; only horizontal measurement is unbounded
                                 // so long terminal lines remain horizontally scrollable.
-                                .wrapContentHeight()
+                                .wrapContentHeight(unbounded = true)
                                 .clipToBounds(),
                             factory = { viewContext ->
                                 TextView(viewContext).apply {
