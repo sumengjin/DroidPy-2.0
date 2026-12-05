@@ -21,7 +21,7 @@ import java.net.URLEncoder
 
 private data class StorageEntry(val name: String, val path: String, val directory: Boolean, val size: Long)
 
-private suspend fun storageRequest(
+internal suspend fun storageRequest(
     endpoint: String, token: String, path: String, method: String = "GET", body: JSONObject? = null
 ): JSONObject = withContext(Dispatchers.IO) {
     val c = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
@@ -50,6 +50,9 @@ private suspend fun storageRequest(
         JSONObject(raw)
     } finally { c.disconnect() }
 }
+
+internal suspend fun performNativeStorageCleanup(endpoint: String, token: String): JSONObject =
+    storageRequest(endpoint, token, "/storage/cleanup", "POST", JSONObject())
 
 private fun storageBytes(value: Long): String {
     if (value < 1024) return "$value B"
@@ -212,17 +215,7 @@ fun NativeStorageManagerScreen(
                     }
                 }
                 if (showStorageTools) {
-                    TextButton(enabled = !busy, onClick = {
-                        scope.launch {
-                            busy = true
-                            try {
-                                val result = storageRequest(endpoint, token, "/storage/cleanup", "POST", JSONObject())
-                                message = (if (zh) "清理完成，釋放 " else "Cleanup complete, freed ") + storageBytes(result.optLong("freedBytes"))
-                                refresh()
-                            } catch (e: Exception) { message = e.message ?: "Cleanup failed" }
-                            finally { busy = false }
-                        }
-                    }) { Text(if (zh) "清理暫存與快取" else "Clean temporary files and cache") }
+                    Text(if (zh) "暫存與快取清理入口已移至「設定 → 儲存空間」。" else "Cache cleanup is now available in Settings → Storage.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(if (zh) "應用程式儲存用量" else "App storage usage", style = MaterialTheme.typography.titleSmall)
                     Text(appUsage, style = MaterialTheme.typography.bodySmall)
                     TextButton(
