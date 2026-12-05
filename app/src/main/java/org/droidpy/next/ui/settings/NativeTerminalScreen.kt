@@ -10,6 +10,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +50,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -593,8 +596,26 @@ fun NativeTerminalScreen(
                         if (active.getPid() > 0) active.write(clear, 0, clear.size)
                     }
                 }, enabled = session?.getPid()?.let { it > 0 } == true, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "清除",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                        val clearIconTint = MaterialTheme.colorScheme.onSurfaceVariant
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "清除",
+                            tint = clearIconTint, modifier = Modifier.fillMaxSize())
+                        // Match the old DroidPy clear glyph: two short inner bin slats.
+                        Canvas(Modifier.fillMaxSize()) {
+                            val stroke = 1.05.dp.toPx()
+                            val top = size.height * 0.39f
+                            val bottom = size.height * 0.72f
+                            listOf(0.43f, 0.59f).forEach { x ->
+                                drawLine(
+                                    color = clearIconTint,
+                                    start = Offset(size.width * x, top),
+                                    end = Offset(size.width * x, bottom),
+                                    strokeWidth = stroke,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+                    }
                 }
                 Box {
                     IconButton(onClick = { showMoreActions = true }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
