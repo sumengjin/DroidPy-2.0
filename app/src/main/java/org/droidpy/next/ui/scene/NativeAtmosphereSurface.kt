@@ -228,6 +228,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     private val weatherLayer = NativeWeatherLayer()
     private val waterLayer = NativeWaterLayer()
     private val mistLayer = NativeMistLayer()
+    private val nightSkyLayer = NativeNightSkyLayer()
     private val viewport = IntArray(4)
     private lateinit var vertices: FloatBuffer
 
@@ -275,6 +276,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         safeLayerInit("weather") { weatherLayer.onSurfaceCreated() }
         safeLayerInit("water") { waterLayer.onSurfaceCreated() }
         safeLayerInit("mist") { mistLayer.onSurfaceCreated() }
+        safeLayerInit("night sky") { nightSkyLayer.onSurfaceCreated() }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -317,6 +319,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         safeLayerDraw("sakura") { sakuraLayer.draw(elapsed, cachedActiveSeason, aspect) }
         safeLayerDraw("maple") { mapleLayer.draw(elapsed, cachedActiveSeason, aspect) }
         safeLayerDraw("weather") { weatherLayer.draw(elapsed, cachedActiveSeason, aspect) }
+        safeLayerDraw("night sky") { nightSkyLayer.draw(elapsed, cachedSolarHour, aspect) }
     }
 
     private fun safeLayerInit(name: String, block: () -> Unit) {
