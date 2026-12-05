@@ -31,6 +31,7 @@ private val settingsCategories = listOf(
 )
 private val settingsCategoryTitles = settingsCategories.map { it.title }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NativeSettingsHub(
     initialCategory: String = "外觀與背景",
