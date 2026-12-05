@@ -1,6 +1,8 @@
 package org.droidpy.next.ui
 
+import android.content.Context
 import android.graphics.Typeface
+import android.widget.TextView
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.FontFamily
 
@@ -32,11 +34,11 @@ object DroidPyTypography {
         )
     }
 
-    // Resolve the Android system sans-serif family at the point of use rather than
-    // caching Typeface.DEFAULT for the lifetime of the process. OEM font settings
-    // commonly replace the "sans-serif" family alias.
-    fun resolveTerminalTypeface(): Typeface =
-        Typeface.create("sans-serif", Typeface.NORMAL)
+    // Resolve the same themed default Typeface Android gives a native TextView.
+    // This honors the device's selected system font and any platform theme overlay,
+    // rather than assuming that the generic "sans-serif" alias is the active face.
+    fun resolveTerminalTypeface(context: Context): Typeface =
+        TextView(context).typeface ?: Typeface.DEFAULT
 
     val terminalFamily: FontFamily = FontFamily.SansSerif
 
