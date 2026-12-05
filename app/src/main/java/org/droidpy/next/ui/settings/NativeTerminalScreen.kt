@@ -350,15 +350,30 @@ fun NativeTerminalScreen(
     // Reapply after session attachment because TerminalView may rebuild its renderer.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
         .getInt("font_size", 13).coerceIn(12, 14)
-    val terminalTypeface = DroidPyTypography.terminalTypeface
+    // Resolve the system family at composition time so the PTY never relies on a
+    // stale Typeface.DEFAULT instance cached before an OEM font-setting change.
+    val terminalTypeface = DroidPyTypography.resolveTerminalTypeface()
     val terminalCodeFontFamily = remember(terminalTypeface) { androidx.compose.ui.text.font.FontFamily(terminalTypeface) }
     val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
     fun applyTerminalTypography(view: TerminalView?) {
         view ?: return
-        // setTextSize() is applied once when the native view is created. Termux's
-        // setTypeface() preserves that size and performs its own renderer update.
-        view.setTypeface(terminalTypeface)
+        // Inspect the actual Termux renderer, not just our requested Compose style.
+        // attachSession()/setTextSize() can rebuild TerminalRenderer, so repair it
+        // whenever the renderer no longer holds the current Android system family.
+        val rendererTypeface = view.mRenderer?.mTypeface
+        if (rendererTypeface != terminalTypeface) {
+            view.setTypeface(terminalTypeface)
+        }
+        val appliedTypeface = view.mRenderer?.mTypeface
+        android.util.Log.i(
+            "DroidPyFont",
+            "PTY renderer=${appliedTypeface}; systemSans=${terminalTypeface}; " +
+                "applied=${appliedTypeface == terminalTypeface}"
+        )
+        if (appliedTypeface != terminalTypeface) {
+            android.util.Log.e("DroidPyFont", "PTY renderer rejected the Android system typeface")
+        }
     }
     val terminalForeground = MaterialTheme.colorScheme.onBackground
     val zh = locale == "zh-TW" || locale == "zh-CN"
