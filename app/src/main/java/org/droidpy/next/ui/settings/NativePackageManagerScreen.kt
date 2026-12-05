@@ -1,6 +1,7 @@
 package org.droidpy.next.ui.settings
 
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
+import org.droidpy.next.ui.DroidPyTypography
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -12,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -828,7 +828,7 @@ fun NativePackageManagerScreen(
                         Column(Modifier.verticalScroll(operationOutputScroll).padding(14.dp)) {
                             Text(
                                 output.ifBlank { if (zh) "尚無操作記錄。" else "No operation output yet." },
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = DroidPyTypography.code),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
