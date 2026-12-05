@@ -102,6 +102,8 @@ import kotlinx.coroutines.withContext
 import org.droidpy.next.data.files.NativeWorkspaceSession
 import org.droidpy.next.EmbeddedTermuxBridge
 import org.droidpy.next.runtime.TermuxRuntimeManager
+import org.droidpy.next.ui.DroidPyTypography
+import org.droidpy.next.ui.DroidPyTypography.code as DroidPyCodeFontFamily
 import org.droidpy.next.ui.settings.NativeTerminalScreen
 import org.droidpy.next.ui.settings.NativeSettingsHub
 import org.droidpy.next.ui.settings.NativePackageManagerScreen
@@ -145,8 +147,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDateTime
@@ -685,7 +685,7 @@ private fun DroidPyTheme(
             outlineVariant = outlineVariant
         )
     }
-    MaterialTheme(colorScheme = common, content = content)
+    MaterialTheme(colorScheme = common, typography = DroidPyTypography.ui, content = content)
 }
 
 @Composable
@@ -1754,7 +1754,7 @@ private fun EditorPane(
     onNewFile: () -> Unit = {}
 ) {
     val focusRequester = remember { FocusRequester() }
-    val editorCodeFontFamily = remember { FontFamily(Font(R.font.droidpy_jetbrains_mono_regular)) }
+    val editorCodeFontFamily = DroidPyCodeFontFamily
     val keyboardController = LocalSoftwareKeyboardController.current
     var editorValue by remember {
         mutableStateOf(
