@@ -265,7 +265,7 @@ private fun LegacyTerminalOutputFeed(
     // Use the bundled offline code font in the Compose output feed too; previously
     // this path used Android's generic Monospace/SansSerif families, so it looked unchanged.
     val context = LocalContext.current
-    val terminalOutputFont = remember(context) { DroidPyTypography.codeFamily(context) }
+    val terminalOutputFont = DroidPyTypography.codeFamily
     val content = buildString {
         if (externalOutput.isNotBlank()) append(cleanTerminalDisplayText(externalOutput).trimEnd())
         if (packageOutput.isNotBlank()) {
@@ -353,7 +353,7 @@ fun NativeTerminalScreen(
     // session attachment because TerminalView may rebuild its renderer for a new PTY.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
         .getInt("font_size", 13).coerceIn(12, 14)
-    val terminalTypeface = remember(context) { DroidPyTypography.codeTypeface(context) }
+    val terminalTypeface = DroidPyTypography.codeTypeface
     val terminalCodeFontFamily = remember(terminalTypeface) { androidx.compose.ui.text.font.FontFamily(terminalTypeface) }
     val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
