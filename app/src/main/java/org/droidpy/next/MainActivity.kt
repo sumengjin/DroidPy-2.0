@@ -1753,8 +1753,7 @@ private fun EditorPane(
     onNewFile: () -> Unit = {}
 ) {
     val focusRequester = remember { FocusRequester() }
-    val fontContext = LocalContext.current
-    val editorCodeFontFamily = remember(fontContext) { DroidPyTypography.codeFamily(fontContext) }
+    val editorCodeFontFamily = DroidPyTypography.codeFamily
     val keyboardController = LocalSoftwareKeyboardController.current
     var editorValue by remember {
         mutableStateOf(
