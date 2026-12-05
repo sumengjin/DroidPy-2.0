@@ -1257,50 +1257,54 @@ private fun WorkspaceFoundation(
                             }
                         }
                     }
-                    listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
-                        val selected = when (index) {
-                            0 -> showEditor
-                            1 -> !showEditor
-                            else -> false
-                        }
-                        DroidPyActionButton(
-                            onClick = {
-                                when (index) {
-                                    0 -> showEditor = true
-                                    1 -> showEditor = false
-                                    2 -> {
-                                        val draft = autosaveDraft
-                                        if (draft != null) {
-                                            saveScope.launch {
-                                                val saved = withContext(Dispatchers.IO) {
-                                                    workspaceSession.persistDraft(draft)
+                    // Tablets keep the compact top navigation; phones use the
+                    // dedicated bottom navigation bar to preserve thumb reach.
+                    if (isWide) {
+                        listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
+                            val selected = when (index) {
+                                0 -> showEditor
+                                1 -> !showEditor
+                                else -> false
+                            }
+                            DroidPyActionButton(
+                                onClick = {
+                                    when (index) {
+                                        0 -> showEditor = true
+                                        1 -> showEditor = false
+                                        2 -> {
+                                            val draft = autosaveDraft
+                                            if (draft != null) {
+                                                saveScope.launch {
+                                                    val saved = withContext(Dispatchers.IO) {
+                                                        workspaceSession.persistDraft(draft)
+                                                    }
+                                                    if (saved) {
+                                                        showSettings = false
+                                                        openPythonDocumentLauncher.launch(arrayOf("*/*"))
+                                                    } else {
+                                                        editorStatus = "目前程式尚未成功暫存，請稍後再開啟檔案"
+                                                    }
                                                 }
-                                                if (saved) {
-                                                    showSettings = false
-                                                    openPythonDocumentLauncher.launch(arrayOf("*/*"))
-                                                } else {
-                                                    editorStatus = "目前程式尚未成功暫存，請稍後再開啟檔案"
-                                                }
+                                            } else {
+                                                showSettings = false
+                                                openPythonDocumentLauncher.launch(arrayOf("*/*"))
                                             }
-                                        } else {
-                                            showSettings = false
-                                            openPythonDocumentLauncher.launch(arrayOf("*/*"))
                                         }
+                                        3 -> showCrawlerBrowser = true
                                     }
-                                    3 -> showCrawlerBrowser = true
-                                }
-                            },
-                            modifier = Modifier,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                },
+                                modifier = Modifier,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Icon(when (index) { 0 -> Icons.Outlined.Code; 1 -> Icons.Outlined.Terminal; 2 -> Icons.Outlined.FolderOpen; else -> Icons.Outlined.Language }, contentDescription = null, tint = if (selected) topNavigationAccent else topNavigationUnselected, modifier = Modifier.size(17.dp))
-                                Text(label,
-                                    color = if (selected) topNavigationAccent else topNavigationUnselected,
-                                    style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(when (index) { 0 -> Icons.Outlined.Code; 1 -> Icons.Outlined.Terminal; 2 -> Icons.Outlined.FolderOpen; else -> Icons.Outlined.Language }, contentDescription = null, tint = if (selected) topNavigationAccent else topNavigationUnselected, modifier = Modifier.size(17.dp))
+                                    Text(label,
+                                        color = if (selected) topNavigationAccent else topNavigationUnselected,
+                                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -1377,6 +1381,88 @@ private fun WorkspaceFoundation(
                         .padding(top = 0.dp)
                 )
 
+                if (!isWide && !showSettings && !showCrawlerBrowser && !showExamples && !showProjectFiles) {
+                    val bottomNavigationAccent = ensureReadableAccentAcross(
+                        preset.primary,
+                        workspaceBackgroundSamples(preset, listOf(sceneColors.firstOrNull() ?: preset.background), paneOpacity),
+                        preset.onBackground
+                    )
+                    val bottomNavigationUnselected = readableThemeForegroundAcross(
+                        preset.onSurface,
+                        workspaceBackgroundSamples(preset, listOf(sceneColors.firstOrNull() ?: preset.background), paneOpacity)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val destinations = listOf("編輯器", "終端機", "檔案", "瀏覽器")
+                        destinations.forEachIndexed { index, label ->
+                            val selected = when (index) {
+                                0 -> showEditor
+                                1 -> !showEditor
+                                else -> false
+                            }
+                            TextButton(
+                                onClick = {
+                                    when (index) {
+                                        0 -> showEditor = true
+                                        1 -> showEditor = false
+                                        2 -> {
+                                            val draft = autosaveDraft
+                                            if (draft != null) {
+                                                saveScope.launch {
+                                                    val saved = withContext(Dispatchers.IO) {
+                                                        workspaceSession.persistDraft(draft)
+                                                    }
+                                                    if (saved) {
+                                                        showSettings = false
+                                                        openPythonDocumentLauncher.launch(arrayOf("*/*"))
+                                                    } else {
+                                                        editorStatus = "目前程式尚未成功暫存，請稍後再開啟檔案"
+                                                    }
+                                                }
+                                            } else {
+                                                showSettings = false
+                                                openPythonDocumentLauncher.launch(arrayOf("*/*"))
+                                            }
+                                        }
+                                        3 -> showCrawlerBrowser = true
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).height(56.dp),
+                                contentPadding = PaddingValues(0.dp),
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = if (selected) bottomNavigationAccent else bottomNavigationUnselected
+                                )
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        when (index) {
+                                            0 -> Icons.Outlined.Code
+                                            1 -> Icons.Outlined.Terminal
+                                            2 -> Icons.Outlined.FolderOpen
+                                            else -> Icons.Outlined.Language
+                                        },
+                                        contentDescription = null,
+                                        tint = if (selected) bottomNavigationAccent else bottomNavigationUnselected,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Text(
+                                        label,
+                                        color = if (selected) bottomNavigationAccent else bottomNavigationUnselected,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
             }
         }
