@@ -21,6 +21,7 @@ internal class NativeWaterLayer {
     private var positionHandle = -1
     private var uvHandle = -1
     private var opacityHandle = -1
+    private var seasonHandle = -1
 
     fun onSurfaceCreated() {
         val vertex = compile(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
@@ -47,9 +48,10 @@ internal class NativeWaterLayer {
         positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
         uvHandle = GLES20.glGetAttribLocation(program, "aUv")
         opacityHandle = GLES20.glGetAttribLocation(program, "aOpacity")
+        seasonHandle = GLES20.glGetUniformLocation(program, "uSeason")
     }
 
-    fun draw(time: Float, aspect: Float) {
+    fun draw(time: Float, aspect: Float, season: Int) {
         if (program == 0) return
         var offset = 0
         for (i in 0 until waveCount) {
@@ -72,6 +74,7 @@ internal class NativeWaterLayer {
         buffer.put(data, 0, offset)
         buffer.position(0)
         GLES20.glUseProgram(program)
+        GLES20.glUniform1f(seasonHandle, season.toFloat())
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         val byteStride = stride * 4
@@ -122,6 +125,7 @@ internal class NativeWaterLayer {
             attribute float aOpacity;
             varying vec2 vUv;
             varying float vOpacity;
+            uniform float uSeason;
             void main() {
                 vUv = aUv;
                 vOpacity = aOpacity;
@@ -137,7 +141,11 @@ internal class NativeWaterLayer {
                 float core = 1.0 - smoothstep(0.05, 0.50, abs(vUv.y - 0.5));
                 float shimmer = 0.72 + 0.28 * sin(vUv.x * 18.0);
                 float alpha = ends * core * shimmer * vOpacity;
-                gl_FragColor = vec4(0.68, 0.82, 0.96, alpha);
+                vec3 glint = uSeason == 1.0 ? vec3(1.0, 0.76, 0.85) :
+                             uSeason == 3.0 ? vec3(1.0, 0.70, 0.40) :
+                             uSeason == 4.0 ? vec3(0.72, 0.86, 1.0) :
+                             vec3(0.55, 0.91, 0.94);
+                gl_FragColor = vec4(glint, alpha);
             }
         """
     }
