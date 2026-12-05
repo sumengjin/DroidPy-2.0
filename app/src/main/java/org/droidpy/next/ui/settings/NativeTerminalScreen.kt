@@ -1096,7 +1096,6 @@ fun NativeTerminalScreen(
                 Column(
                     modifier = Modifier.fillMaxSize()
                         .verticalScroll(transcriptScrollState)
-                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -1114,7 +1113,7 @@ fun NativeTerminalScreen(
                     } else {
                         val transcriptTextColor = MaterialTheme.colorScheme.onBackground.toArgb()
                         AndroidView(
-                            modifier = Modifier.wrapContentWidth(unbounded = true),
+                            modifier = Modifier.fillMaxWidth(),
                             factory = { viewContext ->
                                 TextView(viewContext).apply {
                                     setTextIsSelectable(true)
@@ -1137,7 +1136,9 @@ fun NativeTerminalScreen(
                                     typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                                     includeFontPadding = false
                                     setLineSpacing(6.5f * resources.displayMetrics.scaledDensity, 1f)
-                                    setHorizontallyScrolling(true)
+                                    // Wrap long output lines to the available screen width;
+                                    // the surrounding transcript viewport handles vertical scrolling.
+                                    setHorizontallyScrolling(false)
                                     setPadding(0, 0, 0, 0)
                                 }
                             },
