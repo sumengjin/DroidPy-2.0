@@ -977,16 +977,15 @@ private fun WorkspaceFoundation(
             } catch (error: Exception) {
                 saveDialogMessage = "儲存失敗：${error.message ?: error.javaClass.simpleName}"
                 editorStatus = saveDialogMessage
-                throw error
             }
     }
     val confirmSaveDialog: () -> Unit = confirmSaveDialog@{
         val rawName = saveFileName.trim()
         if (rawName.isBlank()) {
             saveDialogMessage = "請輸入檔案名稱"
-            return@onSaveEditorCode
+            return@confirmSaveDialog
         }
-        if (rawName.contains('/') || rawName.contains('\\\\') || rawName.contains("..") ||
+        if (rawName.contains('/') || rawName.contains('\\') || rawName.contains("..") ||
             rawName.any { it.isISOControl() }) {
             saveDialogMessage = "檔名不可包含路徑或特殊控制字元"
             return@onSaveEditorCode
