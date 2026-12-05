@@ -173,7 +173,6 @@ fun NativePackageManagerScreen(
     val scope = rememberCoroutineScope()
     var source by remember { mutableStateOf("apt") }
     var category by remember { mutableStateOf("all") }
-    var tierFilter by remember { mutableStateOf("all") }
     var packageName by remember { mutableStateOf("") }
     var output by remember { mutableStateOf(if (zh) "正在讀取套件環境…" else "Loading package environment…") }
     var busy by remember { mutableStateOf(false) }
@@ -210,7 +209,6 @@ fun NativePackageManagerScreen(
         body: JSONObject,
         label: String,
         timeoutMs: Int = if (path == "/install-stream" || path == "/shell-stream") 900000 else 180000,
-        clearSearchOnSuccess: Boolean = false
     ) {
         if (busy) return
         busy = true
@@ -233,7 +231,6 @@ fun NativePackageManagerScreen(
             }
             refreshInventory()
             outdatedPip = emptyList()
-            if (clearSearchOnSuccess) packageName = ""
         } catch (e: Exception) {
             val detail = e.message ?: "Unknown error"
             if (!output.contains(detail)) output += "\n" + (if (zh) "操作失敗：" else "Operation failed: ") + detail
@@ -298,9 +295,7 @@ fun NativePackageManagerScreen(
         else installed.filter { it.contains(packageName.trim(), ignoreCase = true) }
     }
     val validPackage = packageName.trim().matches(packageNamePattern)
-    val catalogMatches = remember(packageName, category, tierFilter) {
-        searchNativePackageCatalog(packageName, category).filter { tierFilter == "all" || it.tier == tierFilter }
-    }
+    val catalogMatches = remember(packageName, category) { searchNativePackageCatalog(packageName, category) }
 
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize()) {
@@ -497,7 +492,7 @@ fun NativePackageManagerScreen(
                         value = packageName,
                         onValueChange = { packageName = it },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy,
+                        enabled = true,
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         label = { Text(if (zh) "套件名稱或關鍵字" else "Package name or keyword") },
@@ -507,7 +502,7 @@ fun NativePackageManagerScreen(
                         },
                         trailingIcon = {
                             if (packageName.isNotEmpty()) {
-                                TextButton(onClick = { packageName = "" }, enabled = !busy) {
+                                TextButton(onClick = { packageName = "" }, enabled = true) {
                                     Text(if (zh) "清除" else "Clear")
                                 }
                             }
@@ -544,7 +539,7 @@ fun NativePackageManagerScreen(
                                         JSONObject().put("mode", if (source == "apt") "pkg" else "pip")
                                             .put("target", name).put("trustedHost", trustedHost),
                                         (if (zh) "安裝 " else "Installing ") + name,
-                                        clearSearchOnSuccess = true)
+
                                 }
                             }
                         ) { Text(if (zh) "安裝" else "Install") }
@@ -573,30 +568,6 @@ fun NativePackageManagerScreen(
                         Text("${catalogMatches.size}" + (if (zh) " 項" else " items"),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        listOf("all", "popular", "niche").forEach { tier ->
-                            FilterChip(
-                                selected = tierFilter == tier,
-                                onClick = { tierFilter = tier },
-                                label = { Text(when (tier) {
-                                    "all" -> if (zh) "全部等級" else "All tiers"
-                                    "popular" -> if (zh) "常用" else "Popular"
-                                    else -> if (zh) "進階" else "Advanced"
-                                }) }
-                            ,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = Color.Transparent,
-                            labelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
-                            selectedContainerColor = Color.Transparent,
-                            selectedLabelColor = MaterialTheme.colorScheme.primary
-                        ),
-                        border = null
-                    )
-                        }
                     }
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -720,7 +691,7 @@ fun NativePackageManagerScreen(
                                                         }
                                                     },
                                                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
-                                                ) { Text(if (zh) "一鍵安裝" else "Install") }
+                                                ) { Text(if (zh) "安裝" else "Install") }
                                             }
                                         }
                                     }
