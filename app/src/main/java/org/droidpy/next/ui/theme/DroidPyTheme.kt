@@ -44,7 +44,67 @@ fun workspaceSurfaceColor(
     alpha = if (enable3dBg) 1f - workspaceTransparency.coerceIn(0, 100) / 100f else 1f
 )
 
-private val DroidPyShapes = Shapes(
+
+
+// WCAG 2.1 contrast helpers shared by every native surface and text role.
+// Callers drawing over translucent/3D surfaces should pass the *composited*
+// visible background, not the uncomposited glass tint.
+private fun linearChannel(value: Float): Float =
+    if (value <= 0.04045f) value / 12.92f else kotlin.math.pow((value + 0.055f) / 1.055f, 2.4)
+
+private fun relativeLuminance(color: Color): Float =
+    0.2126f * linearChannel(color.red) +
+        0.7152f * linearChannel(color.green) +
+        0.0722f * linearChannel(color.blue)
+
+private fun contrastRatio(foreground: Color, background: Color): Float {
+    val a = relativeLuminance(foreground)
+    val b = relativeLuminance(background)
+    val lighter = maxOf(a, b)
+    val darker = minOf(a, b)
+    return (lighter + 0.05f) / (darker + 0.05f)
+}
+
+/** Returns an opaque foreground meeting the requested contrast where possible. */
+fun droidPyReadableTextColor(
+    background: Color,
+    preferred: Color,
+    minimumContrast: Float = 4.5f,
+): Color {
+    val bg = background.copy(alpha = 1f)
+    val candidate = preferred.copy(alpha = 1f)
+    if (contrastRatio(candidate, bg) >= minimumContrast) return candidate
+
+    val black = Color.Black
+    val white = Color.White
+    val target = if (contrastRatio(black, bg) >= contrastRatio(white, bg)) black else white
+    var low = 0f
+    var high = 1f
+    repeat(18) {
+        val amount = (low + high) * 0.5f
+        val mixed = Color(
+            red = candidate.red + (target.red - candidate.red) * amount,
+            green = candidate.green + (target.green - candidate.green) * amount,
+            blue = candidate.blue + (target.blue - candidate.blue) * amount,
+            alpha = 1f,
+        )
+        if (contrastRatio(mixed, bg) >= minimumContrast) high = amount else low = amount
+    }
+    return Color(
+        red = candidate.red + (target.red - candidate.red) * high,
+        green = candidate.green + (target.green - candidate.green) * high,
+        blue = candidate.blue + (target.blue - candidate.blue) * high,
+        alpha = 1f,
+    )
+}
+
+private fun bestOnColor(background: Color): Color =
+    if (contrastRatio(Color.Black, background) >= contrastRatio(Color.White, background)) {
+        Color.Black
+    } else {
+        Color.White
+    }
+\nprivate val DroidPyShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
@@ -99,39 +159,45 @@ fun DroidPyTheme(
     } else {
         paletteFor(themeId, darkTheme)
     }
+    // Resolve all semantic text/accent tokens centrally. This keeps every
+    // Compose component readable across the complete theme catalogue.
+    val primary = droidPyReadableTextColor(palette.background, palette.primary)
+    val secondary = droidPyReadableTextColor(palette.background, palette.secondary)
+    val surfaceText = droidPyReadableTextColor(palette.surface, palette.onSurface)
+    val variantText = droidPyReadableTextColor(palette.surface, palette.onSurfaceVariant)
     val colors = if (palette.dark) {
         darkColorScheme(
-            primary = palette.primary,
-            onPrimary = Color(0xFF1C1018),
-            secondary = palette.secondary,
-            onSecondary = Color(0xFF21151C),
+            primary = primary,
+            onPrimary = bestOnColor(primary),
+            secondary = secondary,
+            onSecondary = bestOnColor(secondary),
             background = palette.background,
-            onBackground = palette.onSurface,
+            onBackground = droidPyReadableTextColor(palette.background, palette.onSurface),
             surface = palette.surface,
-            onSurface = palette.onSurface,
+            onSurface = surfaceText,
             surfaceVariant = palette.surfaceVariant,
-            onSurfaceVariant = palette.onSurfaceVariant,
+            onSurfaceVariant = droidPyReadableTextColor(palette.surfaceVariant, variantText),
             outline = palette.outline,
             outlineVariant = palette.outline.copy(alpha = 0.65f),
             secondaryContainer = palette.surfaceVariant,
-            onSecondaryContainer = palette.onSurface,
+            onSecondaryContainer = droidPyReadableTextColor(palette.surfaceVariant, surfaceText),
         )
     } else {
         lightColorScheme(
-            primary = palette.primary,
-            onPrimary = Color.White,
-            secondary = palette.secondary,
-            onSecondary = Color.White,
+            primary = primary,
+            onPrimary = bestOnColor(primary),
+            secondary = secondary,
+            onSecondary = bestOnColor(secondary),
             background = palette.background,
-            onBackground = palette.onSurface,
+            onBackground = droidPyReadableTextColor(palette.background, palette.onSurface),
             surface = palette.surface,
-            onSurface = palette.onSurface,
+            onSurface = surfaceText,
             surfaceVariant = palette.surfaceVariant,
-            onSurfaceVariant = palette.onSurfaceVariant,
+            onSurfaceVariant = droidPyReadableTextColor(palette.surfaceVariant, variantText),
             outline = palette.outline,
             outlineVariant = palette.outline.copy(alpha = 0.75f),
             secondaryContainer = palette.surfaceVariant,
-            onSecondaryContainer = palette.onSurface,
+            onSecondaryContainer = droidPyReadableTextColor(palette.surfaceVariant, surfaceText),
         )
     }
     MaterialTheme(
