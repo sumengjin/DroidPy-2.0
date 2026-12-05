@@ -3139,7 +3139,8 @@ def clipboard_set(text):
                                 // Termux main is enabled by default. Enable the official optional root and X11 channels once.
                                 // Game and science packages have been merged into main; no obsolete repo packages are installed.
                                 val officialRepoSetup = "if [ ! -f \"\$PREFIX/var/lib/droidpy/official-repos-enabled\" ]; then " +
-                                    "pkg install -y root-repo x11-repo && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/official-repos-enabled\"; fi"
+                                    "if pkg install -y root-repo x11-repo; then mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/official-repos-enabled\"; " +
+                                    "else echo '[DroidPy] Optional Termux repositories could not be enabled; continuing with main.' >&2; fi; fi"
                                 val needsTur = target.equals("python-pandas", true) ||
                                     target.equals("python-scipy", true) || target.equals("python-polars", true)
                                 if (needsTur) {
