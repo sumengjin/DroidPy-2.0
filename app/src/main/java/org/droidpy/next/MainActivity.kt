@@ -103,7 +103,6 @@ import org.droidpy.next.data.files.NativeWorkspaceSession
 import org.droidpy.next.EmbeddedTermuxBridge
 import org.droidpy.next.runtime.TermuxRuntimeManager
 import org.droidpy.next.ui.DroidPyTypography
-import org.droidpy.next.ui.DroidPyTypography.code as DroidPyCodeFontFamily
 import org.droidpy.next.ui.settings.NativeTerminalScreen
 import org.droidpy.next.ui.settings.NativeSettingsHub
 import org.droidpy.next.ui.settings.NativePackageManagerScreen
@@ -1754,7 +1753,7 @@ private fun EditorPane(
     onNewFile: () -> Unit = {}
 ) {
     val focusRequester = remember { FocusRequester() }
-    val editorCodeFontFamily = DroidPyCodeFontFamily
+    val editorCodeFontFamily = DroidPyTypography.code
     val keyboardController = LocalSoftwareKeyboardController.current
     var editorValue by remember {
         mutableStateOf(
