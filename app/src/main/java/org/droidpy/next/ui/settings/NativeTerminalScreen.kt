@@ -758,13 +758,15 @@ fun NativeTerminalScreen(
             title = { Text("日誌") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        if (loadingLogs) "正在讀取日誌…" else logContent,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 420.dp)
-                            .verticalScroll(rememberScrollState()),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-                    )
+                    SelectionContainer {
+                        Text(
+                            if (loadingLogs) "正在讀取日誌…" else logContent,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 420.dp)
+                                .verticalScroll(rememberScrollState()),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                        )
+                    }
                     Text(
                         "可長按選取文字；也可直接複製全部日誌。",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
