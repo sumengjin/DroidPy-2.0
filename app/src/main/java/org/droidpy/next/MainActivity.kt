@@ -885,7 +885,7 @@ private fun WorkspaceFoundation(
                 isRunning = true
                 isPaused = false
                 showEditor = false
-                terminal += "\n[DroidPy] 正在執行 ${draft.fileName}…\n"
+                terminal += "\n[DroidPy] ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} 正在執行 ${draft.fileName}…\n"
                 saveScope.launch {
                     try {
                         val saved = withContext(Dispatchers.IO) {
@@ -906,7 +906,7 @@ private fun WorkspaceFoundation(
                             termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
                             committed.draft.fileName, staged
                         ) { output -> terminal = (terminal + output).takeLast(120000) }
-                        terminal += "\n[DroidPy] 程式結束，Exit code: $exitCode\n"
+                        terminal += "\n[DroidPy] ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} 程式結束\n"
                     } catch (error: Exception) {
                         terminal += "\n[DroidPy] 執行失敗：${error.message ?: error.javaClass.simpleName}\n"
                     } finally {
