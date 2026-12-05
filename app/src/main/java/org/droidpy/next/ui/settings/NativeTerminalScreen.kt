@@ -357,10 +357,8 @@ fun NativeTerminalScreen(
     fun applyTerminalTypography(view: TerminalView?) {
         view ?: return
         // setTextSize() is applied once when the native view is created. Termux's
-        // setTypeface() preserves that size; calling setTextSize() again here would
-        // rebuild TerminalRenderer a second time on every PTY reattachment.
+        // setTypeface() preserves that size and performs its own renderer update.
         view.setTypeface(terminalTypeface)
-        view.invalidate()
     }
     val terminalForeground = MaterialTheme.colorScheme.onBackground
     val zh = locale == "zh-TW" || locale == "zh-CN"
@@ -787,7 +785,6 @@ fun NativeTerminalScreen(
                         val terminalView = TerminalView(viewContext, null).apply {
                             setTerminalViewClient(viewClient)
                             setTextSize(terminalTextSizePx)
-                            setTypeface(terminalTypeface)
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             isClickable = true
                         }
