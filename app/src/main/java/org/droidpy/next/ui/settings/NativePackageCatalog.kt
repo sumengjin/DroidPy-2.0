@@ -1,5 +1,7 @@
 package org.droidpy.next.ui.settings
 
+internal val nativePackageCategories = listOf("all", "crawler", "data", "media", "web", "system")
+
 data class NativeCatalogPackage(
     val id: String,
     val name: String,
