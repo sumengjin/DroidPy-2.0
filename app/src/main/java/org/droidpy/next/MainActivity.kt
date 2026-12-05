@@ -1166,7 +1166,7 @@ private fun WorkspaceFoundation(
                 DroidPyAdaptiveWorkspace(
                     activePane = if (showEditor) DroidPyWorkspacePane.EDITOR else DroidPyWorkspacePane.TERMINAL,
                     editorContent = {
-                        MaterialTheme(colorScheme = editorColors) {
+                        MaterialTheme(colorScheme = editorColors, typography = DroidPyTypography.ui) {
                         EditorPane(
                             source = source,
                             fileName = workspaceState?.draft?.fileName ?: "main.py",
@@ -1191,7 +1191,7 @@ private fun WorkspaceFoundation(
                         }
                     },
                     terminalContent = {
-                        MaterialTheme(colorScheme = terminalColors) {
+                        MaterialTheme(colorScheme = terminalColors, typography = DroidPyTypography.ui) {
                         RuntimeTerminalPane(
                             bridge = termuxBridge,
                             runtimeManager = termuxRuntimeManager,
