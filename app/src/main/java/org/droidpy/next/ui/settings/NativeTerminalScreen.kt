@@ -39,12 +39,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,7 +78,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Stop
@@ -227,11 +223,27 @@ private suspend fun writeDiagnosticArchive(
 
 
 
-private suspend fun saveBridgeBackup(endpoint: String, token: String): String = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + "/backup/save").openConnection() as HttpURLConnection).apply {
+private suspend fun fetchPackageBackupStatus(endpoint: String, token: String): JSONObject = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/backup/status").openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 10000
+        readTimeout = 30000
+        setRequestProperty("X-DroidPy-Token", token)
+    }
+    try {
+        val code = connection.responseCode
+        if (code !in 200..299) error("讀取套件備份狀態失敗（HTTP $code）")
+        JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private suspend fun restorePackageBackup(endpoint: String, token: String): Pair<String, Int> = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/backup/restore").openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         connectTimeout = 10000
-        readTimeout = 90000
+        readTimeout = 0
         setRequestProperty("X-DroidPy-Token", token)
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
         doOutput = true
@@ -239,11 +251,26 @@ private suspend fun saveBridgeBackup(endpoint: String, token: String): String = 
     try {
         connection.outputStream.use { it.write(JSONObject().toString().toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
-        if (code !in 200..299) error("套件備份失敗（HTTP $code）")
-        val result = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-        if (!result.optBoolean("ok")) error("無法寫入套件備份清單")
-        "套件備份已同步：PyPI ${result.optInt("pipPackageCount")} 項，Termux ${result.optInt("pkgPackageCount")} 項。"
-    } finally { connection.disconnect() }
+        if (code !in 200..299) {
+            val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            error("套件備份恢復失敗（HTTP $code）：$detail")
+        }
+        val output = StringBuilder()
+        var exitCode = -1
+        connection.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            lines.forEach { line ->
+                if (line.isBlank()) return@forEach
+                val event = runCatching { JSONObject(line) }.getOrNull() ?: return@forEach
+                when (event.optString("type")) {
+                    "stdout" -> output.append(event.optString("data"))
+                    "done" -> exitCode = event.optInt("exitCode", 1)
+                }
+            }
+        }
+        output.toString() to exitCode
+    } finally {
+        connection.disconnect()
+    }
 }
 
 private suspend fun terminalControl(endpoint: String, token: String, path: String) = withContext(Dispatchers.IO) {
@@ -702,12 +729,11 @@ fun NativeTerminalScreen(
     val visibleTerminalCommandDurationMs = if (scriptStartedAtMs != null) null
         else terminalCommandStartedAtMs?.let { terminalCommandElapsedMs } ?: terminalCommandDurationMs
     var errorText by remember(bridge) { mutableStateOf<String?>(null) }
-    var showPackageDialog by remember { mutableStateOf(false) }
-    var showMoreActions by remember { mutableStateOf(false) }
-    var packageTarget by remember { mutableStateOf("") }
-    var packageMode by remember { mutableStateOf("pip") }
-    var packageOutput by remember { mutableStateOf("") }
     var showLogsDialog by remember { mutableStateOf(false) }
+    var showBackupRestoreDialog by remember { mutableStateOf(false) }
+    var backupRestoreDescription by remember { mutableStateOf("") }
+    var backupRestoreBusy by remember { mutableStateOf(false) }
+    var backupRestoreResult by remember { mutableStateOf("") }
     var logContent by remember { mutableStateOf("尚未載入日誌") }
     var loadingLogs by remember { mutableStateOf(false) }
     val exportLogsLauncher = rememberLauncherForActivityResult(
@@ -890,9 +916,40 @@ fun NativeTerminalScreen(
                 // Do not open a separate setup window or stream it through a side channel.
                 val pythonMarker = java.io.File(context.filesDir, "usr/var/lib/droidpy/python-initialized")
                 if (!pythonMarker.isFile) {
+                    // First use automatically installs the embedded interpreter and pip.
+                    // The marker is written only after both version probes succeed, so an
+                    // interrupted or failed setup is retried the next time the terminal opens.
                     val command = "echo '[DroidPy] 首次初始化 Python 與 pip…' && pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\" && echo '[DroidPy] Python 與 pip 初始化完成。'"
                     val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
                     activeSession.write(bytes, 0, bytes.size)
+                }
+
+                // Wait for first-use setup to finish before comparing the installed
+                // package inventory with its last automatic backup.
+                var setupWaitSeconds = 0
+                while (!pythonMarker.isFile && activeSession.getPid() > 0 && setupWaitSeconds < 600) {
+                    delay(1000)
+                    setupWaitSeconds++
+                }
+                if (pythonMarker.isFile && activeSession.getPid() > 0) {
+                    try {
+                        val backup = fetchPackageBackupStatus(endpoint, token)
+                        val missingPip = backup.optJSONArray("missingPipPackages")?.length() ?: 0
+                        val missingPkg = backup.optJSONArray("missingPkgPackages")?.length() ?: 0
+                        val inventoriesComplete = backup.optBoolean("pipInventoryComplete") &&
+                            backup.optBoolean("pkgInventoryComplete")
+                        if (backup.optBoolean("hasBackup") && inventoriesComplete && missingPip + missingPkg > 0) {
+                            backupRestoreDescription = buildString {
+                                append("偵測到先前自動備份的套件。")
+                                if (missingPip > 0) append("\n缺少 Python／pip 套件：").append(missingPip).append(" 項")
+                                if (missingPkg > 0) append("\n缺少 Termux 系統套件：").append(missingPkg).append(" 項")
+                                append("\n\n是否立即恢復？現有套件和使用者檔案不會被清除。")
+                            }
+                            showBackupRestoreDialog = true
+                        }
+                    } catch (error: Exception) {
+                        android.util.Log.w("DroidPyBackup", "Unable to check package backup status", error)
+                    }
                 }
                 break
             }
@@ -961,7 +1018,6 @@ fun NativeTerminalScreen(
                         terminalTranscript = ""
                         terminalStyledTranscript = AnnotatedString("")
                     }
-                    packageOutput = ""
                     if (!isScriptRunning) {
                         displayedScriptDurationMs = null
                         elapsedClockMs = 0L
@@ -995,41 +1051,6 @@ fun NativeTerminalScreen(
                                 )
                             }
                         }
-                    }
-                }
-                Box {
-                    IconButton(onClick = { showMoreActions = true }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "更多終端操作",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                    }
-                    DropdownMenu(expanded = showMoreActions, onDismissRequest = { showMoreActions = false }) {
-                        DropdownMenuItem(
-                            text = { Text(if (zh) "套件管理" else if (ja) "パッケージ管理" else "Packages") },
-                            onClick = { showMoreActions = false; showPackageDialog = true }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (zh) "初始化 Python 與 pip" else if (ja) "Python と pip を初期化" else "Initialize Python and pip") },
-                            enabled = session?.getPid()?.let { it > 0 } == true,
-                            onClick = {
-                                showMoreActions = false
-                                session?.let { active ->
-                                    val command = "pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\""
-                                    val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
-                                    active.write(bytes, 0, bytes.size)
-                                }
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("同步套件備份") },
-                            onClick = {
-                                showMoreActions = false
-                                scope.launch {
-                                    packageOutput = "[DroidPy] 正在同步套件備份…"
-                                    try { packageOutput = saveBridgeBackup(endpoint, token) }
-                                    catch (error: Exception) { packageOutput = "套件備份失敗：${error.message}" }
-                                }
-                            }
-                        )
                     }
                 }
                 if (showExecutionControls) {
@@ -1363,62 +1384,59 @@ fun NativeTerminalScreen(
         )
     }
 
-    if (showPackageDialog) {
+    if (showBackupRestoreDialog) {
         AlertDialog(
-            onDismissRequest = { showPackageDialog = false },
-            title = { Text("Python／Termux 套件管理") },
+            onDismissRequest = { if (!backupRestoreBusy) showBackupRestoreDialog = false },
+            title = { Text("偵測到套件備份") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = packageTarget,
-                        onValueChange = { packageTarget = it },
-                        label = { Text("套件名稱") },
-                        placeholder = { Text("例如：requests、lxml、ffmpeg") },
-                        singleLine = true
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { packageMode = "pip" }, enabled = true) {
-                            Text(if (packageMode == "pip") "✓ PyPI" else "PyPI")
-                        }
-                        TextButton(onClick = { packageMode = "pkg" }, enabled = true) {
-                            Text(if (packageMode == "pkg") "✓ Termux" else "Termux")
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(backupRestoreDescription)
+                    if (backupRestoreResult.isNotBlank()) {
+                        Text(backupRestoreResult, color = MaterialTheme.colorScheme.error)
                     }
-                    Text(
-                        if (packageMode == "pip") "從 PyPI 安裝 Python 套件" else "從 Termux 官方套件庫安裝系統套件",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (backupRestoreBusy) Text("正在恢復套件，請稍候…")
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = Regex("[A-Za-z0-9][A-Za-z0-9_.+:-]{0,127}").matches(packageTarget.trim()) && session?.getPid()?.let { it > 0 } == true,
+                    enabled = !backupRestoreBusy,
                     onClick = {
-                        val target = packageTarget.trim()
-                        val active = session
-                        if (active != null) {
-                            val safeTarget = target.replace("'", "'\\''")
-                            val command = if (packageMode == "pkg") {
-                                "pkg install -y '$safeTarget'"
-                            } else {
-                                "python -m pip install --no-cache-dir '$safeTarget'"
+                        backupRestoreBusy = true
+                        backupRestoreResult = ""
+                        scope.launch {
+                            try {
+                                val (output, exitCode) = restorePackageBackup(endpoint, token)
+                                val visible = output.ifBlank { if (exitCode == 0) "所有套件已經是最新狀態。" else "恢復程序已結束。" }
+                                session?.getEmulator()?.let { emulator ->
+                                    val bytes = (visible + "\n").toByteArray(Charsets.UTF_8)
+                                    emulator.append(bytes, bytes.size)
+                                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
+                                    terminalViewRef.value?.onScreenUpdated()
+                                }
+                                if (exitCode == 0) {
+                                    showBackupRestoreDialog = false
+                                } else {
+                                    backupRestoreResult = "恢復未完整完成（exit code $exitCode）。可稍後重新嘗試。"
+                                }
+                            } catch (error: Exception) {
+                                backupRestoreResult = "恢復失敗：${error.message ?: error.javaClass.simpleName}"
+                            } finally {
+                                backupRestoreBusy = false
                             }
-                            packageOutput = "[DroidPy] 已送出套件安裝命令：$command\n"
-                            val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
-                            active.write(bytes, 0, bytes.size)
-                            showPackageDialog = false
                         }
                     }
-                ) { Text("送出安裝命令") }
+                ) { Text("立即恢復") }
             },
             dismissButton = {
-                TextButton(onClick = { showPackageDialog = false }) {
-                    Text("關閉")
-                }
+                TextButton(
+                    enabled = !backupRestoreBusy,
+                    onClick = { showBackupRestoreDialog = false }
+                ) { Text("稍後") }
             }
         )
     }
+
 
 }
 }
