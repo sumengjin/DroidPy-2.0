@@ -649,23 +649,23 @@ fun NativeTerminalScreen(
     val busyLabel = when { zh -> "目前有其他 Termux 程序正在執行"; ja -> "別の Termux プロセスが実行中です"; else -> "Another Termux process is already running" }
     val unavailableLabel = when { zh -> "無法啟動原生 PTY"; ja -> "ネイティブ PTY を起動できません"; else -> "Unable to start native PTY" }
 
-    var session by remember(bridge) { mutableStateOf<TerminalSession?>(null) }
+    var session by remember(terminalHost) { mutableStateOf<TerminalSession?>(null) }
     // Keep VT protocol/input in Termux; render its transcript with Android's proportional system font.
-    var terminalTranscript by remember(bridge) { mutableStateOf("") }
-    var terminalStyledTranscript by remember(bridge) { mutableStateOf(AnnotatedString("")) }
-    var terminalClearGeneration by remember(bridge) { mutableStateOf(0) }
+    var terminalTranscript by remember(terminalHost) { mutableStateOf("") }
+    var terminalStyledTranscript by remember(terminalHost) { mutableStateOf(AnnotatedString("")) }
+    var terminalClearGeneration by remember(terminalHost) { mutableStateOf(0) }
     val transcriptScrollState = rememberScrollState()
     val transcriptHorizontalScrollState = rememberScrollState()
     LaunchedEffect(terminalTranscript) {
         if (terminalTranscript.isNotEmpty()) transcriptScrollState.animateScrollTo(transcriptScrollState.maxValue)
     }
-    var status by remember(bridge) { mutableStateOf(readyLabel) }
+    var status by remember(terminalHost) { mutableStateOf(readyLabel) }
     var scriptStartedAtMs by remember { mutableStateOf<Long?>(null) }
     var displayedScriptDurationMs by remember { mutableStateOf<Long?>(null) }
     var elapsedClockMs by remember { mutableStateOf(0L) }
     var terminalCommandStartedAtMs by remember { mutableStateOf<Long?>(null) }
-    var nativePromptGeneration by remember(bridge) { mutableStateOf(0L) }
-    var nativePromptExitCode by remember(bridge) { mutableStateOf(-1) }
+    var nativePromptGeneration by remember(terminalHost) { mutableStateOf(0L) }
+    var nativePromptExitCode by remember(terminalHost) { mutableStateOf(-1) }
     var terminalCommandDurationMs by remember { mutableStateOf<Long?>(null) }
     var terminalCommandElapsedMs by remember { mutableStateOf(0L) }
     LaunchedEffect(terminalCommandStartedAtMs) {
@@ -695,7 +695,7 @@ fun NativeTerminalScreen(
     val visibleScriptDurationMs = if (scriptStartedAtMs != null) elapsedClockMs else displayedScriptDurationMs
     val visibleTerminalCommandDurationMs = if (scriptStartedAtMs != null) null
         else terminalCommandStartedAtMs?.let { terminalCommandElapsedMs } ?: terminalCommandDurationMs
-    var errorText by remember(bridge) { mutableStateOf<String?>(null) }
+    var errorText by remember(terminalHost) { mutableStateOf<String?>(null) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var pythonInitializeBusy by remember(session) { mutableStateOf(false) }
     var showBackupRestoreDialog by remember { mutableStateOf(false) }
@@ -725,9 +725,9 @@ fun NativeTerminalScreen(
         }
     }
     val terminalViewRef = remember { mutableStateOf<TerminalView?>(null) }
-    var terminalViewReady by remember(bridge) { mutableStateOf(false) }
-    var isTerminalSelectingText by remember(bridge, session) { mutableStateOf(false) }
-    var pythonConnected by remember(bridge) { mutableStateOf(false) }
+    var terminalViewReady by remember(terminalHost) { mutableStateOf(false) }
+    var isTerminalSelectingText by remember(terminalHost, session) { mutableStateOf(false) }
+    var pythonConnected by remember(terminalHost) { mutableStateOf(false) }
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
     fun enforceTransparentTerminalBackground(activeSession: TerminalSession?) {
         val terminalView = terminalViewRef.value
@@ -742,9 +742,9 @@ fun NativeTerminalScreen(
     }
     // A recreated PTY session has a fresh scrollback; reset both append cursors
     // with the session so the visible transcript is restored into that one terminal.
-    var lastExternalOutput by remember(bridge, session) { mutableStateOf("") }
-    var lastPackageOutput by remember(bridge, session) { mutableStateOf("") }
-    val sessionClient = remember(bridge) {
+    var lastExternalOutput by remember(terminalHost, session) { mutableStateOf("") }
+    var lastPackageOutput by remember(terminalHost, session) { mutableStateOf("") }
+    val sessionClient = remember(terminalHost) {
         object : TerminalSessionClient {
             override fun onTextChanged(changedSession: TerminalSession) {
                 // Termux updates scroll position, cursor and transcript state here, not just pixels.
@@ -890,13 +890,13 @@ fun NativeTerminalScreen(
         }
     }
 
-    DisposableEffect(bridge, session) {
+    DisposableEffect(terminalHost, session) {
         // Capture the session belonging to this exact effect instance.
         // Reading the delegated state inside onDispose can observe the NEW session
         // while disposing the previous (null) effect, killing a PTY immediately
         // after it is created and registered.
         val sessionToRelease = session
-        onDispose { sessionToRelease?.let(bridge::finishNativeTerminalSession) }
+        onDispose { sessionToRelease?.let(terminalHost::finishSession) }
     }
 
     LaunchedEffect(session, terminalForeground, workspaceTransparency, enable3dBg) {
@@ -1319,7 +1319,7 @@ fun NativeTerminalScreen(
             }
 
             // Create the PTY only after the native Termux view is attached.
-            LaunchedEffect(bridge, terminalViewRef.value) {
+            LaunchedEffect(terminalHost, terminalViewRef.value) {
                 val terminalView = terminalViewRef.value ?: return@LaunchedEffect
                 val active = session
                 if (active != null) {
