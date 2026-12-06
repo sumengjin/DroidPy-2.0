@@ -1,5 +1,7 @@
 package org.droidpy.next.ui.settings
 
+import org.droidpy.next.BuildConfig
+
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import org.droidpy.next.ui.DroidPyTypography
 import androidx.compose.foundation.clickable
@@ -314,7 +316,11 @@ fun NativePackageManagerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            if (zh) "管理 Android 執行環境中的套件" else "Manage packages in the Android runtime",
+                            if (BuildConfig.FLAVOR == "beta") {
+                                if (zh) "Beta 完整相容性測試庫 · Frostwork" else "Beta compatibility lab · Frostwork"
+                            } else {
+                                if (zh) "正式版常用套件" else "Stable essentials"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
@@ -573,7 +579,7 @@ fun NativePackageManagerScreen(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        nativePackageCategories.forEach { id ->
+                        visibleNativePackageCategories.forEach { id ->
                             val label = when (id) {
                                 "all" -> if (zh) "全部" else "All"
                                 "crawler" -> if (zh) "爬蟲網路" else "Crawler"
@@ -582,6 +588,9 @@ fun NativePackageManagerScreen(
                                 "web" -> if (zh) "Web API" else "Web/API"
                                 "automation" -> if (zh) "自動化" else "Automation"
                                 "dev" -> if (zh) "開發測試" else "Development"
+                                "database" -> if (zh) "資料庫" else "Database"
+                                "document" -> if (zh) "文件格式" else "Documents"
+                                "security" -> if (zh) "安全網路" else "Security"
                                 else -> if (zh) "系統工具" else "System"
                             }
                             FilterChip(
