@@ -103,7 +103,7 @@ import java.io.File
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import org.droidpy.next.EmbeddedTermuxBridge
+import org.droidpy.next.runtime.NativeTerminalHost
 import org.droidpy.next.ui.DroidPyTypography
 import org.droidpy.next.ui.theme.DroidPySpace
 
@@ -546,7 +546,7 @@ private fun LegacyTerminalOutputFeed(
 
 @Composable
 fun NativeTerminalScreen(
-    bridge: EmbeddedTermuxBridge,
+    terminalHost: NativeTerminalHost,
     runtimeGateway: org.droidpy.next.runtime.RuntimeGateway,
     externalOutput: String = "",
     locale: String,
@@ -757,7 +757,7 @@ fun NativeTerminalScreen(
                         } else {
                             updatedTranscript.takeLast(4000)
                         }
-                        if (delta.isNotBlank()) bridge.logDiagnostic("InitOutput", redactDiagnosticText(delta.takeLast(4000)))
+                        if (delta.isNotBlank()) terminalHost.logDiagnostic("InitOutput", redactDiagnosticText(delta.takeLast(4000)))
                     }
                     terminalTranscript = updatedTranscript
                     terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
@@ -767,7 +767,7 @@ fun NativeTerminalScreen(
             override fun onTitleChanged(changedSession: TerminalSession) {
                 val terminalTitle = changedSession.getTitle().orEmpty()
                 if (pythonInitializeBusy || terminalTitle.startsWith("DROIDPY_PROMPT:")) {
-                    bridge.logDiagnostic(
+                    terminalHost.logDiagnostic(
                         "TerminalTitle",
                         "title=${terminalTitle.take(180)}; pid=${changedSession.getPid()}; " +
                             "promptGeneration=$nativePromptGeneration; initBusy=$pythonInitializeBusy"
@@ -849,7 +849,7 @@ fun NativeTerminalScreen(
                 // While Python is running, hardware-keyboard input belongs to its PTY, not the shell PTY.
                 if (scriptRunningState.value) {
                     val input = String(Character.toChars(codePoint))
-                    if (bridge.writeActivePythonInput(input)) return true
+                    if (terminalHost.writeActivePythonInput(input)) return true
                 }
                 // Enter submits an interactive shell command; the prompt marker ends its timer.
                 if (codePoint == 10 || codePoint == 13) {
@@ -910,7 +910,7 @@ fun NativeTerminalScreen(
         while (true) {
             val pid = activeSession.getPid()
             if (pid > 0) {
-                bridge.registerNativeTerminalPid(activeSession, pid)
+                terminalHost.registerPid(activeSession, pid)
                 enforceTransparentTerminalBackground(activeSession)
                 terminalViewReady = true
                 status = runningLabel
@@ -974,7 +974,7 @@ fun NativeTerminalScreen(
                             val promptGenerationBefore = nativePromptGeneration
                             val initStartedAtMs = System.currentTimeMillis()
                             val transcriptBefore = activeSession.getEmulator()?.screen?.transcriptText.orEmpty()
-                            bridge.logDiagnostic(
+                            terminalHost.logDiagnostic(
                                 "Init",
                                 "Python initialization started; transport=RuntimeGateway; shellPid=${activeSession.getPid()}; " +
                                     "dpkgStatus=\$PREFIX/var/lib/dpkg/status; promptGeneration=$promptGenerationBefore"
@@ -996,16 +996,16 @@ fun NativeTerminalScreen(
                                 "fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\n"
                             val commandBytes = initializationCommand.toByteArray(Charsets.UTF_8)
                             val activeEmulator = activeSession.getEmulator()
-                            bridge.logDiagnostic(
+                            terminalHost.logDiagnostic(
                                 "Init",
                                 "PTY dispatch preflight: bytes=${commandBytes.size}; shellPid=${activeSession.getPid()}; " +
                                     "sessionPidMatches=${activeSession === session}; emulatorReady=${activeEmulator != null}; " +
                                     "promptGeneration=$nativePromptGeneration"
                             )
                             Log.i("DroidPyInit", "Initialization command prepared bytes=${commandBytes.size}; shellPid=${activeSession.getPid()}; emulatorReady=${activeEmulator != null}; timeoutMs=900000")
-                            bridge.logDiagnostic("Init", "Writing initialization command to attached native PTY")
+                            terminalHost.logDiagnostic("Init", "Writing initialization command to attached native PTY")
                             activeSession.write(commandBytes, 0, commandBytes.size)
-                            bridge.logDiagnostic("Init", "PTY write call returned; awaiting terminal output and prompt marker")
+                            terminalHost.logDiagnostic("Init", "PTY write call returned; awaiting terminal output and prompt marker")
                             var promptWaitMs = 0
                             var lastProgressLogMs = initStartedAtMs
                             var lastObservedTranscript = transcriptBefore
@@ -1023,12 +1023,12 @@ fun NativeTerminalScreen(
                                         currentTranscript.takeLast(4000)
                                     }
                                     if (delta.isNotBlank()) {
-                                        bridge.logDiagnostic("InitOutput", redactDiagnosticText(delta.takeLast(4000)))
+                                        terminalHost.logDiagnostic("InitOutput", redactDiagnosticText(delta.takeLast(4000)))
                                     }
                                     lastObservedTranscript = currentTranscript
                                     lastProgressLogMs = now
                                 } else if (now - lastProgressLogMs >= 10_000L) {
-                                    bridge.logDiagnostic(
+                                    terminalHost.logDiagnostic(
                                         "Init",
                                         "PTY initialization still running; elapsedMs=${now - initStartedAtMs}; " +
                                             "shellPid=${activeSession.getPid()}; transcriptChars=${currentTranscript.length}; " +
@@ -1040,12 +1040,12 @@ fun NativeTerminalScreen(
                             if (nativePromptGeneration == promptGenerationBefore) {
                                 val elapsed = System.currentTimeMillis() - initStartedAtMs
                                 val snapshot = activeSession.getEmulator()?.screen?.transcriptText.orEmpty()
-                                bridge.logDiagnostic(
+                                terminalHost.logDiagnostic(
                                     "Init",
                                     "Initialization timed out after ${elapsed}ms; shellPid=${activeSession.getPid()}; " +
                                         "promptGenerationBefore=$promptGenerationBefore; currentGeneration=$nativePromptGeneration"
                                 )
-                                bridge.logDiagnostic("InitOutput", redactDiagnosticText(snapshot.takeLast(12000)))
+                                terminalHost.logDiagnostic("InitOutput", redactDiagnosticText(snapshot.takeLast(12000)))
                                 error("等待 Termux Shell 完成初始化逾時；PTY 仍保留，沒有啟動第二個輸出程序")
                             }
                             val exitCode = nativePromptExitCode
@@ -1055,25 +1055,25 @@ fun NativeTerminalScreen(
                                 transcriptAfter.startsWith(transcriptBefore)
                             ) transcriptAfter.substring(transcriptBefore.length) else transcriptAfter
                             val diagnosticOutput = redactDiagnosticText(newOutput.takeLast(18000))
-                            bridge.logDiagnostic(
+                            terminalHost.logDiagnostic(
                                 "Init",
                                 "Initialization shell returned; exitCode=$exitCode; durationMs=${elapsed}; " +
                                     "shellPid=${activeSession.getPid()}; promptGenerationBefore=$promptGenerationBefore; " +
                                     "promptGenerationAfter=$nativePromptGeneration"
                             )
-                            bridge.logDiagnostic("InitOutput", diagnosticOutput.ifBlank {
+                            terminalHost.logDiagnostic("InitOutput", diagnosticOutput.ifBlank {
                                 "Terminal produced no capturable initialization output"
                             })
                             Log.i("DroidPyInit", "Native PTY prompt received exitCode=$exitCode durationMs=${elapsed} outputChars=${diagnosticOutput.length}")
                             val initialized = runtimeGateway.pythonHealth()
-                            bridge.logDiagnostic(
+                            terminalHost.logDiagnostic(
                                 "Init",
                                 "Post-init health: hasPython=${initialized.optBoolean("hasPython")}; " +
                                     "shellPid=${activeSession.getPid()}; healthPayload=${initialized}"
                             )
                             pythonConnected = exitCode == 0 && initialized.optBoolean("hasPython") && activeSession.getPid() > 0
                             if (!pythonConnected) error("初始化未完成（exit code $exitCode）")
-                            bridge.logDiagnostic("Init", "Python initialization succeeded")
+                            terminalHost.logDiagnostic("Init", "Python initialization succeeded")
                             if (!inspectBackupAndPrompt()) onPythonInitialized()
                         } catch (error: Exception) {
                             Log.e("DroidPyInit", "Python initialization failed", error)
@@ -1295,7 +1295,7 @@ fun NativeTerminalScreen(
                             terminalView,
                             { session },
                             inputDispatcher = { text, _ ->
-                                scriptRunningState.value && bridge.writeActivePythonInput(text)
+                                scriptRunningState.value && terminalHost.writeActivePythonInput(text)
                             }
                         ).apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
                         terminalViewRef.value = terminalView
@@ -1328,7 +1328,7 @@ fun NativeTerminalScreen(
                 }
                 try {
                     terminalViewReady = false
-                    val created = bridge.createNativeTerminalSession(sessionClient)
+                    val created = terminalHost.createSession(sessionClient)
                     if (created == null) {
                         errorText = busyLabel
                     } else {
