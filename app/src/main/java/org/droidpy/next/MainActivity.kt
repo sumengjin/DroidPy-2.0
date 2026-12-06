@@ -1687,6 +1687,7 @@ private fun WorkspaceFoundation(
                 onClose = { settingsTool = null },
                 onOpenUpdater = { settingsTool = "updater" },
                 onShareCrashReport = onShareCrashReport,
+                showDiagnostics = org.droidpy.next.BuildConfig.FLAVOR == "beta",
                 modifier = Modifier.fillMaxSize()
             )
             "updater" -> NativeUpdaterScreen(
