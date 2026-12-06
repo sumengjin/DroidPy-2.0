@@ -31,6 +31,9 @@ open class Velvet3DGLSurfaceView @JvmOverloads constructor(
     private val renderer: Velvet3DRenderer
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+    private var lastSensorUpdateNs = 0L
+    @Volatile private var appliedOverrideSeason: Int? = null
+    @Volatile private var appliedOverrideHour: Float? = null
 
     init {
         setEGLContextClientVersion(3)
@@ -38,7 +41,7 @@ open class Velvet3DGLSurfaceView @JvmOverloads constructor(
         setEGLConfigChooser(8, 8, 8, 8, 16, 0)
         renderer = Velvet3DRenderer(context)
         setRenderer(SafeVelvetRenderer(renderer))
-        renderMode = RENDERMODE_CONTINUOUSLY
+        renderMode = RENDERMODE_WHEN_DIRTY
     }
 
     override fun onResume() {
@@ -64,9 +67,13 @@ open class Velvet3DGLSurfaceView @JvmOverloads constructor(
      * @param hour 0..23
      */
     fun setOverrideTimeAndSeason(season: Int?, hour: Float?) {
+        if (appliedOverrideSeason == season && appliedOverrideHour == hour) return
+        appliedOverrideSeason = season
+        appliedOverrideHour = hour
         queueEvent {
             renderer.overrideSeason = season
             renderer.overrideHour = hour
+            renderer.refreshSeason()
         }
     }
 
@@ -87,6 +94,9 @@ open class Velvet3DGLSurfaceView @JvmOverloads constructor(
 
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
+            val now = System.nanoTime()
+            if (now - lastSensorUpdateNs < 33_000_000L) return
+            lastSensorUpdateNs = now
             val rotMatrix = FloatArray(9)
             val orientation = FloatArray(3)
             SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
@@ -176,6 +186,7 @@ private class Velvet3DRenderer(private val context: Context) : GLSurfaceView.Ren
     private val viewMatrix = FloatArray(16)
     private val modelMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
+    private val viewProjectionMatrix = FloatArray(16)
 
     // 視差與互動微風狀態
     private var parallaxX = 0f
@@ -218,9 +229,10 @@ private class Velvet3DRenderer(private val context: Context) : GLSurfaceView.Ren
         val fov = if (isTabletLayout) 42f else 48f
         Matrix.perspectiveM(projMatrix, 0, fov, aspectRatio, 0.1f, 40f)
 
-        if (particles.isEmpty()) {
-            rebuildParticlesForSeason(activeSeason)
-        }
+        // Rebuild once dimensions are known and after orientation/layout changes.
+        // This ensures tablet landscape receives its intended particle density
+        // instead of inheriting the initial phone-sized population.
+        rebuildParticlesForSeason(activeSeason)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -263,6 +275,14 @@ private class Velvet3DRenderer(private val context: Context) : GLSurfaceView.Ren
         // 3. 繪製 3D 寫實飄落物（由遠到近排序以確保半透明花瓣與雪花混合正確）
         updateParticles(dt)
         drawParticles()
+    }
+
+    fun refreshSeason() {
+        val desired = detectCurrentSeason()
+        if (desired != activeSeason) {
+            activeSeason = desired
+            rebuildParticlesForSeason(activeSeason)
+        }
     }
 
     fun setParallaxTarget(x: Float, y: Float) {
@@ -572,6 +592,7 @@ private class Velvet3DRenderer(private val context: Context) : GLSurfaceView.Ren
         val uPhaseLoc = GLES30.glGetUniformLocation(meshProgram, "uPhase")
 
         GLES30.glBindVertexArray(currentMesh.vao)
+        Matrix.multiplyMM(viewProjectionMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
         for (p in particles) {
             Matrix.setIdentityM(modelMatrix, 0)
@@ -588,9 +609,7 @@ private class Velvet3DRenderer(private val context: Context) : GLSurfaceView.Ren
             }
             Matrix.scaleM(modelMatrix, 0, pulseScale, pulseScale, pulseScale)
 
-            val vpMatrix = FloatArray(16)
-            Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
-            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+            Matrix.multiplyMM(mvpMatrix, 0, viewProjectionMatrix, 0, modelMatrix, 0)
 
             GLES30.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
             GLES30.glUniformMatrix4fv(uModelLoc, 1, false, modelMatrix, 0)
