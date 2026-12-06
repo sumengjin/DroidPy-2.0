@@ -681,7 +681,8 @@ fun NativeTerminalScreen(
     onPauseOrResumeScript: () -> Unit = {},
     onClearOutput: () -> Unit = {},
     onRequestTerminal: () -> Unit = {},
-    onPythonInitialized: () -> Unit = {}
+    onPythonInitialized: () -> Unit = {},
+    onPythonInitializationCancelled: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1479,7 +1480,12 @@ fun NativeTerminalScreen(
 
     if (showPythonInitializeDialog) {
         AlertDialog(
-            onDismissRequest = { if (!pythonInitializeBusy) showPythonInitializeDialog = false },
+            onDismissRequest = {
+                if (!pythonInitializeBusy) {
+                    showPythonInitializeDialog = false
+                    onPythonInitializationCancelled()
+                }
+            },
             title = { Text("初始化 Python 環境") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1563,7 +1569,10 @@ fun NativeTerminalScreen(
             dismissButton = {
                 TextButton(
                     enabled = !pythonInitializeBusy,
-                    onClick = { showPythonInitializeDialog = false }
+                    onClick = {
+                        showPythonInitializeDialog = false
+                        onPythonInitializationCancelled()
+                    }
                 ) { Text("稍後") }
             }
         )
