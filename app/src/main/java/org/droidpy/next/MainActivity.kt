@@ -116,7 +116,6 @@ import org.droidpy.next.ui.settings.storageRequest
 import org.droidpy.next.ui.settings.NativeAboutScreen
 import org.droidpy.next.ui.settings.NativeUpdaterScreen
 import org.droidpy.next.ui.settings.NativeUpdaterDownloadState
-import org.droidpy.next.ui.settings.NativeSettingsFileItem
 import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
 import org.droidpy.next.ui.examples.NativeExamplesScreen
 import org.droidpy.next.ui.examples.BookOpenMark
@@ -1378,7 +1377,8 @@ private fun WorkspaceFoundation(
                     splitEnabled = tabletSplitEnabled,
                     splitRatio = splitRatio,
                     onSplitRatioChange = { splitRatio = it },
-                            modifier = Modifier.weight(1f).fillMaxWidth()
+                    gestureCoordinator = gestureCoordinator,
+                    modifier = Modifier.weight(1f).fillMaxWidth()
                         .padding(top = 0.dp)
                 )
 
@@ -1773,7 +1773,6 @@ private fun WorkspaceFoundation(
             },
             onOpenAbout = { settingsTool = "about" },
             onClose = { settingsTool = null; showSettings = false },
-            gestureCoordinator = gestureCoordinator,
             modifier = Modifier.fillMaxSize()
         )
         }
