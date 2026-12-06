@@ -2247,7 +2247,6 @@ def clipboard_set(text):
     private fun collectInstalledPkgNames(): List<String> = collectInstalledPkgInventory().names
 
     private val corePipSet = setOf("pip", "setuptools", "wheel", "ensurepip", "distlib", "packaging")
-    private val aptDefaultPipSet = setOf("pip", "setuptools", "wheel", "ensurepip", "distlib", "packaging", "lxml")
     private val defaultUserPkgCandidates = setOf("python", "python-pip", "python-lxml", "libxml2", "libxslt", "clang", "ffmpeg", "git", "nodejs", "openssh")
 
     private fun writeAtomicTextFile(target: File, text: String): Boolean {
@@ -2654,7 +2653,6 @@ def clipboard_set(text):
                                 }
                             }
                         }
-                        val needPips = mutableListOf<String>()
                         val arrP = manifest.optJSONArray("pipPackages")
                         val steps = mutableListOf<String>()
                         if (invalidPkgEntries > 0) {
