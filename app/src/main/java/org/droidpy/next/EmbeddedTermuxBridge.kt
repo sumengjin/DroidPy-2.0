@@ -4090,9 +4090,17 @@ def clipboard_set(text):
                 appendNativeLog("Exec", "PTY Python process finished exitCode=" + exitCode)
             }
         } catch (error: Exception) {
-            appendNativeLog("Exec", "PTY Python launch failed: " + error.javaClass.simpleName + ": " + error.message)
-            emitOutput("[DroidPy] PTY 執行失敗：" + (error.message ?: error.javaClass.simpleName) + "\n")
-            exitCode = 1
+            if (activeProcessStopRequested) {
+                // Closing the PTY reader during an explicit Stop is expected cancellation,
+                // not a Python launch failure. Do not inject a false error into the terminal.
+                exitCode = -1
+                appendNativeLog("Exec", "PTY output read ended after explicit Stop (" +
+                    error.javaClass.simpleName + ": " + error.message + ")")
+            } else {
+                appendNativeLog("Exec", "PTY Python launch failed: " + error.javaClass.simpleName + ": " + error.message)
+                emitOutput("[DroidPy] PTY 執行失敗：" + (error.message ?: error.javaClass.simpleName) + "\n")
+                exitCode = 1
+            }
         } finally {
             try { process?.outputStream?.close() } catch (_: Exception) {}
             try { process?.inputStream?.close() } catch (_: Exception) {}
