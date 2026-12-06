@@ -1029,6 +1029,7 @@ fun NativeTerminalScreen(
                         if (inventoriesComplete && !(backup.optBoolean("hasBackup") && missingPip + missingPkg > 0)) {
                             runCatching { savePackageBackupSnapshot(endpoint, token) }
                         }
+                        onPythonInitialized()
                     } else {
                         showPythonInitializeDialog = true
                     }
