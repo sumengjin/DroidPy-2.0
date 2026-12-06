@@ -3750,8 +3750,14 @@ def clipboard_set(text):
         var lastError: java.io.IOException? = null
         for (directory in directories) {
             for (shell in shells) {
-                val actualCommand = if (directory == workspaceDir) command else
+                // Non-interactive Bash/dash do not load the ENV file. Source the
+                // shared wrapper definitions explicitly so pkg/pip always dispatch
+                // through /system/bin/sh instead of relying on direct execve of app-private scripts.
+                val shellRc = File(workspaceDir.parentFile!!, ".droidpy_shellrc").absolutePath
+                val quotedRc = "'${shellRc.replace("'", "'\\''")}'"
+                val commandInWorkspace = if (directory == workspaceDir) command else
                     "cd '${workspaceDir.absolutePath.replace("'", "'\\''")}' || exit $?; $command"
+                val actualCommand = ". $quotedRc || exit $?; $commandInWorkspace"
                 val builder = ProcessBuilder(shell.absolutePath, "-c", actualCommand).directory(directory)
                 builder.environment().putAll(env)
                 configure(builder)
