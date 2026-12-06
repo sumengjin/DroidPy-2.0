@@ -23,10 +23,9 @@ private data class SettingsCategory(val title: String, val summary: String)
 private val settingsCategories = listOf(
     SettingsCategory("外觀與背景", "主題、動態背景與工作區透明度"),
     SettingsCategory("編輯器", "字體大小、縮排與程式碼輔助"),
-    SettingsCategory("工作區與檔案", "工作區檔案、終端機與共用儲存空間"),
     SettingsCategory("Python 執行環境", "Python 執行程序與環境診斷"),
     SettingsCategory("套件管理", "Termux APT 與 Python PyPI 套件"),
-    SettingsCategory("儲存空間", "空間用量、暫存清理與備份"),
+    SettingsCategory("暫存清理", "安全回收暫存檔與套件快取"),
     SettingsCategory("關於 DroidPy", "版本資訊、更新與診斷")
 )
 private val settingsCategoryTitles = settingsCategories.map { it.title }
@@ -42,10 +41,7 @@ fun NativeSettingsHub(
     editorTabSize: Int, onEditorTabSizeChange: (Int) -> Unit,
     editorSymbolBar: Boolean, onEditorSymbolBarChange: (Boolean) -> Unit,
     runtimeStatus: String, versionName: String, bridgePort: Int,
-    files: List<NativeSettingsFileItem>, activeFileId: String?,
-    onSelectFile: (String) -> Unit, onCreateFile: (String) -> Unit,
-    onRenameFile: (String, String) -> Unit, onDeleteFile: (String) -> Unit,
-    onOpenTerminal: () -> Unit, onOpenPackageManager: () -> Unit,
+    onOpenPackageManager: () -> Unit,
     onOpenPythonEnvironment: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
     onCleanupStorage: () -> Unit,
@@ -58,10 +54,6 @@ fun NativeSettingsHub(
     }
     // Phones and portrait tablets enter the category index first.
     var detailVisible by remember(initialCategory) { mutableStateOf(false) }
-    var createDialog by remember { mutableStateOf(false) }
-    var renameTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
-    var deleteTarget by remember { mutableStateOf<NativeSettingsFileItem?>(null) }
-    var fileName by remember { mutableStateOf("") }
     val configuration = LocalConfiguration.current
     val isTablet = configuration.smallestScreenWidthDp >= 600
     // Only a landscape tablet gets the persistent two-pane settings layout.
@@ -105,10 +97,7 @@ fun NativeSettingsHub(
                             sceneOptions, selectedScene, onSceneChange, opacity, onOpacityChange,
                             editorFontSize, onEditorFontSizeChange, editorTabSize, onEditorTabSizeChange,
                             editorSymbolBar, onEditorSymbolBarChange, runtimeStatus, versionName, bridgePort,
-                            files, activeFileId, onSelectFile,
-                            { fileName = ""; createDialog = true },
-                            { item -> renameTarget = item; fileName = item.name.removeSuffix(".py") },
-                            { deleteTarget = it }, onOpenTerminal, onOpenPackageManager,
+                            onOpenPackageManager,
                             onOpenPythonEnvironment,
                             storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenAbout,
                             Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp, vertical = 16.dp)
@@ -123,10 +112,7 @@ fun NativeSettingsHub(
                             sceneOptions, selectedScene, onSceneChange, opacity, onOpacityChange,
                             editorFontSize, onEditorFontSizeChange, editorTabSize, onEditorTabSizeChange,
                             editorSymbolBar, onEditorSymbolBarChange, runtimeStatus, versionName, bridgePort,
-                            files, activeFileId, onSelectFile,
-                            { fileName = ""; createDialog = true },
-                            { item -> renameTarget = item; fileName = item.name.removeSuffix(".py") },
-                            { deleteTarget = it }, onOpenTerminal, onOpenPackageManager,
+                            onOpenPackageManager,
                             onOpenPythonEnvironment,
                             storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenAbout,
                             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
@@ -137,27 +123,7 @@ fun NativeSettingsHub(
         }
     }
 
-    if (createDialog) AlertDialog(
-        onDismissRequest = { createDialog = false },
-        title = { Text("新增 Python 檔案") },
-        text = { OutlinedTextField(fileName, { fileName = it }, singleLine = true, label = { Text("檔案名稱") }, placeholder = { Text("例如：tools") }) },
-        confirmButton = { TextButton(onClick = { val name = fileName.trim(); if (name.isNotEmpty()) { createDialog = false; onCreateFile(name) } }) { Text("建立") } },
-        dismissButton = { TextButton(onClick = { createDialog = false }) { Text("取消") } }
-    )
-    renameTarget?.let { target -> AlertDialog(
-        onDismissRequest = { renameTarget = null },
-        title = { Text("重新命名 Python 檔案") },
-        text = { OutlinedTextField(fileName, { fileName = it }, singleLine = true, label = { Text("新檔案名稱") }) },
-        confirmButton = { TextButton(onClick = { val name = fileName.trim(); if (name.isNotEmpty()) { renameTarget = null; onRenameFile(target.id, name) } }) { Text("儲存") } },
-        dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("取消") } }
-    ) }
-    deleteTarget?.let { target -> AlertDialog(
-        onDismissRequest = { deleteTarget = null },
-        title = { Text("刪除 Python 檔案？") },
-        text = { Text("確定刪除「${target.name}」？此操作無法復原。") },
-        confirmButton = { TextButton(onClick = { deleteTarget = null; onDeleteFile(target.id) }) { Text("刪除") } },
-        dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("取消") } }
-    ) }
+
 }
 
 @Composable
@@ -209,10 +175,7 @@ private fun SettingsContent(
     fontSize: Int, onFontSize: (Int) -> Unit, tabSize: Int, onTabSize: (Int) -> Unit,
     symbolBar: Boolean, onSymbolBar: (Boolean) -> Unit,
     runtimeStatus: String, version: String, bridgePort: Int,
-    files: List<NativeSettingsFileItem>, activeFileId: String?,
-    onSelectFile: (String) -> Unit, onCreateFile: () -> Unit,
-    onRenameFile: (NativeSettingsFileItem) -> Unit, onDeleteFile: (NativeSettingsFileItem) -> Unit,
-    onTerminal: () -> Unit, onPackages: () -> Unit, onPython: () -> Unit,
+    onPackages: () -> Unit, onPython: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
     onCleanupStorage: () -> Unit, onAbout: () -> Unit, modifier: Modifier = Modifier
 ) {
@@ -256,36 +219,18 @@ private fun SettingsContent(
                 }
                 ToggleRow("符號快捷列", "顯示常用 Python 符號選擇列；不是 Android 輸入法開關。", symbolBar, onSymbolBar)
             }
-            "工作區與檔案" -> {
-                Section("目前工作區")
-                Hint("管理工作區中的 Python 檔案。切換檔案前會先保存編輯內容；最後一個檔案受到保護。")
-                Action("開啟終端機", "直接使用工作區的原生終端機", onTerminal)
-                Action("新增 Python 檔案", "建立新的 .py 檔案", onCreateFile)
-                files.forEach { file ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(file.name, color = if (file.id == activeFileId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                            if (file.id == activeFileId) Hint("目前開啟")
-                        }
-                        TextButton(onClick = { onSelectFile(file.id) }) { Text(if (file.id == activeFileId) "目前" else "開啟") }
-                        TextButton(onClick = { onRenameFile(file) }) { Text("改名") }
-                        TextButton(onClick = { onDeleteFile(file) }) { Text("刪除") }
-                    }
-                }
-            }
             "Python 執行環境" -> {
                 Section("Termux 原生執行環境")
                 Hint(runtimeStatus)
                 Action("Python 環境診斷", "檢查 Python、pip 與執行環境狀態", onPython)
-                Action("開啟終端機", "直接執行 pkg、python 與系統命令", onTerminal)
             }
             "套件管理" -> {
                 Section("套件來源與管理")
                 Hint("使用 Termux 官方 ARM64 套件庫與 PyPI。套件安裝、升級、降級及解除安裝由同一套管理流程處理。")
                 Action("開啟套件管理器", "搜尋、安裝及管理 Python 套件", onPackages)
             }
-            "儲存空間" -> {
-                Section("儲存空間管理")
+            "暫存清理" -> {
+                Section("安全清理暫存與快取")
                 Hint("查看工作區與執行環境的空間使用情況。暫存檔、建置殘留與 wheel 快取應分開管理，避免誤刪已安裝套件。")
                 Action("清理暫存與快取", "回收 pip／PyPI、APT、建置暫存及應用程式快取；保留已安裝套件、程式碼與備份", onCleanupStorage, enabled = !storageCleanupBusy)
                 if (storageCleanupBusy) {
