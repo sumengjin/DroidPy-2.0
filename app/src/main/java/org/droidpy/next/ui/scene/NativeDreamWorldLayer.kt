@@ -74,6 +74,13 @@ internal class NativeDreamWorldLayer {
         Matrix.perspectiveM(projection, 0, 43f, aspect, 0.1f, 80f)
         Matrix.setLookAtM(view, 0, 0f, 4.2f, 13.5f, 0f, 1.1f, 0f, 0f, 1f, 0f)
         Matrix.multiplyMM(mvp, 0, projection, 0, view, 0)
+        // The full-screen atmosphere pass runs first. Start a fresh depth pass
+        // so its screen-space quad cannot occlude every perspective 3D vertex.
+        GLES20.glDepthMask(true)
+        GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
         GLES20.glUseProgram(program)
         GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvp, 0)
         GLES20.glUniform1f(timeHandle, elapsed)
@@ -92,6 +99,7 @@ internal class NativeDreamWorldLayer {
         GLES20.glDisableVertexAttribArray(color)
         GLES20.glDisableVertexAttribArray(wind)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthMask(true)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
     }
