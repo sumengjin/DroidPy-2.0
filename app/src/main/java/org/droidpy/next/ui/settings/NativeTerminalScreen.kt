@@ -630,17 +630,10 @@ fun NativeTerminalScreen(
             val hasGlyph = runCatching { textPaint?.hasGlyph(glyph) }.getOrNull()
             "${glyph}(U+${cp.toString(16).uppercase(Locale.US)}):measured=${measured};cells=${cells};cellTarget=${expectedCellWidth};scaleToCell=${scaleToCell};${boundsText};hasGlyph=${hasGlyph}"
         }
-        fun rendererMetric(fieldName: String): String = runCatching {
-            var type: Class<*>? = view.mRenderer?.javaClass
-            var found: java.lang.reflect.Field? = null
-            while (type != null && found == null) {
-                found = type.declaredFields.firstOrNull { it.name == fieldName }
-                type = type.superclass
-            }
-            val field = found ?: return@runCatching "unavailable:NoSuchField"
-            field.isAccessible = true
-            field.get(view.mRenderer)?.toString() ?: "null"
-        }.getOrElse { "unavailable:${it.javaClass.simpleName}" }
+        // Use Termux's public metric accessors. Private field names are changed by R8
+        // in release builds, so reflection against mFontWidth/mFontLineSpacing is unreliable.
+        val rendererFontWidth = runCatching { view.mRenderer?.getFontWidth() }.getOrNull()
+        val rendererLineSpacing = runCatching { view.mRenderer?.getFontLineSpacing() }.getOrNull()
         // R8 can rename Termux renderer fields in release builds. Record only
         // primitive numeric fields so the real cell metrics remain inspectable
         // without dumping renderer objects or unrelated application data.
@@ -680,8 +673,8 @@ fun NativeTerminalScreen(
         val diagnostic = "stage=apply; view=${view.width}x${view.height}; fontSource=${fontSource}; rendererClass=${renderer?.javaClass?.name}; " +
             "rendererTypeface=${rendererTypeface}; paintTypeface=${paintTypeface}; " +
             "requestedTypeface=${terminalTypeface}; rendererMatch=${rendererTypeface == terminalTypeface}; " +
-            "paintMatch=${paintTypeface == terminalTypeface}; rendererFontWidth=${rendererMetric("mFontWidth")}; " +
-            "rendererLineSpacing=${rendererMetric("mFontLineSpacing")}; rendererAscent=${rendererMetric("mFontAscent")}; " +
+            "paintMatch=${paintTypeface == terminalTypeface}; rendererFontWidth=${rendererFontWidth}; " +
+            "rendererLineSpacing=${rendererLineSpacing}; " +
             "rendererNumericFields=[$rendererNumericFields]; baseCellWidth=${baseCellWidth}; " +
             "$metricSummary; glyphs=[$glyphs]; candidates=[$candidateWidths]"
         android.util.Log.i("DroidPyFont", diagnostic)
