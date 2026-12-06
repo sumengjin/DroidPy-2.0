@@ -954,15 +954,15 @@ private fun WorkspaceFoundation(
             saveScope.launch {
                 try {
                     termuxRuntimeManager.gateway.post("/stop")
-                    terminal += "\n[DroidPy] 已送出停止要求。\n"
+                    terminal += "\nDroidPy 已送出停止要求。\n"
                 } catch (error: Exception) {
-                    terminal += "\n[DroidPy] 停止失敗：${error.message}\n"
+                    terminal += "\nDroidPy 停止失敗：${error.message}\n"
                 }
             }
         } else {
             val draft = autosaveDraft
             if (draft == null || !runtimeReady) {
-                terminal += "\n[DroidPy] Termux 尚未就緒，無法執行。\n"
+                terminal += "\nDroidPy Termux 尚未就緒，無法執行。\n"
             } else {
                 Log.i("DroidPyInit", "Run tapped; checking Python health")
                 saveScope.launch {
@@ -975,13 +975,13 @@ private fun WorkspaceFoundation(
                         pendingRunAfterInitialization = true
                         showEditor = false
                         Log.i("DroidPyInit", "Python unavailable; pending run enabled and switching to native terminal")
-                        if (health == null) terminal += "\n[DroidPy] 無法確認 Python 環境，請在終端機完成初始化後再執行。\n"
+                        if (health == null) terminal += "\nDroidPy 無法確認 Python 環境，請在終端機完成初始化後再執行。\n"
                         return@launch
                     }
                     isRunning = true
                     isPaused = false
                     showEditor = false
-                    terminal += "\n[DroidPy] ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} 正在執行 ${draft.fileName}…\n"
+                    terminal += "\nDroidPy ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} 正在執行 ${draft.fileName}…\n"
                     try {
                         val saved = withContext(Dispatchers.IO) {
                             workspaceSession.saveDraft(draft, System.currentTimeMillis())
@@ -1008,9 +1008,9 @@ private fun WorkspaceFoundation(
                             0 -> "程式執行完成"
                             else -> "程式執行失敗（exit code $exitCode）"
                         }
-                        terminal += "\n[DroidPy] ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} $resultLabel\n"
+                        terminal += "\nDroidPy ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} $resultLabel\n"
                     } catch (error: Exception) {
-                        terminal += "\n[DroidPy] 執行失敗：${error.message ?: error.javaClass.simpleName}\n"
+                        terminal += "\nDroidPy 執行失敗：${error.message ?: error.javaClass.simpleName}\n"
                     } finally {
                         isRunning = false
                         isPaused = false
@@ -1027,9 +1027,9 @@ private fun WorkspaceFoundation(
                     if (nextPaused) "/pause" else "/resume"
                 )
                 isPaused = nextPaused
-                terminal += if (nextPaused) "\n[DroidPy] 已暫停執行。\n" else "\n[DroidPy] 已繼續執行。\n"
+                terminal += if (nextPaused) "\nDroidPy 已暫停執行。\n" else "\nDroidPy 已繼續執行。\n"
             } catch (error: Exception) {
-                terminal += "\n[DroidPy] 暫停／繼續失敗：${error.message}\n"
+                terminal += "\nDroidPy 暫停／繼續失敗：${error.message}\n"
             }
         }
     }
@@ -1514,7 +1514,7 @@ private fun WorkspaceFoundation(
             workspaceDir = termuxRuntimeManager.workspaceDir,
             onClose = { showCrawlerBrowser = false },
             onCookiesCaptured = { count, host ->
-                terminal = (terminal + "\n[DroidPy] 已擷取 $count 筆 Cookie（$host），cookies.json 已保存至 Termux 工作目錄。\n").takeLast(120000)
+                terminal = (terminal + "\nDroidPy 已擷取 $count 筆 Cookie（$host），cookies.json 已保存至 Termux 工作目錄。\n").takeLast(120000)
                 showEditor = true
             },
             modifier = Modifier.fillMaxSize()
