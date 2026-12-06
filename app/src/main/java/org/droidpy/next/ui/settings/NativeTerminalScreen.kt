@@ -937,8 +937,10 @@ fun NativeTerminalScreen(
                 // is not proof that a previous install completed or that pip still works.
                 val pythonMarker = java.io.File(context.filesDir, "usr/var/lib/droidpy/python-initialized")
                 val setupCheck = java.io.File(context.filesDir, "usr/var/lib/droidpy/python-setup-check")
+                // Remove stale markers so a failed repair can never masquerade as ready.
+                pythonMarker.delete()
                 setupCheck.delete()
-                val command = "mkdir -p \"\$PREFIX/var/lib/droidpy\" && if python -m pip --version >/dev/null 2>&1; then touch \"\$PREFIX/var/lib/droidpy/python-initialized\" && echo '[DroidPy] Python 與 pip 已就緒。'; else echo '[DroidPy] 首次初始化 Python 與 pip…' && pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && touch \"\$PREFIX/var/lib/droidpy/python-initialized\" && echo '[DroidPy] Python 與 pip 初始化完成。'; fi && touch \"\$PREFIX/var/lib/droidpy/python-setup-check\""
+                val command = "mkdir -p \"\$PREFIX/var/lib/droidpy\"; if python -m pip --version >/dev/null 2>&1; then touch \"\$PREFIX/var/lib/droidpy/python-initialized\" && echo '[DroidPy] Python 與 pip 已就緒。'; else echo '[DroidPy] 首次初始化 Python 與 pip…'; pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && touch \"\$PREFIX/var/lib/droidpy/python-initialized\" && echo '[DroidPy] Python 與 pip 初始化完成。'; fi; touch \"\$PREFIX/var/lib/droidpy/python-setup-check\""
                 val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
                 activeSession.write(bytes, 0, bytes.size)
 
