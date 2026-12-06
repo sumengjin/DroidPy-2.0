@@ -28,6 +28,7 @@ internal class NativeDreamWorldLayer {
     private var color = -1
     private var wind = -1
     private var timeHandle = -1
+    private var seasonHandle = -1
     private var mvpHandle = -1
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
@@ -64,6 +65,7 @@ internal class NativeDreamWorldLayer {
         color = GLES20.glGetAttribLocation(program, "aColor")
         wind = GLES20.glGetAttribLocation(program, "aWind")
         timeHandle = GLES20.glGetUniformLocation(program, "uTime")
+        seasonHandle = GLES20.glGetUniformLocation(program, "uSeason")
         mvpHandle = GLES20.glGetUniformLocation(program, "uMvp")
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
@@ -86,6 +88,7 @@ internal class NativeDreamWorldLayer {
         GLES20.glUseProgram(program)
         GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvp, 0)
         GLES20.glUniform1f(timeHandle, elapsed)
+        GLES20.glUniform1f(seasonHandle, season.coerceIn(1, 4).toFloat())
         val strideBytes = STRIDE * 4
         buffer.position(0)
         GLES20.glEnableVertexAttribArray(position)
@@ -127,11 +130,20 @@ internal class NativeDreamWorldLayer {
     }
 
     private fun tree(x: Float, y: Float, z: Float, h: Float, radius: Float) {
-        cylinder(x, y, z, radius * 0.16f, h * 0.56f, 0.24f, 0.16f, 0.20f)
-        val crownY = y + h * 0.62f
-        sphere(x, crownY, z, radius, h * 0.30f, radius * 0.78f, 0.22f, 0.30f, 0.34f, 0.85f)
-        sphere(x - radius * 0.42f, crownY - h * 0.06f, z + 0.08f, radius * 0.68f, h * 0.23f, radius * 0.62f, 0.31f, 0.35f, 0.43f, 0.9f)
-        sphere(x + radius * 0.40f, crownY - h * 0.02f, z - 0.05f, radius * 0.70f, h * 0.24f, radius * 0.64f, 0.38f, 0.34f, 0.47f, 0.95f)
+        // Angular, layered crowns evoke late-90s real-time 3D art rather than
+        // smooth toy-like spheres. Separate overlapping facets create depth.
+        cylinder(x, y, z, radius * 0.13f, h * 0.62f, 0.29f, 0.18f, 0.16f)
+        val crownY = y + h * 0.38f
+        cone(x, crownY, z, radius * 0.86f, h * 0.48f, 0.22f, 0.39f, 0.29f)
+        cone(x - radius * 0.42f, crownY + h * 0.10f, z + radius * 0.12f,
+            radius * 0.57f, h * 0.38f, 0.31f, 0.46f, 0.34f)
+        cone(x + radius * 0.40f, crownY + h * 0.08f, z - radius * 0.14f,
+            radius * 0.60f, h * 0.40f, 0.27f, 0.42f, 0.33f)
+        // A few angular outer clusters break the silhouette without excess draw calls.
+        sphere(x - radius * 0.53f, crownY + h * 0.20f, z + radius * 0.08f,
+            radius * 0.34f, h * 0.19f, radius * 0.35f, 0.35f, 0.49f, 0.37f, 0.9f)
+        sphere(x + radius * 0.51f, crownY + h * 0.17f, z - radius * 0.09f,
+            radius * 0.32f, h * 0.18f, radius * 0.34f, 0.32f, 0.45f, 0.34f, 0.9f)
     }
 
     private fun shrub(x: Float, y: Float, z: Float, r: Float) {
@@ -144,7 +156,7 @@ internal class NativeDreamWorldLayer {
     }
 
     private fun cone(cx: Float, baseY: Float, cz: Float, radius: Float, height: Float, r: Float, g: Float, b: Float) {
-        val sides = 18
+        val sides = 8
         for (i in 0 until sides) {
             val a = i * 6.2831853f / sides
             val n = (i + 1) * 6.2831853f / sides
@@ -257,19 +269,33 @@ internal class NativeDreamWorldLayer {
             uniform mat4 uMvp;
             uniform float uTime;
             varying vec3 vColor;
+            varying float vFoliage;
+            uniform float uSeason;
             void main() {
                 vec3 p = aPosition;
                 p.x += sin(uTime * 0.72 + aPosition.x * 1.7 + aPosition.z) * aWind * 0.12;
                 p.z += cos(uTime * 0.51 + aPosition.x) * aWind * 0.035;
                 vColor = aColor * (0.92 + 0.08 * sin(aPosition.y * 2.0));
+                vFoliage = aWind;
                 gl_Position = uMvp * vec4(p, 1.0);
             }
         """
         const val FRAGMENT = """
             precision mediump float;
             varying vec3 vColor;
+            varying float vFoliage;
+            uniform float uSeason;
             void main() {
-                gl_FragColor = vec4(vColor, 0.96);
+                vec3 foliage = vColor;
+                vec3 spring = vec3(0.56, 0.39, 0.48);
+                vec3 summer = vec3(0.24, 0.43, 0.29);
+                vec3 autumn = vec3(0.62, 0.34, 0.16);
+                vec3 winter = vec3(0.34, 0.39, 0.46);
+                vec3 seasonal = uSeason < 1.5 ? spring :
+                                uSeason < 2.5 ? summer :
+                                uSeason < 3.5 ? autumn : winter;
+                foliage = mix(foliage, seasonal * (0.82 + vColor.g * 0.42), clamp(vFoliage, 0.0, 1.0));
+                gl_FragColor = vec4(foliage, 0.96);
             }
         """
     }
