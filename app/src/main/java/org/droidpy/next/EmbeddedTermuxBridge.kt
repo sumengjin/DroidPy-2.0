@@ -2636,13 +2636,15 @@ def clipboard_set(text):
                         val safePkgName = Regex("""^[A-Za-z0-9][A-Za-z0-9+.-]*$""")
                         var invalidPkgEntries = 0
                         val arrK = manifest.optJSONArray("pkgPackages")
-                        if (pkgInventory.complete && arrK != null) {
+                        if (arrK != null) {
                             for (i in 0 until arrK.length()) {
                                 val v = arrK.optString(i, "").trim()
                                 if (v.isNotEmpty()) {
                                     if (!safePkgName.matches(v)) {
                                         invalidPkgEntries++
-                                    } else if (v !in currentPkgs && v !in needPkgs) {
+                                    } else if ((!pkgInventory.complete || v !in currentPkgs) && v !in needPkgs) {
+                                        // An incomplete dpkg inventory cannot prove that a saved package is installed.
+                                        // Reinstall the saved package rather than silently skipping it.
                                         needPkgs.add(v)
                                     }
                                 }
