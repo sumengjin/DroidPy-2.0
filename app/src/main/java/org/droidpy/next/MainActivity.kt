@@ -1,6 +1,7 @@
 package org.droidpy.next
 
 import android.os.Bundle
+import android.util.Log
 import android.os.SystemClock
 import android.content.Context
 import android.content.pm.PackageManager
@@ -981,13 +982,17 @@ private fun WorkspaceFoundation(
             if (draft == null || termuxBridge == null) {
                 terminal += "\n[DroidPy] Termux 尚未就緒，無法執行。\n"
             } else {
+                Log.i("DroidPyInit", "Run tapped; checking Python health")
                 saveScope.launch {
                     val health = runCatching {
                         fetchNativePythonHealth(termuxRuntimeManager.endpoint, termuxRuntimeManager.token)
                     }.getOrNull()
-                    if (health?.optBoolean("hasPython") != true) {
+                    val hasPython = health?.optBoolean("hasPython") == true
+                    Log.i("DroidPyInit", "Run health check complete hasResponse=${health != null} hasPython=$hasPython")
+                    if (!hasPython) {
                         pendingRunAfterInitialization = true
                         showEditor = false
+                        Log.i("DroidPyInit", "Python unavailable; pending run enabled and switching to native terminal")
                         if (health == null) terminal += "\n[DroidPy] 無法確認 Python 環境，請在終端機完成初始化後再執行。\n"
                         return@launch
                     }
