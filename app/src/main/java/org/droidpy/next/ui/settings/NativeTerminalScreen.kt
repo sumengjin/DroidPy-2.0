@@ -1,5 +1,6 @@
 package org.droidpy.next.ui.settings
 
+import android.util.Log
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -1063,6 +1064,7 @@ fun NativeTerminalScreen(
     }
 
     LaunchedEffect(session, initializePythonOnDemand) {
+        Log.i("DroidPyInit", "Terminal init effect started requested=$initializePythonOnDemand sessionReady=${session != null}")
         val activeSession = session ?: return@LaunchedEffect
         while (true) {
             val pid = activeSession.getPid()
@@ -1074,6 +1076,7 @@ fun NativeTerminalScreen(
                 try {
                     val health = fetchPythonHealth(endpoint, token)
                     pythonConnected = health.optBoolean("hasPython") && activeSession.getPid() > 0
+                    Log.i("DroidPyInit", "Terminal health check hasPython=${health.optBoolean("hasPython")} connected=$pythonConnected requested=$initializePythonOnDemand pid=${activeSession.getPid()}")
                     if (pythonConnected) {
                         val backup = fetchPackageBackupStatus(endpoint, token)
                         val missingPip = backup.optJSONArray("missingPipPackages")?.length() ?: 0
@@ -1092,6 +1095,7 @@ fun NativeTerminalScreen(
                         } else if (complete) runCatching { savePackageBackupSnapshot(endpoint, token) }
                         onPythonInitialized()
                     } else if (initializePythonOnDemand && !pythonInitializeBusy) {
+                        Log.i("DroidPyInit", "Starting Python initialization in attached native PTY")
                         pythonInitializeBusy = true
                         onRequestTerminal()
                         try {
@@ -1100,6 +1104,7 @@ fun NativeTerminalScreen(
                             val promptGenerationBefore = nativePromptGeneration
                             val initializationCommand = "pkg update -y && pkg install -y --no-install-recommends python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; droidpy_init_status=\$?; if [ \"\$droidpy_init_status\" -ne 0 ]; then printf '\\n--- DroidPy APT diagnostics ---\\n'; apt-get check 2>&1; printf '\\n--- APT candidate versions ---\\n'; apt-cache policy python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo; printf '\\n--- Installed package records ---\\n'; dpkg-query -W python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo 2>&1; printf '\\n--- Configured repositories ---\\n'; cat \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list 2>&1; fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\n"
                             val commandBytes = initializationCommand.toByteArray(Charsets.UTF_8)
+                            Log.i("DroidPyInit", "Writing initialization command to native PTY bytes=${commandBytes.size} pid=${activeSession.getPid()}")
                             activeSession.write(commandBytes, 0, commandBytes.size)
                             var promptWaitMs = 0
                             while (nativePromptGeneration == promptGenerationBefore &&
@@ -1112,11 +1117,13 @@ fun NativeTerminalScreen(
                                 error("等待 Termux Shell 完成初始化逾時；PTY 仍保留，沒有啟動第二個輸出程序")
                             }
                             val exitCode = nativePromptExitCode
+                            Log.i("DroidPyInit", "Native PTY prompt received exitCode=$exitCode")
                             val initialized = fetchPythonHealth(endpoint, token)
                             pythonConnected = exitCode == 0 && initialized.optBoolean("hasPython") && activeSession.getPid() > 0
                             if (!pythonConnected) error("初始化未完成（exit code $exitCode）")
                             onPythonInitialized()
                         } catch (error: Exception) {
+                            Log.e("DroidPyInit", "Python initialization failed", error)
                             pythonConnected = false
                             errorText = "Python 初始化失敗：" + (error.message ?: error.javaClass.simpleName)
                         } finally { pythonInitializeBusy = false }
