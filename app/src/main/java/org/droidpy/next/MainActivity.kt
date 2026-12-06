@@ -1309,22 +1309,20 @@ private fun WorkspaceFoundation(
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    if (isWide) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            if (isRunning) {
-                                TextButton(onClick = onPauseOrResumeScript,
-                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isPaused) "繼續" else "暫停", color = topNavigationUnselected, maxLines = 1) }
-                                }
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (isRunning) {
+                            TextButton(onClick = onPauseOrResumeScript,
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isPaused) "繼續" else "暫停", color = topNavigationUnselected, maxLines = 1) }
                             }
-                            TextButton(
-                                enabled = isRunning || source.isNotBlank(),
-                                onClick = onRunOrStopScript,
-                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else "執行", color = topNavigationUnselected, fontWeight = FontWeight.SemiBold, maxLines = 1) }
-                            }
+                        }
+                        TextButton(
+                            enabled = isRunning || source.isNotBlank(),
+                            onClick = onRunOrStopScript,
+                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else "執行", color = topNavigationUnselected, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                         }
                     }
                 }
@@ -1347,7 +1345,7 @@ private fun WorkspaceFoundation(
                             toolbarIconTint = terminalColors.onSurfaceVariant,
                             isScriptRunning = isRunning,
                             isScriptPaused = isPaused,
-                            showExecutionControls = !isWide,
+                            showExecutionControls = false,
                             onRunOrStopScript = onRunOrStopScript,
                             onPauseOrResumeScript = onPauseOrResumeScript,
                             onSave = { openSaveDialog() },
@@ -1368,7 +1366,7 @@ private fun WorkspaceFoundation(
                             isScriptPaused = isPaused,
                             onRunOrStopScript = onRunOrStopScript,
                             onPauseOrResumeScript = onPauseOrResumeScript,
-                            showExecutionControls = !isWide,
+                            showExecutionControls = false,
                             modifier = Modifier.fillMaxSize()
                         )
                         }
