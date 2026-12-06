@@ -587,9 +587,6 @@ fun NativeTerminalScreen(
         .toInt().coerceAtLeast(1)
     fun applyTerminalTypography(view: TerminalView?) {
         view ?: return
-        // Inspect both the renderer's configured typeface and the Paint that actually
-        // reaches Canvas.drawText(). A matching mTypeface alone is not proof that the
-        // active Paint uses it.
         fun rendererFields(): Pair<android.graphics.Typeface?, android.graphics.Paint?> =
             runCatching {
                 val renderer = view.mRenderer ?: return@runCatching null to null
@@ -603,44 +600,54 @@ fun NativeTerminalScreen(
                     (paintField.get(renderer) as? android.graphics.Paint)
             }.getOrElse { null to null }
 
-        if (rendererFields().first != terminalTypeface) {
-            view.setTypeface(terminalTypeface)
-        }
+        if (rendererFields().first != terminalTypeface) view.setTypeface(terminalTypeface)
         val (rendererTypeface, textPaint) = rendererFields()
         val paintTypeface = textPaint?.typeface
-        val paintLatinWidth = textPaint?.measureText("ABCabc0123")
-        val paintCjkWidth = textPaint?.measureText("中文測試")
-        val cjkGlyphChecks = listOf('中', '文', '測', '試').joinToString(",") { character ->
-            "$character:${runCatching { textPaint?.hasGlyph(character.toString()) }.getOrNull()}"
+        val metrics = textPaint?.fontMetrics
+        val metricSummary = if (metrics == null || textPaint == null) {
+            "paintMetrics=unavailable"
+        } else {
+            "textSizePx=${textPaint.textSize}; textScaleX=${textPaint.textScaleX}; " +
+                "fontSpacing=${textPaint.fontSpacing}; top=${metrics.top}; ascent=${metrics.ascent}; " +
+                "descent=${metrics.descent}; bottom=${metrics.bottom}; leading=${metrics.leading}"
         }
+        val glyphs = listOf("中", "文", "測", "試", "國", "A", "W", "i", " ").joinToString(";") { glyph ->
+            val cp = glyph.codePointAt(0)
+            val measured = runCatching { textPaint?.measureText(glyph) }.getOrNull()
+            val hasGlyph = runCatching { textPaint?.hasGlyph(glyph) }.getOrNull()
+            "${glyph}(U+${cp.toString(16).uppercase(Locale.US)}):width=${measured};cells=${WcWidth.width(cp)};hasGlyph=${hasGlyph}"
+        }
+        fun rendererMetric(fieldName: String): String = runCatching {
+            val renderer = view.mRenderer ?: return@runCatching "renderer-null"
+            val field = renderer.javaClass.getDeclaredField(fieldName).apply { isAccessible = true }
+            field.get(renderer)?.toString() ?: "null"
+        }.getOrElse { "unavailable:${it.javaClass.simpleName}" }
         val candidateWidths = listOf(
-            "themeTextView" to terminalTypeface,
+            "requested" to terminalTypeface,
             "default" to android.graphics.Typeface.DEFAULT,
             "sans-serif" to android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL),
             "system-ui" to android.graphics.Typeface.create("system-ui", android.graphics.Typeface.NORMAL),
             "monospace" to android.graphics.Typeface.MONOSPACE
         ).joinToString(";") { (name, typeface) ->
-            val candidatePaint = android.graphics.Paint(textPaint ?: android.graphics.Paint()).apply {
-                this.typeface = typeface
-            }
-            // Narrow/wide pairs reveal whether a supposedly system font is being
-            // resolved as a true proportional face; the old ABC-only probe could
-            // accidentally report nearly identical totals for different families.
-            "$name=i:${candidatePaint.measureText("iiiiiiiiii")},W:${candidatePaint.measureText("WWWWWWWWWW")},CJK:${candidatePaint.measureText("中文測試")}"
+            val paint = android.graphics.Paint(textPaint ?: android.graphics.Paint()).apply { this.typeface = typeface }
+            "$name:i=${paint.measureText("iiiiiiiiii")};W=${paint.measureText("WWWWWWWWWW")};" +
+                "CJK=${paint.measureText("中文測試")};family=${typeface.familyName};style=${typeface.style}"
         }
-        android.util.Log.i(
-            "DroidPyFont",
-            "renderer=${rendererTypeface}; paint=${paintTypeface}; requested=${terminalTypeface}; " +
-                "rendererMatch=${rendererTypeface == terminalTypeface}; " +
-                "paintMatch=${paintTypeface == terminalTypeface}; " +
-                "latinWidth=${paintLatinWidth}; cjkWidth=${paintCjkWidth}; " +
-                "cjkGlyphs=[${cjkGlyphChecks}]; candidates=[${candidateWidths}]"
-        )
+        val renderer = view.mRenderer
+        val diagnostic = "stage=apply; view=${view.width}x${view.height}; rendererClass=${renderer?.javaClass?.name}; " +
+            "rendererTypeface=${rendererTypeface}; paintTypeface=${paintTypeface}; " +
+            "requestedTypeface=${terminalTypeface}; rendererMatch=${rendererTypeface == terminalTypeface}; " +
+            "paintMatch=${paintTypeface == terminalTypeface}; rendererFontWidth=${rendererMetric("mFontWidth")}; " +
+            "rendererLineSpacing=${rendererMetric("mFontLineSpacing")}; rendererAscent=${rendererMetric("mFontAscent")}; " +
+            "$metricSummary; glyphs=[$glyphs]; candidates=[$candidateWidths]"
+        android.util.Log.i("DroidPyFont", diagnostic)
+        // Also persist in DroidPy's own native log so users do not need a separate
+        // Android Logcat filter to provide font diagnostics.
+        terminalHost.logDiagnostic("DroidPyFont", diagnostic)
         if (rendererTypeface != terminalTypeface || paintTypeface != terminalTypeface) {
-            android.util.Log.e(
-                "DroidPyFont",
-                "PTY Canvas Paint does not hold the requested Android system typeface"
-            )
+            val warning = "PTY renderer/Canvas Paint does not hold the requested system typeface"
+            android.util.Log.e("DroidPyFont", warning)
+            terminalHost.logDiagnostic("DroidPyFont", "WARNING: $warning")
         }
     }
     val terminalForeground = MaterialTheme.colorScheme.onBackground
@@ -806,8 +813,18 @@ fun NativeTerminalScreen(
                 }
             }
             override fun onSessionFinished(finishedSession: TerminalSession) {
-                pythonConnected = false
+                // A dead interactive shell does not mean the Python installation is gone.
+                // Re-check the interpreter independently from the PTY lifecycle.
                 status = endedLabel
+                scope.launch {
+                    val health = runCatching { runtimeGateway.pythonHealth() }.getOrNull()
+                    pythonConnected = health?.optBoolean("hasPython") == true
+                    terminalHost.logDiagnostic(
+                        "PythonStatus",
+                        "Terminal shell ended; pythonReady=$pythonConnected; " +
+                            "healthResponse=${health != null}; shellPid=${finishedSession.getPid()}"
+                    )
+                }
             }
             override fun onCopyTextToClipboard(session: TerminalSession, text: String) {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -932,7 +949,14 @@ fun NativeTerminalScreen(
                 status = runningLabel
                 try {
                     val health = runtimeGateway.pythonHealth()
-                    pythonConnected = health.optBoolean("hasPython") && activeSession.getPid() > 0
+                    // Python readiness is determined by the interpreter health probe.
+                    // The terminal shell PID is a separate lifecycle signal.
+                    pythonConnected = health.optBoolean("hasPython")
+                    terminalHost.logDiagnostic(
+                        "PythonStatus",
+                        "Startup health: pythonReady=$pythonConnected; pythonVersion=${health.optString("pythonVersion")}; " +
+                            "shellPid=${activeSession.getPid()}; requested=$initializePythonOnDemand"
+                    )
                     Log.i("DroidPyInit", "Terminal health check hasPython=${health.optBoolean("hasPython")} connected=$pythonConnected requested=$initializePythonOnDemand pid=${activeSession.getPid()}")
                     suspend fun inspectBackupAndPrompt(): Boolean {
                         val backup = try {
@@ -1081,8 +1105,16 @@ fun NativeTerminalScreen(
                                 "Post-init health: hasPython=${initialized.optBoolean("hasPython")}; " +
                                     "shellPid=${activeSession.getPid()}; healthPayload=${initialized}"
                             )
-                            pythonConnected = exitCode == 0 && initialized.optBoolean("hasPython") && activeSession.getPid() > 0
-                            if (!pythonConnected) error("初始化未完成（exit code $exitCode）")
+                            // Do not couple Python readiness to the interactive shell PID.
+                            // The health endpoint verifies the marker, dpkg state and a real interpreter launch.
+                            pythonConnected = initialized.optBoolean("hasPython")
+                            terminalHost.logDiagnostic(
+                                "PythonStatus",
+                                "Initialization result: exitCode=$exitCode; pythonReady=$pythonConnected; " +
+                                    "pythonVersion=${initialized.optString("pythonVersion")}; " +
+                                    "shellPid=${activeSession.getPid()}; shellAlive=${activeSession.getPid() > 0}"
+                            )
+                            if (exitCode != 0 || !pythonConnected) error("初始化未完成（exit code $exitCode）")
                             terminalHost.logDiagnostic("Init", "Python initialization succeeded")
                             if (!inspectBackupAndPrompt()) onPythonInitialized()
                         } catch (error: Exception) {
