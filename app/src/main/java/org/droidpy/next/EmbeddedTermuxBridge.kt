@@ -3865,7 +3865,7 @@ def clipboard_set(text):
         if (!reserved) {
             try {
                 sendHeaders()
-                sendEvent("stdout", "[DroidPy] 另一個 Termux 工作仍在執行，已拒絕這次操作。\n")
+                // Keep the overlap guard silent in the terminal UI; the native log records the rejection.
             } catch (_: Exception) {
             }
             sendDone(1)
@@ -4139,7 +4139,7 @@ def clipboard_set(text):
                 "Content-Type: application/x-ndjson; charset=utf-8\r\n" +
                 "Connection: close\r\n\r\n"
             val output = JSONObject().put("type", "stdout")
-                .put("data", "[DroidPy] 另一個 Termux 工作仍在執行，已拒絕這次操作，避免覆寫正在使用的檔案。\n")
+                .put("data", "")
                 .toString() + "\n"
             val done = JSONObject().put("type", "done").put("exitCode", 1).put("durationMs", 0).toString() + "\n"
             try {
