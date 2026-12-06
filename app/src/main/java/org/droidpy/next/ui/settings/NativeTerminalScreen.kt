@@ -842,6 +842,8 @@ fun NativeTerminalScreen(
     var displayedScriptDurationMs by remember { mutableStateOf<Long?>(null) }
     var elapsedClockMs by remember { mutableStateOf(0L) }
     var terminalCommandStartedAtMs by remember { mutableStateOf<Long?>(null) }
+    var nativePromptGeneration by remember(bridge) { mutableStateOf(0L) }
+    var nativePromptExitCode by remember(bridge) { mutableStateOf(-1) }
     var terminalCommandDurationMs by remember { mutableStateOf<Long?>(null) }
     var terminalCommandElapsedMs by remember { mutableStateOf(0L) }
     LaunchedEffect(terminalCommandStartedAtMs) {
@@ -932,7 +934,9 @@ fun NativeTerminalScreen(
             }
             override fun onTitleChanged(changedSession: TerminalSession) {
                 val terminalTitle = changedSession.getTitle().orEmpty()
-                if (terminalTitle == "DROIDPY_PROMPT" || terminalTitle.startsWith("DROIDPY_PROMPT:")) {
+                if (terminalTitle.startsWith("DROIDPY_PROMPT:")) {
+                    nativePromptExitCode = terminalTitle.substringAfterLast(':').toIntOrNull() ?: -1
+                    nativePromptGeneration += 1L
                     terminalCommandStartedAtMs?.let { startedAt ->
                         terminalCommandDurationMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
                     }
@@ -1091,29 +1095,23 @@ fun NativeTerminalScreen(
                         pythonInitializeBusy = true
                         onRequestTerminal()
                         try {
-                            val commandLine = "\r\n$ pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && apt-get --fix-broken install -y && pkg install -y --no-install-recommends python python-pip\r\n"
-                            activeSession.getEmulator()?.let { emulator ->
-                                val bytes = commandLine.toByteArray(Charsets.UTF_8)
-                                emulator.append(bytes, bytes.size)
-                                terminalTranscript = emulator.screen.transcriptText.orEmpty()
-                                terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
-                                terminalViewRef.value?.onScreenUpdated()
+                            // Run initialization inside the exact PTY already attached to TerminalView.
+                            // PROMPT_COMMAND reports completion and the real shell exit code through an OSC title.
+                            val promptGenerationBefore = nativePromptGeneration
+                            val initializationCommand = "pkg update -y && pkg install -y --no-install-recommends python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; droidpy_init_status=\$?; if [ \"\$droidpy_init_status\" -ne 0 ]; then printf '\\n--- DroidPy APT diagnostics ---\\n'; apt-get check 2>&1; printf '\\n--- APT candidate versions ---\\n'; apt-cache policy python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo; printf '\\n--- Installed package records ---\\n'; dpkg-query -W python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo 2>&1; printf '\\n--- Configured repositories ---\\n'; cat \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list 2>&1; fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\n"
+                            val commandBytes = initializationCommand.toByteArray(Charsets.UTF_8)
+                            activeSession.write(commandBytes, 0, commandBytes.size)
+                            var promptWaitMs = 0
+                            while (nativePromptGeneration == promptGenerationBefore &&
+                                activeSession.getPid() > 0 && promptWaitMs < 900_000
+                            ) {
+                                delay(50L)
+                                promptWaitMs += 50
                             }
-                            val lineEndingNormalizer = TerminalStreamLineEndingNormalizer()
-                            fun appendInitializationChunk(chunk: String) {
-                                if (chunk.isEmpty()) return
-                                activeSession.getEmulator()?.let { emulator ->
-                                    val bytes = chunk.toByteArray(Charsets.UTF_8)
-                                    emulator.append(bytes, bytes.size)
-                                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
-                                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
-                                    terminalViewRef.value?.onScreenUpdated()
-                                }
+                            if (nativePromptGeneration == promptGenerationBefore) {
+                                error("等待 Termux Shell 完成初始化逾時；PTY 仍保留，沒有啟動第二個輸出程序")
                             }
-                            val exitCode = streamTerminalInitialization(endpoint, token) { chunk ->
-                                appendInitializationChunk(lineEndingNormalizer.normalize(chunk))
-                            }
-                            appendInitializationChunk(lineEndingNormalizer.finish())
+                            val exitCode = nativePromptExitCode
                             val initialized = fetchPythonHealth(endpoint, token)
                             pythonConnected = exitCode == 0 && initialized.optBoolean("hasPython") && activeSession.getPid() > 0
                             if (!pythonConnected) error("初始化未完成（exit code $exitCode）")
