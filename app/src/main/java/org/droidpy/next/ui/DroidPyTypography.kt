@@ -1,5 +1,6 @@
 package org.droidpy.next.ui
 
+import android.content.Context
 import android.graphics.Typeface
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.FontFamily
@@ -35,7 +36,17 @@ object DroidPyTypography {
     // A terminal is a fixed-cell grid, not a prose surface. Keep Latin glyphs
     // monospaced so narrow and wide letters cannot create visual gaps between cells.
     // Android supplies the device's CJK fallback for Chinese glyphs.
-    fun resolveTerminalTypeface(): Typeface = Typeface.MONOSPACE
+    /**
+     * Load the bundled Traditional Chinese terminal face. Sarasa Term uses a
+     * true two-cell CJK design alongside one-cell Latin glyphs, so Termux's
+     * existing WcWidth grid no longer has to horizontally stretch fallback glyphs.
+     * Keep the system monospace fallback for local/debug builds where CI assets
+     * have not been provisioned.
+     */
+    fun resolveTerminalTypeface(context: Context): Typeface =
+        runCatching {
+            Typeface.createFromAsset(context.assets, "fonts/SarasaTermTC-Regular.ttf")
+        }.getOrElse { Typeface.MONOSPACE }
 
     val terminalFamily: FontFamily = FontFamily.Monospace
 
