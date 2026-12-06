@@ -768,6 +768,15 @@ fun NativeTerminalScreen(
             scriptStartedAtMs = null
         }
     }
+    val visibleScriptDurationMs = if (scriptStartedAtMs != null) elapsedClockMs else displayedScriptDurationMs
+    val visibleTerminalCommandDurationMs = if (scriptStartedAtMs != null) null
+        else terminalCommandStartedAtMs?.let { terminalCommandElapsedMs } ?: terminalCommandDurationMs
+    var errorText by remember(terminalHost) { mutableStateOf<String?>(null) }
+    var showLogsDialog by remember { mutableStateOf(false) }
+    var pythonInitializeBusy by remember(session) { mutableStateOf(false) }
+    var showBackupRestoreDialog by remember { mutableStateOf(false) }
+    var backupRestoreDescription by remember { mutableStateOf("") }
+    var backupRestoreBusy by remember { mutableStateOf(false) }
     // Package restoration is a terminal operation rather than a user Python
     // script, but it participates in both existing elapsed-time systems.
     // The terminal-command clock is closed explicitly when the streamed restore ends.
@@ -780,15 +789,6 @@ fun NativeTerminalScreen(
             }
         }
     }
-    val visibleScriptDurationMs = if (scriptStartedAtMs != null) elapsedClockMs else displayedScriptDurationMs
-    val visibleTerminalCommandDurationMs = if (scriptStartedAtMs != null) null
-        else terminalCommandStartedAtMs?.let { terminalCommandElapsedMs } ?: terminalCommandDurationMs
-    var errorText by remember(terminalHost) { mutableStateOf<String?>(null) }
-    var showLogsDialog by remember { mutableStateOf(false) }
-    var pythonInitializeBusy by remember(session) { mutableStateOf(false) }
-    var showBackupRestoreDialog by remember { mutableStateOf(false) }
-    var backupRestoreDescription by remember { mutableStateOf("") }
-    var backupRestoreBusy by remember { mutableStateOf(false) }
     var backupRestoreResult by remember { mutableStateOf("") }
     var packageOutput by remember { mutableStateOf("") }
     var logContent by remember { mutableStateOf("尚未載入日誌") }
