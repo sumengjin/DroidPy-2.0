@@ -549,6 +549,7 @@ class EmbeddedTermuxBridge(
 
         // Ensure essential APT/dpkg directories exist cleanly inside app filesDir/usr
         listOf(
+            "etc/dpkg/dpkg.cfg.d",
             "etc/apt/apt.conf.d",
             "etc/apt/sources.list.d",
             "etc/apt/preferences.d",
