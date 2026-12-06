@@ -1176,14 +1176,13 @@ fun NativeTerminalScreen(
                             update = { textView ->
                                 textView.setTextColor(transcriptTextColor)
                                 val nextText = terminalStyledTranscript.toNativeSelectableText()
-                                val mustClearSelection = terminalClearGeneration > 0 &&
-                                    textView.getTag(R.id.terminal_clear_generation_tag) != terminalClearGeneration
+                                val mustClearSelection = textView.tag != terminalClearGeneration
                                 if (mustClearSelection ||
                                     (textView.text.toString() != nextText.toString() && !textView.hasSelection())) {
                                     // Streaming normally preserves an active selection. An
                                     // explicit clear must always discard stale selected text.
                                     textView.text = nextText
-                                    textView.setTag(R.id.terminal_clear_generation_tag, terminalClearGeneration)
+                                    textView.tag = terminalClearGeneration
                                 }
                             }
                         )
