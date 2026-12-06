@@ -611,16 +611,54 @@ fun NativeTerminalScreen(
                 "fontSpacing=${textPaint.fontSpacing}; top=${metrics.top}; ascent=${metrics.ascent}; " +
                 "descent=${metrics.descent}; bottom=${metrics.bottom}; leading=${metrics.leading}"
         }
+        val baseCellWidth = runCatching { textPaint?.measureText("W") }.getOrNull() ?: 0f
         val glyphs = listOf("中", "文", "測", "試", "國", "A", "W", "i", " ").joinToString(";") { glyph ->
             val cp = glyph.codePointAt(0)
             val measured = runCatching { textPaint?.measureText(glyph) }.getOrNull()
+            val cells = WcWidth.width(cp)
+            val expectedCellWidth = baseCellWidth * cells
+            val scaleToCell = if (measured != null && measured > 0f) expectedCellWidth / measured else null
+            val bounds = android.graphics.Rect()
+            val boundsText = runCatching {
+                textPaint?.getTextBounds(glyph, 0, glyph.length, bounds)
+                "bounds=${bounds.left},${bounds.top},${bounds.right},${bounds.bottom};ink=${bounds.width()}x${bounds.height()}"
+            }.getOrDefault("bounds=unavailable")
             val hasGlyph = runCatching { textPaint?.hasGlyph(glyph) }.getOrNull()
-            "${glyph}(U+${cp.toString(16).uppercase(Locale.US)}):width=${measured};cells=${WcWidth.width(cp)};hasGlyph=${hasGlyph}"
+            "${glyph}(U+${cp.toString(16).uppercase(Locale.US)}):measured=${measured};cells=${cells};cellTarget=${expectedCellWidth};scaleToCell=${scaleToCell};${boundsText};hasGlyph=${hasGlyph}"
         }
         fun rendererMetric(fieldName: String): String = runCatching {
-            val renderer = view.mRenderer ?: return@runCatching "renderer-null"
-            val field = renderer.javaClass.getDeclaredField(fieldName).apply { isAccessible = true }
-            field.get(renderer)?.toString() ?: "null"
+            var type: Class<*>? = view.mRenderer?.javaClass
+            var found: java.lang.reflect.Field? = null
+            while (type != null && found == null) {
+                found = type.declaredFields.firstOrNull { it.name == fieldName }
+                type = type.superclass
+            }
+            val field = found ?: return@runCatching "unavailable:NoSuchField"
+            field.isAccessible = true
+            field.get(view.mRenderer)?.toString() ?: "null"
+        }.getOrElse { "unavailable:${it.javaClass.simpleName}" }
+        // R8 can rename Termux renderer fields in release builds. Record only
+        // primitive numeric fields so the real cell metrics remain inspectable
+        // without dumping renderer objects or unrelated application data.
+        val rendererNumericFields = runCatching {
+            val values = mutableListOf<String>()
+            var type: Class<*>? = view.mRenderer?.javaClass
+            while (type != null && type != Any::class.java) {
+                type.declaredFields.forEach { field ->
+                    val fieldType = field.type
+                    if (fieldType == java.lang.Float.TYPE || fieldType == java.lang.Double.TYPE ||
+                        fieldType == java.lang.Integer.TYPE || fieldType == java.lang.Long.TYPE ||
+                        Number::class.java.isAssignableFrom(fieldType)
+                    ) {
+                        runCatching {
+                            field.isAccessible = true
+                            values += "${type?.simpleName}.${field.name}=${field.get(view.mRenderer)}"
+                        }
+                    }
+                }
+                type = type.superclass
+            }
+            values.joinToString(",").ifBlank { "none" }
         }.getOrElse { "unavailable:${it.javaClass.simpleName}" }
         val candidateWidths = listOf(
             "requested" to terminalTypeface,
@@ -639,6 +677,7 @@ fun NativeTerminalScreen(
             "requestedTypeface=${terminalTypeface}; rendererMatch=${rendererTypeface == terminalTypeface}; " +
             "paintMatch=${paintTypeface == terminalTypeface}; rendererFontWidth=${rendererMetric("mFontWidth")}; " +
             "rendererLineSpacing=${rendererMetric("mFontLineSpacing")}; rendererAscent=${rendererMetric("mFontAscent")}; " +
+            "rendererNumericFields=[$rendererNumericFields]; baseCellWidth=${baseCellWidth}; " +
             "$metricSummary; glyphs=[$glyphs]; candidates=[$candidateWidths]"
         android.util.Log.i("DroidPyFont", diagnostic)
         // Also persist in DroidPy's own native log so users do not need a separate
