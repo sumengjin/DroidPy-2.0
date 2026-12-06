@@ -751,22 +751,43 @@ class EmbeddedTermuxBridge(
             "}",
             "relocate_debs() {",
             "  STAGE=\"${d}PREFIX/tmp_pkg_stage\"",
+            "  INSTALL_FAILURE=0",
             "  for deb in \"${d}PREFIX/var/cache/apt/archives/\"*.deb; do",
             "    [ -f \"${d}deb\" ] || continue",
             "    echo \"[DroidPy pkg] 解壓安裝 ${d}(basename \"${d}deb\")...\"",
-            "    rm -rf \"${d}STAGE\" && mkdir -p \"${d}STAGE\"",
+            "    rm -rf \"${d}STAGE\" && mkdir -p \"${d}STAGE\" || { INSTALL_FAILURE=1; continue; }",
             "    if ! \"${d}PREFIX/bin/dpkg-deb\" -x \"${d}deb\" \"${d}STAGE\"; then",
-            "      echo \"[DroidPy pkg] 警告: 無法解壓 ${d}(basename \"${d}deb\")\"",
+            "      echo \"[DroidPy pkg] 錯誤: 無法解壓 ${d}(basename \"${d}deb\")；保留檔案供重試。\" >&2",
+            "      INSTALL_FAILURE=1",
             "      continue",
             "    fi",
-            "    if [ -d \"${d}STAGE/data/data/com.termux/files/usr\" ]; then",
+            "    PAYLOAD=\"${d}STAGE/data/data/com.termux/files/usr\"",
+            "    if [ -d \"${d}PAYLOAD\" ]; then",
             "      if [ -x \"${d}PREFIX/bin/tar\" ]; then",
-            "        \"${d}PREFIX/bin/tar\" -C \"${d}STAGE/data/data/com.termux/files/usr\" -cf - . | \"${d}PREFIX/bin/tar\" -C \"${d}PREFIX\" -xpf - --no-same-owner --overwrite || \"${d}PREFIX/bin/cp\" -af \"${d}STAGE/data/data/com.termux/files/usr/.\" \"${d}PREFIX/\"",
-            "      else",
-            "        \"${d}PREFIX/bin/cp\" -af \"${d}STAGE/data/data/com.termux/files/usr/.\" \"${d}PREFIX/\" 2>/dev/null || cp -rf \"${d}STAGE/data/data/com.termux/files/usr/.\" \"${d}PREFIX/\"",
+            "        PAYLOAD_ARCHIVE=\"${d}STAGE/droidpy-payload.tar\"",
+            "        if ! \"${d}PREFIX/bin/tar\" -C \"${d}PAYLOAD\" -cf \"${d}PAYLOAD_ARCHIVE\" .; then",
+            "          echo \"[DroidPy pkg] 錯誤: 無法封裝 ${d}(basename \"${d}deb\") 的檔案。\" >&2",
+            "          INSTALL_FAILURE=1",
+            "          continue",
+            "        fi",
+            "        if ! \"${d}PREFIX/bin/tar\" -C \"${d}PREFIX\" -xpf \"${d}PAYLOAD_ARCHIVE\" --no-same-owner --overwrite; then",
+            "          if ! \"${d}PREFIX/bin/cp\" -af \"${d}PAYLOAD/.\" \"${d}PREFIX/\"; then",
+            "            echo \"[DroidPy pkg] 錯誤: 無法寫入 ${d}(basename \"${d}deb\") 的檔案。\" >&2",
+            "            INSTALL_FAILURE=1",
+            "            continue",
+            "          fi",
+            "        fi",
+            "      elif ! \"${d}PREFIX/bin/cp\" -af \"${d}PAYLOAD/.\" \"${d}PREFIX/\"; then",
+            "        echo \"[DroidPy pkg] 錯誤: 無法寫入 ${d}(basename \"${d}deb\") 的檔案。\" >&2",
+            "        INSTALL_FAILURE=1",
+            "        continue",
             "      fi",
             "    fi",
-            "    record_dpkg_status \"${d}deb\"",
+            "    if ! record_dpkg_status \"${d}deb\"; then",
+            "      echo \"[DroidPy pkg] 錯誤: 無法更新 ${d}(basename \"${d}deb\") 的 dpkg 狀態；保留檔案供重試。\" >&2",
+            "      INSTALL_FAILURE=1",
+            "      continue",
+            "    fi",
             "    rm -f \"${d}deb\"",
             "  done",
             "  rm -rf \"${d}STAGE\"",
@@ -782,6 +803,10 @@ class EmbeddedTermuxBridge(
             "  done",
             "  rewrite_sysconfig_prefix",
             "  ensure_python_links",
+            "  if [ \"${d}INSTALL_FAILURE\" -ne 0 ]; then",
+            "    echo \"[DroidPy pkg] 套件安裝不完整；未成功的 .deb 已保留，請修復後重試。\" >&2",
+            "    return 1",
+            "  fi",
             "  echo \"[DroidPy pkg] 套件配置完成。\"",
             "  return 0",
             "}",
@@ -2624,14 +2649,6 @@ def clipboard_set(text):
                         }
                         val needPips = mutableListOf<String>()
                         val arrP = manifest.optJSONArray("pipPackages")
-                        if (pipInventory.complete && arrP != null) {
-                            for (i in 0 until arrP.length()) {
-                                val v = arrP.optString(i, "").trim()
-                                if (v.isNotEmpty() && normalizePipPkgName(v) !in currentPips) {
-                                    needPips.add(v)
-                                }
-                            }
-                        }
                         val steps = mutableListOf<String>()
                         if (invalidPkgEntries > 0) {
                             steps.add("echo '[DroidPy] Skipped invalid APT package names in backup manifest.' >&2")
@@ -2639,16 +2656,21 @@ def clipboard_set(text):
                         val nativeRestoreTargets = linkedSetOf<String>()
                         val remainingPips = mutableListOf<String>()
                         val safePipName = Regex("""^[A-Za-z0-9][A-Za-z0-9._+-]*$""")
-                        for (name in needPips) {
-                            if (!safePipName.matches(name)) {
-                                steps.add("echo '[DroidPy] Skipped an invalid package name in the backup manifest.' >&2")
-                                continue
-                            }
-                            val nativeTarget = nativeTermuxPackageForPip(name)
-                            if (nativeTarget != null) {
-                                if (nativeTarget !in currentPkgs) nativeRestoreTargets.add(nativeTarget)
-                            } else {
-                                remainingPips.add(name)
+                        if (arrP != null) {
+                            for (i in 0 until arrP.length()) {
+                                val name = arrP.optString(i, "").trim()
+                                if (name.isEmpty()) continue
+                                if (!safePipName.matches(name)) {
+                                    steps.add("echo '[DroidPy] Skipped an invalid package name in the backup manifest.' >&2")
+                                    continue
+                                }
+                                if (pipInventory.complete && normalizePipPkgName(name) in currentPips) continue
+                                val nativeTarget = nativeTermuxPackageForPip(name)
+                                if (nativeTarget != null) {
+                                    if (nativeTarget !in currentPkgs) nativeRestoreTargets.add(nativeTarget)
+                                } else {
+                                    remainingPips.add(name)
+                                }
                             }
                         }
                         val missingPkgsOnly = (needPkgs + nativeRestoreTargets).distinct().filter { it !in currentPkgs }
@@ -2670,28 +2692,15 @@ def clipboard_set(text):
                             // Install the optional TUR package independently so its failure cannot abort the rest.
                             steps.add("if pkg install -y python-polars; then echo '[DroidPy] Restored optional TUR package: python-polars.'; else echo '[DroidPy] Could not restore optional TUR package python-polars; all other restore steps will continue.' >&2; fi")
                         }
-                        if (!pipInventory.complete && arrP != null && arrP.length() > 0) {
-                            // Python is not ready yet. Restore native packages first; retry pip restore after initialization.
-                            steps.add("echo '[DroidPy] Python package inventory is incomplete; skipped pip restore safely. Initialize Python, then retry restore.'")
-                        }
-                        // Use the same embedded Termux interpreter for imports and pip installs.
-                        val binDir = File(usrDir, "bin")
-                        val pythonCmd = listOf(File(binDir, "python"), File(binDir, "python3")).firstOrNull {
-                            it.isFile && it.canExecute()
-                        } ?: binDir.listFiles()?.firstOrNull {
-                            it.name.startsWith("python3.") && !it.name.endsWith("-config") && it.isFile && it.canExecute()
-                        }?.absolutePath
-                        if (pipInventory.complete) {
+                        // This restore path also bootstraps Python after Android's Clear storage action.
+                        // Mark readiness only after both the interpreter and pip are executable.
+                        steps.add("python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"")
+                        if (remainingPips.isNotEmpty()) {
                             val restoreFailureFile = File(workspaceDir, ".droidpy-restore-failed").absolutePath
-                            if (pythonCmd == null) {
-                                steps.add("echo '[DroidPy] No executable Termux Python interpreter was found; native package restore completed but pip restore was skipped.' >&2")
-                            } else {
-                                steps.add("rm -f $restoreFailureFile")
-                                if (remainingPips.isNotEmpty()) {
-                                    steps.add("if '$pythonCmd' -m pip install --no-cache-dir --prefer-binary " + remainingPips.joinToString(" ") + "; then echo '[DroidPy] Remaining pip packages restored.'; else echo '[DroidPy] One or more pip packages failed to restore.' >&2; touch $restoreFailureFile; fi")
-                                }
-                                steps.add("test ! -f $restoreFailureFile")
-                            }
+                            steps.add("rm -f '$restoreFailureFile'")
+                            steps.add("if python -m pip install --no-cache-dir --prefer-binary " + remainingPips.joinToString(" ") +
+                                "; then echo '[DroidPy] Remaining pip packages restored.'; else echo '[DroidPy] One or more pip packages failed to restore.' >&2; touch '$restoreFailureFile'; fi")
+                            steps.add("test ! -f '$restoreFailureFile'")
                         }
                         val restoreCmd = if (steps.isEmpty()) {
                             "echo '[DroidPy] 所有已備份套件均已存在，無需還原。'"
