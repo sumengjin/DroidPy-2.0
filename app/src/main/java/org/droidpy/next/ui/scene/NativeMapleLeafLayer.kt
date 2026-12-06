@@ -122,10 +122,31 @@ internal class NativeMapleLeafLayer {
         GLES20.glDisableVertexAttribArray(toneHandle)
     }
 
+    /**
+     * Five-lobed maple outline based on the older native leaf mesh.
+     * The five tips are deliberately unequal: a taller terminal lobe,
+     * broad upper side lobes and smaller lower lobes. Fine serrations keep
+     * the edge from reading as a smooth geometric star.
+     */
     private fun radius(angle: Float): Float {
-        val lobe = maxOf(0f, cos(angle * 5f)).pow(7f)
-        val notch = maxOf(0f, cos(angle * 10f)).pow(5f)
-        return 0.105f + 0.105f * lobe + 0.018f * notch
+        fun lobe(center: Float, sharpness: Float): Float =
+            kotlin.math.exp((cos(angle - center) - 1f) * sharpness)
+
+        val central = lobe(1.5708f, 8.5f)
+        val upperRight = lobe(0.62f, 9.5f)
+        val lowerRight = lobe(-0.62f, 9.0f)
+        val upperLeft = lobe(2.5216f, 9.5f)
+        val lowerLeft = lobe(3.7616f, 9.0f)
+        val serration = maxOf(0f, cos(angle * 18f + 0.55f)).pow(8f)
+        val naturalAsymmetry = 0.006f * sin(angle * 3f + 0.8f)
+        return 0.075f +
+            0.137f * central +
+            0.112f * upperRight +
+            0.092f * lowerRight +
+            0.105f * upperLeft +
+            0.088f * lowerLeft +
+            0.010f * serration +
+            naturalAsymmetry
     }
 
     private fun putVertex(
