@@ -174,30 +174,79 @@ internal class NativeDreamWorldLayer {
     }
 
     private fun tree(x: Float, y: Float, z: Float, h: Float, radius: Float) {
-        // Tapered trunk and a few visible limbs give the canopy a believable structure.
-        taperedBranch(x, y, z, x, y + h * 0.73f, z,
-            radius * 0.12f, radius * 0.055f, 0.25f, 0.17f, 0.15f)
-        taperedBranch(x, y + h * 0.34f, z, x - radius * 0.72f, y + h * 0.64f, z + radius * 0.12f,
-            radius * 0.060f, radius * 0.022f, 0.27f, 0.18f, 0.15f)
-        taperedBranch(x, y + h * 0.39f, z, x + radius * 0.70f, y + h * 0.67f, z - radius * 0.10f,
-            radius * 0.055f, radius * 0.020f, 0.27f, 0.18f, 0.15f)
-        taperedBranch(x, y + h * 0.48f, z, x + radius * 0.10f, y + h * 0.78f, z + radius * 0.62f,
-            radius * 0.043f, radius * 0.016f, 0.29f, 0.19f, 0.16f)
-        val crownY = y + h * 0.70f
-        sphere(x, crownY, z, radius * 1.12f, h * 0.31f, radius * 0.88f,
-            0.24f, 0.40f, 0.28f, 0.92f)
-        sphere(x - radius * 0.54f, crownY - h * 0.035f, z + radius * 0.10f,
-            radius * 0.70f, h * 0.235f, radius * 0.68f,
-            0.29f, 0.45f, 0.31f, 0.92f)
-        sphere(x + radius * 0.48f, crownY + h * 0.015f, z - radius * 0.12f,
-            radius * 0.73f, h * 0.25f, radius * 0.66f,
-            0.27f, 0.43f, 0.29f, 0.92f)
-        sphere(x - radius * 0.18f, crownY + h * 0.12f, z - radius * 0.42f,
-            radius * 0.58f, h * 0.19f, radius * 0.55f,
-            0.31f, 0.46f, 0.32f, 0.90f)
-        sphere(x + radius * 0.20f, crownY - h * 0.10f, z + radius * 0.40f,
-            radius * 0.62f, h * 0.20f, radius * 0.54f,
-            0.26f, 0.42f, 0.29f, 0.90f)
+        // Branch structure remains visible beneath an irregular canopy.
+        taperedBranch(x, y, z, x, y + h * 0.76f, z,
+            radius * 0.12f, radius * 0.045f, 0.25f, 0.17f, 0.15f)
+        taperedBranch(x, y + h * 0.31f, z, x - radius * 0.78f, y + h * 0.66f, z + radius * 0.18f,
+            radius * 0.060f, radius * 0.018f, 0.27f, 0.18f, 0.15f)
+        taperedBranch(x, y + h * 0.40f, z, x + radius * 0.76f, y + h * 0.68f, z - radius * 0.16f,
+            radius * 0.055f, radius * 0.018f, 0.27f, 0.18f, 0.15f)
+        taperedBranch(x, y + h * 0.48f, z, x + radius * 0.12f, y + h * 0.82f, z + radius * 0.68f,
+            radius * 0.043f, radius * 0.014f, 0.29f, 0.19f, 0.16f)
+        taperedBranch(x, y + h * 0.46f, z, x - radius * 0.18f, y + h * 0.77f, z - radius * 0.62f,
+            radius * 0.040f, radius * 0.013f, 0.29f, 0.19f, 0.16f)
+
+        val crownY = y + h * 0.69f
+        // Dark, subdued inner foliage provides depth; visible leaf blades define
+        // the silhouette so the tree no longer reads as a stack of smooth balls.
+        sphere(x, crownY, z, radius * 0.88f, h * 0.25f, radius * 0.72f,
+            0.13f, 0.25f, 0.19f, 0.48f)
+        sphere(x - radius * 0.48f, crownY - h * 0.035f, z + radius * 0.10f,
+            radius * 0.52f, h * 0.18f, radius * 0.50f,
+            0.16f, 0.29f, 0.21f, 0.44f)
+        sphere(x + radius * 0.45f, crownY + h * 0.025f, z - radius * 0.12f,
+            radius * 0.54f, h * 0.19f, radius * 0.49f,
+            0.15f, 0.27f, 0.20f, 0.44f)
+
+        // Individual broadleaf blades are distributed over the crown with
+        // deterministic natural variation: no repeated rows or round clumps.
+        for (i in 0 until 42) {
+            val a = leafRandom(i, 1.7f + x * 0.31f) * 6.2831853f
+            val vertical = (leafRandom(i, 4.9f + z * 0.23f) * 2f - 1f)
+            val radial = 0.42f + leafRandom(i, 8.3f + h) * 0.66f
+            val px = cos(a) * radius * radial
+            val pz = sin(a) * radius * radial * 0.78f
+            val py = crownY + vertical * h * 0.235f
+            val length = radius * (0.25f + leafRandom(i, 12.1f + x) * 0.19f)
+            val width = length * (0.24f + leafRandom(i, 16.3f + z) * 0.12f)
+            val yaw = a + (leafRandom(i, 20.7f + h) - 0.5f) * 1.65f
+            val lift = (leafRandom(i, 24.1f + x) - 0.5f) * 0.72f
+            val tone = leafRandom(i, 28.9f + z)
+            val red = 0.13f + tone * 0.075f
+            val green = 0.29f + tone * 0.13f
+            val blue = 0.19f + tone * 0.065f
+            leafBlade(x + px, py, z + pz, length, width, yaw, lift, red, green, blue)
+        }
+    }
+
+    private fun leafRandom(index: Int, salt: Float): Float =
+        fract(sin(index * 127.1f + salt * 311.7f) * 43758.5453f)
+
+    private fun leafBlade(
+        cx: Float, cy: Float, cz: Float,
+        length: Float, width: Float, yaw: Float, lift: Float,
+        r: Float, g: Float, b: Float
+    ) {
+        val dx = cos(yaw)
+        val dz = sin(yaw)
+        val px = -dz
+        val pz = dx
+        val base = floatArrayOf(cx - dx * length * 0.50f, cy, cz - dz * length * 0.50f)
+        val tip = floatArrayOf(cx + dx * length * 0.50f, cy + lift * length, cz + dz * length * 0.50f)
+        val left = floatArrayOf(cx - dx * length * 0.12f + px * width,
+            cy + lift * length * 0.28f + length * 0.035f, cz - dz * length * 0.12f + pz * width)
+        val right = floatArrayOf(cx - dx * length * 0.12f - px * width,
+            cy + lift * length * 0.28f + length * 0.035f, cz - dz * length * 0.12f - pz * width)
+        val ridge = floatArrayOf(cx + dx * length * 0.10f,
+            cy + lift * length * 0.48f + length * 0.075f, cz + dz * length * 0.10f)
+        tri(base[0],base[1],base[2], left[0],left[1],left[2], ridge[0],ridge[1],ridge[2],
+            r * 0.88f,g * 0.90f,b * 0.88f,0.84f)
+        tri(left[0],left[1],left[2], tip[0],tip[1],tip[2], ridge[0],ridge[1],ridge[2],
+            r * 1.08f,g * 1.07f,b * 1.04f,0.84f)
+        tri(tip[0],tip[1],tip[2], right[0],right[1],right[2], ridge[0],ridge[1],ridge[2],
+            r * 0.94f,g * 0.98f,b * 0.92f,0.84f)
+        tri(right[0],right[1],right[2], base[0],base[1],base[2], ridge[0],ridge[1],ridge[2],
+            r * 0.82f,g * 0.87f,b * 0.82f,0.84f)
     }
 
     private fun shrub(x: Float, y: Float, z: Float, r: Float) {
