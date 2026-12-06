@@ -283,7 +283,7 @@ class EmbeddedTermuxBridge(
                 // Every prompt must have a unique OSC title. Termux only notifies
                 // onTitleChanged when the title changes; a constant marker causes all
                 // commands after the first one to miss their timer completion callback.
-                put("PROMPT_COMMAND", "DROIDPY_LAST_STATUS=\$?; DROIDPY_PROMPT_SEQ=\$((DROIDPY_PROMPT_SEQ + 1)); printf '\\033]0;DROIDPY_PROMPT:%s:%s\\007' \"\$DROIDPY_PROMPT_SEQ\" \"\$DROIDPY_LAST_STATUS\"")
+                put("PROMPT_COMMAND", "DROIDPY_LAST_STATUS=\$?; . \"\$HOME/.droidpy_shellrc\" 2>/dev/null; DROIDPY_PROMPT_SEQ=\$((DROIDPY_PROMPT_SEQ + 1)); printf '\\033]0;DROIDPY_PROMPT:%s:%s\\007' \"\$DROIDPY_PROMPT_SEQ\" \"\$DROIDPY_LAST_STATUS\"")
             }
             // canExecute() only checks mode bits. On Android it does not prove that
             // execve() will work; a stale mount/SELinux denial otherwise creates a
@@ -335,11 +335,9 @@ class EmbeddedTermuxBridge(
                     arrayOf(
                         shell.absolutePath,
                         "--noprofile",
-                        // Bash does not read ENV; the generated pkg/pip compatibility
-                        // functions live in this file. Load it explicitly instead of
-                        // using --norc, which silently leaves pkg unavailable.
-                        "--rcfile",
-                        File(workspaceDir.parentFile!!, ".droidpy_shellrc").absolutePath,
+                        // Suppress the embedded Bash build's compiled-in Termux bashrc path.
+                        // DroidPy loads its own command wrappers from PROMPT_COMMAND.
+                        "--norc",
                         "-i"
                     )
                 } else {
@@ -779,7 +777,7 @@ class EmbeddedTermuxBridge(
             "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS upgrade -y --download-only \"${d}@\" && relocate_debs",
             "    ;;",
             "  install|reinstall)",
-            "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS install -y --download-only \"${d}@\" && relocate_debs",
+            "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS install -y --download-only --fix-broken --no-remove \"${d}@\" && relocate_debs",
             "    ;;",
             "  uninstall|remove|purge)",
             "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS remove -y \"${d}@\" 2>/dev/null || true",
@@ -3160,7 +3158,7 @@ def clipboard_set(text):
                 method == "POST" && (path == "/run-stream" || path == "/initialize-python" || path == "/install-stream" || path == "/shell-stream") -> {
                     var runFiles: JSONArray? = null
                     val shellCmd = when (path) {
-                        "/initialize-python" -> "pkg update -y && pkg install -y --no-install-recommends python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; droidpy_init_status=\$?; if [ \"\$droidpy_init_status\" -ne 0 ]; then printf '\\n--- DroidPy APT diagnostics ---\\n'; apt-get check 2>&1; printf '\\n--- APT candidate versions ---\\n'; apt-cache policy python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo; printf '\\n--- Installed package records ---\\n'; dpkg-query -W python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo 2>&1; printf '\\n--- Configured repositories ---\\n'; cat \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list 2>&1; fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi"
+                        "/initialize-python" -> "pkg update -y && pkg install -y --no-install-recommends python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; droidpy_init_status=\$?; if [ \"\$droidpy_init_status\" -ne 0 ]; then printf '\\n--- DroidPy APT diagnostics ---\\n'; apt-get check 2>&1; printf '\\n--- APT candidate versions ---\\n'; apt-cache policy python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo; printf '\\n--- Installed package records ---\\n'; dpkg-query --admindir=\"\$PREFIX/var/lib/dpkg\" -W python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo 2>&1; printf '\\n--- Configured repositories ---\\n'; cat \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list 2>&1; fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi"
                         "/run-stream" -> {
                             val arr = bodyJson.optJSONArray("files") ?: JSONArray()
                             runFiles = arr
