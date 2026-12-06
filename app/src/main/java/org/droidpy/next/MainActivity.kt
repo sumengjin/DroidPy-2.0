@@ -1362,7 +1362,8 @@ private fun WorkspaceFoundation(
                         RuntimeTerminalPane(
                             bridge = termuxBridge,
                             runtimeManager = termuxRuntimeManager,
-                                            externalOutput = terminal,
+                            runtimeStatus = termuxRuntimeStatus,
+                            externalOutput = terminal,
                             transparency = paneOpacity,
                             isScriptRunning = isRunning,
                             isScriptPaused = isPaused,
@@ -1733,7 +1734,6 @@ private fun WorkspaceFoundation(
             onEditorTabSizeChange = { editorTabSize = it; editorPreferences.edit().putInt("tab_size", it).apply() },
             editorSymbolBar = editorSymbolBar,
             onEditorSymbolBarChange = { editorSymbolBar = it; editorPreferences.edit().putBoolean("symbol_bar", it).apply() },
-            versionName = org.droidpy.next.BuildConfig.VERSION_NAME,
             onOpenPackageManager = { settingsTool = "packages" },
             onOpenPythonEnvironment = { settingsTool = "python" },
             storageCleanupBusy = storageCleanupBusy,
