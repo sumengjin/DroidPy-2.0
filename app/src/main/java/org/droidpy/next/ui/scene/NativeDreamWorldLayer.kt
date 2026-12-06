@@ -195,18 +195,6 @@ internal class NativeDreamWorldLayer {
             r, g, b, 0f)
     }
 
-    private fun cone(cx: Float, baseY: Float, cz: Float, radius: Float, height: Float, r: Float, g: Float, b: Float, windAmount: Float = 0f) {
-        val sides = 8
-        for (i in 0 until sides) {
-            val a = i * 6.2831853f / sides
-            val n = (i + 1) * 6.2831853f / sides
-            tri(cx, baseY, cz, cx + cos(a) * radius, baseY, cz + sin(a) * radius,
-                cx + cos(n) * radius, baseY, cz + sin(n) * radius, r * 0.72f, g * 0.72f, b * 0.78f, windAmount)
-            tri(cx, baseY, cz, cx + cos(n) * radius, baseY, cz + sin(n) * radius,
-                cx, baseY + height, cz, r * (0.78f + 0.20f * cos(a)), g * (0.78f + 0.20f * cos(a)), b, windAmount)
-        }
-    }
-
     private fun mountainRange(
         centerX: Float, baseY: Float, baseZ: Float,
         width: Float, height: Float, depth: Float, seed: Float,
@@ -267,7 +255,7 @@ internal class NativeDreamWorldLayer {
     }
 
     private fun cylinder(x: Float, y: Float, z: Float, radius: Float, height: Float, r: Float, g: Float, b: Float) {
-        val sides = 9
+        val sides = 12
         for (i in 0 until sides) {
             val a = i * 6.2831853f / sides; val n = (i + 1) * 6.2831853f / sides
             val x1 = x + cos(a) * radius; val z1 = z + sin(a) * radius
