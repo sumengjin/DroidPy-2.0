@@ -958,7 +958,7 @@ private fun WorkspaceFoundation(
     var isPaused by remember { mutableStateOf(false) }
 
     LaunchedEffect(termuxBridge) {
-        val activeBridge = termuxBridge ?: return@LaunchedEffect
+        if (termuxBridge == null) return@LaunchedEffect
         if (startupInitializationPromptHandled) return@LaunchedEffect
         startupInitializationPromptHandled = true
         val health = runCatching {
