@@ -18,6 +18,8 @@ class TermuxRuntimeManager(context: Context) {
     val port: Int = org.droidpy.next.BuildConfig.BRIDGE_PORT
     val endpoint: String get() = "http://127.0.0.1:$port"
     val token: String by lazy { loadOrCreateBridgeToken() }
+    /** Single UI-facing entry point for native runtime operations. */
+    val gateway: RuntimeGateway by lazy { BridgeRuntimeGateway(endpoint, token) }
 
     fun initializeAndStart(): EmbeddedTermuxBridge {
         preparePrefix()
