@@ -42,40 +42,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Cache Sarasa Term TC font archive
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/droidpy-fonts/SarasaTermTC-TTF-1.0.44.7z
-          key: sarasa-term-tc-1.0.44-ead488328641c88b
-
-      - name: Provision licensed Traditional Chinese terminal font
-        run: |
-          set -euo pipefail
-          FONT_CACHE="$HOME/.cache/droidpy-fonts"
-          ARCHIVE="$FONT_CACHE/SarasaTermTC-TTF-1.0.44.7z"
-          mkdir -p "$FONT_CACHE"
-          if [ ! -s "$ARCHIVE" ]; then
-            curl -fL --retry 3 --retry-delay 2 \
-              "https://github.com/be5invis/Sarasa-Gothic/releases/download/v1.0.44/SarasaTermTC-TTF-1.0.44.7z" \
-              -o "$ARCHIVE"
-          fi
-          echo "ead488328641c88b132d0d53ca70dd11ae65561548a2a170c9783c6e50834084  $ARCHIVE" | sha256sum -c -
-          if ! command -v 7z >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y p7zip-full
-          fi
-          FONT_TEMP="$RUNNER_TEMP/sarasa-term-tc"
-          mkdir -p "$FONT_TEMP" app/src/main/assets/fonts
-          7z e -y "$ARCHIVE" '*SarasaTermTC-Regular.ttf' "-o$FONT_TEMP"
-          FONT_FILE="$(find "$FONT_TEMP" -type f -name 'SarasaTermTC-Regular.ttf' -print -quit)"
-          if [ -z "$FONT_FILE" ] || [ ! -s "$FONT_FILE" ]; then
-            echo "::error::Pinned Sarasa Term TC regular font was not found in the verified archive"
-            exit 1
-          fi
-          cp "$FONT_FILE" app/src/main/assets/fonts/SarasaTermTC-Regular.ttf
-          test -s app/src/main/assets/fonts/SarasaTermTC-Regular.ttf
-          ls -lh app/src/main/assets/fonts/SarasaTermTC-Regular.ttf
-
       - name: Download official Termux ARM64 bootstrap
         run: |
           set -euo pipefail
