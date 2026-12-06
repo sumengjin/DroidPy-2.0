@@ -944,7 +944,7 @@ fun NativeTerminalScreen(
                 pythonConnected = false
                 pythonMarker.delete()
                 setupCheck.delete()
-                activeSession.write("stty -echo\n".toByteArray(Charsets.UTF_8))
+                activeSession.write("stty -echo\n")
                 delay(80)
                 val command = "mkdir -p \"\$PREFIX/var/lib/droidpy\"; if python -m pip --version >/dev/null 2>&1; then touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; else pkg update -y >/dev/null 2>&1 && pkg install -y python python-pip >/dev/null 2>&1 && python --version >/dev/null 2>&1 && python -m pip --version >/dev/null 2>&1 && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; fi; touch \"\$PREFIX/var/lib/droidpy/python-setup-check\"; stty echo"
                 val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
