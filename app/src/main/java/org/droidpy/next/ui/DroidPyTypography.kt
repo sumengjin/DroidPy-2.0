@@ -1,8 +1,6 @@
 package org.droidpy.next.ui
 
-import android.content.Context
 import android.graphics.Typeface
-import android.widget.TextView
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.FontFamily
 
