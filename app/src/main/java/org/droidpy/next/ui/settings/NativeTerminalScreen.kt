@@ -929,13 +929,29 @@ fun NativeTerminalScreen(
                 // Termux updates scroll position, cursor and transcript state here, not just pixels.
                 enforceTransparentTerminalBackground(changedSession)
                 changedSession.getEmulator()?.let { emulator ->
-                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                    val updatedTranscript = emulator.screen.transcriptText.orEmpty()
+                    if (pythonInitializeBusy && updatedTranscript != terminalTranscript) {
+                        val delta = if (updatedTranscript.startsWith(terminalTranscript)) {
+                            updatedTranscript.substring(terminalTranscript.length)
+                        } else {
+                            updatedTranscript.takeLast(4000)
+                        }
+                        if (delta.isNotBlank()) bridge.logDiagnostic("InitOutput", redactDiagnosticText(delta.takeLast(4000)))
+                    }
+                    terminalTranscript = updatedTranscript
                     terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
                 }
                 terminalViewRef.value?.onScreenUpdated()
             }
             override fun onTitleChanged(changedSession: TerminalSession) {
                 val terminalTitle = changedSession.getTitle().orEmpty()
+                if (pythonInitializeBusy || terminalTitle.startsWith("DROIDPY_PROMPT:")) {
+                    bridge.logDiagnostic(
+                        "TerminalTitle",
+                        "title=\${terminalTitle.take(180)}; pid=\${changedSession.getPid()}; " +
+                            "promptGeneration=\$nativePromptGeneration; initBusy=\$pythonInitializeBusy"
+                    )
+                }
                 if (terminalTitle.startsWith("DROIDPY_PROMPT:")) {
                     nativePromptExitCode = terminalTitle.substringAfterLast(':').toIntOrNull() ?: -1
                     nativePromptGeneration += 1L
@@ -1127,9 +1143,17 @@ fun NativeTerminalScreen(
                                 "printf '\\n--- Configured repositories ---\\n'; for droidpy_repo_file in \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list; do if [ -f \"\$droidpy_repo_file\" ]; then printf '\\n### %s\\n' \"\$droidpy_repo_file\"; cat \"\$droidpy_repo_file\"; fi; done; " +
                                 "fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\\n"
                             val commandBytes = initializationCommand.toByteArray(Charsets.UTF_8)
-                            Log.i("DroidPyInit", "Initialization command prepared bytes=${commandBytes.size}; shellPid=${activeSession.getPid()}; timeoutMs=900000")
-                            bridge.logDiagnostic("Init", "Initialization command queued; bytes=${commandBytes.size}; timeoutMs=900000")
+                            val activeEmulator = activeSession.getEmulator()
+                            bridge.logDiagnostic(
+                                "Init",
+                                "PTY dispatch preflight: bytes=\${commandBytes.size}; shellPid=\${activeSession.getPid()}; " +
+                                    "sessionPidMatches=\${activeSession === session}; emulatorReady=\${activeEmulator != null}; " +
+                                    "promptGeneration=\$nativePromptGeneration"
+                            )
+                            Log.i("DroidPyInit", "Initialization command prepared bytes=\${commandBytes.size}; shellPid=\${activeSession.getPid()}; emulatorReady=\${activeEmulator != null}; timeoutMs=900000")
+                            bridge.logDiagnostic("Init", "Writing initialization command to attached native PTY")
                             activeSession.write(commandBytes, 0, commandBytes.size)
+                            bridge.logDiagnostic("Init", "PTY write call returned; awaiting terminal output and prompt marker")
                             var promptWaitMs = 0
                             while (nativePromptGeneration == promptGenerationBefore &&
                                 activeSession.getPid() > 0 && promptWaitMs < 900_000
