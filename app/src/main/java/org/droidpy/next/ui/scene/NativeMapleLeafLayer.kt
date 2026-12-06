@@ -22,10 +22,10 @@ internal class NativeMapleLeafLayer {
         .order(ByteOrder.nativeOrder()).asFloatBuffer()
     private val seeds = Array(leafCount) { i ->
         floatArrayOf(
-            fract(i * 0.6180339f + 0.13f),
-            fract(i * 0.7548777f + 0.39f),
-            fract(i * 0.5698403f + 0.71f),
-            fract(i * 0.438579f + 0.27f)
+            seedValue(i, 1.3f),
+            seedValue(i, 3.9f),
+            seedValue(i, 7.1f),
+            seedValue(i, 2.7f)
         )
     }
     private var program = 0
@@ -68,10 +68,12 @@ internal class NativeMapleLeafLayer {
         var offset = 0
         for (i in 0 until leafCount) {
             val seed = seeds[i]
-            val phase = timeSeconds * (0.32f + seed[2] * 0.28f) + seed[3] * 6.28318f
-            val progress = fract(seed[1] + timeSeconds * (0.022f + seed[2] * 0.018f))
-            val cx = seed[0] * 2.45f - 1.22f + sin(phase * 0.8f) * 0.12f
-            val cy = 1.18f - progress * 2.42f
+            val phase = timeSeconds * (0.20f + seed[2] * 0.43f) + seed[3] * 6.28318f
+            val progress = fract(seed[1] + timeSeconds * (0.014f + seed[2] * 0.038f))
+            val gust = sin(timeSeconds * 0.13f + seed[0] * 6.28318f) * (0.045f + seed[3] * 0.09f)
+            val flutter = sin(timeSeconds * (0.37f + seed[1] * 0.19f) + seed[2] * 8.7f) * 0.026f
+            val cx = seed[0] * 2.45f - 1.22f + gust + flutter + sin(phase * 0.8f) * 0.12f
+            val cy = 1.18f - progress * 2.42f + sin(timeSeconds * 0.16f + seed[3] * 6.28318f) * 0.02f
             val size = 0.55f + seed[2] * 0.52f
             val angle = phase * (0.48f + seed[0] * 0.42f)
             val tilt = sin(phase * 0.71f) * 0.38f
@@ -170,6 +172,9 @@ internal class NativeMapleLeafLayer {
         }
         return shader
     }
+
+    private fun seedValue(index: Int, salt: Float): Float =
+        fract(sin(index * 127.1f + salt * 311.7f) * 43758.5453f)
 
     private fun fract(value: Float): Float = value - kotlin.math.floor(value)
 
