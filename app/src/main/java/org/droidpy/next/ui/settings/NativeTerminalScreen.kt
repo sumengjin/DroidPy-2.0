@@ -1158,7 +1158,7 @@ fun NativeTerminalScreen(
                                 "Python initialization started; endpoint=$endpoint; shellPid=${activeSession.getPid()}; " +
                                     "dpkgStatus=\$PREFIX/var/lib/dpkg/status; promptGeneration=$promptGenerationBefore"
                             )
-                            val initializationCommand = "printf '\\n[DroidPy init] runtime diagnostics\\n'; printf 'PREFIX=%s\\nHOME=%s\\nPATH=%s\\n' \"\$PREFIX\" \"\$HOME\" \"\$PATH\"; printf 'ARCH='; uname -m; printf 'SHELL=%s\\n' \"\$0\"; " +
+                            val initializationCommand = "printf '\\033]0;DROIDPY_INIT_RUNNING\\007'; printf '\\n[DroidPy init] PTY command received\\n'; printf '\\n[DroidPy init] runtime diagnostics\\n'; printf 'PREFIX=%s\\nHOME=%s\\nPATH=%s\\n' \"\$PREFIX\" \"\$HOME\" \"\$PATH\"; printf 'ARCH='; uname -m; printf 'SHELL=%s\\n' \"\$0\"; " +
                                 "droidpy_run_stage() { printf '\\n[DroidPy init] START'; printf ' %s' \"\$@\"; printf '\\n'; \"\$@\"; droidpy_stage_status=\$?; printf '[DroidPy init] EXIT=%s COMMAND=' \"\$droidpy_stage_status\"; printf '%s ' \"\$@\"; printf '\\n'; return \"\$droidpy_stage_status\"; }; " +
                                 "droidpy_run_stage pkg update -y && droidpy_run_stage pkg install -y python python-pip && droidpy_run_stage python --version && droidpy_run_stage python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; " +
                                 "droidpy_init_status=\$?; printf '\\n[DroidPy init] FINAL_EXIT=%s\\n' \"\$droidpy_init_status\"; " +
@@ -1186,11 +1186,35 @@ fun NativeTerminalScreen(
                             activeSession.write(commandBytes, 0, commandBytes.size)
                             bridge.logDiagnostic("Init", "PTY write call returned; awaiting terminal output and prompt marker")
                             var promptWaitMs = 0
+                            var lastProgressLogMs = initStartedAtMs
+                            var lastObservedTranscript = transcriptBefore
                             while (nativePromptGeneration == promptGenerationBefore &&
                                 activeSession.getPid() > 0 && promptWaitMs < 900_000
                             ) {
-                                delay(50L)
-                                promptWaitMs += 50
+                                delay(250L)
+                                promptWaitMs += 250
+                                val now = System.currentTimeMillis()
+                                val currentTranscript = activeSession.getEmulator()?.screen?.transcriptText.orEmpty()
+                                if (currentTranscript != lastObservedTranscript) {
+                                    val delta = if (currentTranscript.startsWith(lastObservedTranscript)) {
+                                        currentTranscript.substring(lastObservedTranscript.length)
+                                    } else {
+                                        currentTranscript.takeLast(4000)
+                                    }
+                                    if (delta.isNotBlank()) {
+                                        bridge.logDiagnostic("InitOutput", redactDiagnosticText(delta.takeLast(4000)))
+                                    }
+                                    lastObservedTranscript = currentTranscript
+                                    lastProgressLogMs = now
+                                } else if (now - lastProgressLogMs >= 10_000L) {
+                                    bridge.logDiagnostic(
+                                        "Init",
+                                        "PTY initialization still running; elapsedMs=${now - initStartedAtMs}; " +
+                                            "shellPid=${activeSession.getPid()}; transcriptChars=${currentTranscript.length}; " +
+                                            "promptGeneration=${nativePromptGeneration}; title=${activeSession.getTitle().orEmpty().take(100)}"
+                                    )
+                                    lastProgressLogMs = now
+                                }
                             }
                             if (nativePromptGeneration == promptGenerationBefore) {
                                 val elapsed = System.currentTimeMillis() - initStartedAtMs
