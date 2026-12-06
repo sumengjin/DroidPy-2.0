@@ -103,7 +103,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.droidpy.next.data.files.NativeWorkspaceSession
 import org.droidpy.next.data.files.LegacyWorkspaceStorageKeys
-import org.droidpy.next.EmbeddedTermuxBridge
 import org.droidpy.next.runtime.TermuxRuntimeManager
 import org.droidpy.next.ui.DroidPyTypography
 import org.droidpy.next.ui.settings.NativeTerminalScreen
@@ -252,7 +251,7 @@ private fun launchVerifiedApkInstaller(context: Context, apk: File): Boolean {
 
 class MainActivity : ComponentActivity() {
     private val termuxRuntimeManager by lazy { TermuxRuntimeManager(applicationContext) }
-    private var termuxBridge by mutableStateOf<EmbeddedTermuxBridge?>(null)
+    private var runtimeReady by mutableStateOf(false)
     private var termuxRuntimeStatus by mutableStateOf("正在準備 Termux…")
 
     private fun shareCrashReport() {
@@ -278,7 +277,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         // Do not clear during configuration recreation (for example, rotation).
         // A real activity close clears this session; next launch also clears on bridge start.
-        if (!isChangingConfigurations) termuxBridge?.clearSessionLogs()
+        if (!isChangingConfigurations) termuxRuntimeManager.clearSessionLogs()
         super.onDestroy()
     }
 
@@ -330,7 +329,7 @@ class MainActivity : ComponentActivity() {
                             paneOpacity = it
                             preferences.edit().putFloat("paper_opacity_percent", it).apply()
                         },
-                        termuxBridge = termuxBridge,
+                        runtimeReady = runtimeReady,
                         termuxRuntimeManager = termuxRuntimeManager,
                         termuxRuntimeStatus = termuxRuntimeStatus,
                         onShareCrashReport = { shareCrashReport() }
@@ -340,21 +339,16 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             termuxRuntimeStatus = "正在準備 Termux 環境…"
-            var startedBridge: EmbeddedTermuxBridge? = null
             try {
-                val readyBridge = withContext(Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     termuxRuntimeManager.initializeAndStart()
                 }
-                startedBridge = readyBridge
-
-                // Start the bridge immediately. First-use Python installation is
-                // launched by the visible PTY terminal so all pkg output stays there.
-                termuxBridge = readyBridge
+                // The runtime manager retains the concrete bridge; the interface
+                // observes readiness only and talks through RuntimeGateway/Host.
+                runtimeReady = true
                 termuxRuntimeStatus = "Termux 已就緒；首次 Python 初始化會直接顯示在終端機"
             } catch (error: Exception) {
-                // Keep a successfully started bridge available so the user can retry
-                // setup directly in the terminal if later package operations fail.
-                termuxBridge = startedBridge
+                runtimeReady = false
                 termuxRuntimeStatus = "Termux／Python 初始化失敗：${error.message ?: error.javaClass.simpleName}"
             }
         }
@@ -656,7 +650,7 @@ private fun WorkspaceFoundation(
     onSceneChange: (ScenePreset) -> Unit,
     paneOpacity: Float,
     onPaneOpacityChange: (Float) -> Unit,
-    termuxBridge: EmbeddedTermuxBridge?,
+    runtimeReady: Boolean,
     termuxRuntimeManager: TermuxRuntimeManager,
     termuxRuntimeStatus: String,
     onShareCrashReport: () -> Unit
@@ -809,8 +803,8 @@ private fun WorkspaceFoundation(
     // After Android's Clear storage action, the only surviving package snapshot is
     // the shared-storage backup. Open the native terminal once so its recovery
     // dialog can offer restoration before the user has to run a Python script.
-    LaunchedEffect(termuxBridge, storageRefreshKey) {
-        if (termuxBridge == null) return@LaunchedEffect
+    LaunchedEffect(runtimeReady, storageRefreshKey) {
+        if (!runtimeReady) return@LaunchedEffect
         var backup: JSONObject? = null
         var lastFailure: Exception? = null
         repeat(5) { attempt ->
@@ -967,7 +961,7 @@ private fun WorkspaceFoundation(
             }
         } else {
             val draft = autosaveDraft
-            if (draft == null || termuxBridge == null) {
+            if (draft == null || !runtimeReady) {
                 terminal += "\n[DroidPy] Termux 尚未就緒，無法執行。\n"
             } else {
                 Log.i("DroidPyInit", "Run tapped; checking Python health")
@@ -1392,7 +1386,7 @@ private fun WorkspaceFoundation(
                     terminalContent = {
                         MaterialTheme(colorScheme = terminalColors, typography = DroidPyTypography.ui) {
                         RuntimeTerminalPane(
-                            bridge = termuxBridge,
+                            runtimeReady = runtimeReady,
                             runtimeManager = termuxRuntimeManager,
                             runtimeStatus = termuxRuntimeStatus,
                             externalOutput = terminal,
@@ -2445,7 +2439,7 @@ private fun EditorPane(
 
 @Composable
 private fun RuntimeTerminalPane(
-    bridge: EmbeddedTermuxBridge?,
+    runtimeReady: Boolean,
     runtimeManager: TermuxRuntimeManager,
     runtimeStatus: String,
     externalOutput: String,
@@ -2464,7 +2458,7 @@ private fun RuntimeTerminalPane(
     showExecutionControls: Boolean = true,
     onTerminalSizeChanged: (Int, Int) -> Unit = { _, _ -> }
 ) {
-    if (bridge == null) {
+    if (!runtimeReady) {
         Box(
             modifier = modifier
                 .background(Color.Transparent),
