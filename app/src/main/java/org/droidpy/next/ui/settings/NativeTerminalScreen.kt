@@ -309,6 +309,49 @@ private suspend fun savePackageBackupSnapshot(endpoint: String, token: String) =
     }
 }
 
+private suspend fun streamTerminalInitialization(
+    endpoint: String,
+    token: String,
+    onOutput: (String) -> Unit
+): Int = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/initialize-python").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 10000
+        readTimeout = 0
+        setRequestProperty("X-DroidPy-Token", token)
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        doOutput = true
+    }
+    try {
+        connection.outputStream.use {
+            it.write(JSONObject().put("entry", "").put("files", JSONArray()).toString().toByteArray(Charsets.UTF_8))
+        }
+        val code = connection.responseCode
+        if (code !in 200..299) {
+            val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            error("Python 初始化請求失敗（HTTP $code）：$detail")
+        }
+        var exitCode = -1
+        connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isBlank()) continue
+                val event = runCatching { JSONObject(line) }.getOrNull() ?: continue
+                when (event.optString("type")) {
+                    "stdout" -> {
+                        val chunk = event.optString("data")
+                        if (chunk.isNotEmpty()) withContext(Dispatchers.Main) { onOutput(chunk) }
+                    }
+                    "done" -> exitCode = event.optInt("exitCode", -1)
+                }
+            }
+        }
+        exitCode
+    } finally {
+        connection.disconnect()
+    }
+}
+
 private suspend fun terminalControl(endpoint: String, token: String, path: String) = withContext(Dispatchers.IO) {
     val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
@@ -636,7 +679,9 @@ fun NativeTerminalScreen(
     showExecutionControls: Boolean = true,
     onRunOrStopScript: () -> Unit = {},
     onPauseOrResumeScript: () -> Unit = {},
-    onClearOutput: () -> Unit = {}
+    onClearOutput: () -> Unit = {},
+    onRequestTerminal: () -> Unit = {},
+    onPythonInitialized: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1456,32 +1501,31 @@ fun NativeTerminalScreen(
                         }
                         pythonInitializeBusy = true
                         pythonInitializeResult = ""
+                        onRequestTerminal()
                         scope.launch {
-                            val pythonMarker = File(context.filesDir, "usr/var/lib/droidpy/python-initialized")
-                            val setupCheck = File(context.filesDir, "usr/var/lib/droidpy/python-setup-check")
                             try {
-                                pythonMarker.delete()
-                                setupCheck.delete()
-                                active.write("stty -echo\n")
-                                delay(80)
-                                val command = "mkdir -p \"\$PREFIX/var/lib/droidpy\"; if python -m pip --version >/dev/null 2>&1; then touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; else pkg update -y >/dev/null 2>&1 && pkg install -y python python-pip >/dev/null 2>&1 && python --version >/dev/null 2>&1 && python -m pip --version >/dev/null 2>&1 && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; fi; touch \"\$PREFIX/var/lib/droidpy/python-setup-check\"; stty echo"
-                                val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
-                                active.write(bytes, 0, bytes.size)
-                                var waited = 0
-                                while (!setupCheck.isFile && active.getPid() > 0 && waited < 600) {
-                                    delay(1000)
-                                    waited++
-                                }
-                                active.getEmulator()?.let { emulator ->
-                                    val clear = "\u001b[3J\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
-                                    emulator.append(clear, clear.size)
-                                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
-                                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
+                                val emulator = active.getEmulator()
+                                val commandLine = "\n\\$ pkg update -y && pkg install -y python python-pip\n"
+                                emulator?.let {
+                                    val bytes = commandLine.toByteArray(Charsets.UTF_8)
+                                    it.append(bytes, bytes.size)
+                                    terminalTranscript = it.screen.transcriptText.orEmpty()
+                                    terminalStyledTranscript = buildStyledTerminalTranscript(it)
                                     terminalViewRef.value?.onScreenUpdated()
                                 }
-                                pythonConnected = setupCheck.isFile && pythonMarker.isFile && active.getPid() > 0
+                                val exitCode = streamTerminalInitialization(endpoint, token) { chunk ->
+                                    active.getEmulator()?.let { current ->
+                                        val bytes = chunk.toByteArray(Charsets.UTF_8)
+                                        current.append(bytes, bytes.size)
+                                        terminalTranscript = current.screen.transcriptText.orEmpty()
+                                        terminalStyledTranscript = buildStyledTerminalTranscript(current)
+                                        terminalViewRef.value?.onScreenUpdated()
+                                    }
+                                }
+                                val health = fetchPythonHealth(endpoint, token)
+                                pythonConnected = exitCode == 0 && health.optBoolean("hasPython") && active.getPid() > 0
                                 if (!pythonConnected) {
-                                    error("初始化未完成。請檢查網路連線後重新嘗試。")
+                                    error("初始化未完成（exit code $exitCode）。請檢查網路連線後重新嘗試。")
                                 }
                                 showPythonInitializeDialog = false
                                 val backup = fetchPackageBackupStatus(endpoint, token)
@@ -1505,6 +1549,7 @@ fun NativeTerminalScreen(
                                 } else if (inventoriesComplete) {
                                     savePackageBackupSnapshot(endpoint, token)
                                 }
+                                onPythonInitialized()
                             } catch (error: Exception) {
                                 pythonInitializeResult = error.message ?: "初始化失敗"
                                 pythonConnected = false
