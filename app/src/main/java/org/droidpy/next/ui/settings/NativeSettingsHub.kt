@@ -35,7 +35,6 @@ fun NativeSettingsHub(
     editorFontSize: Int, onEditorFontSizeChange: (Int) -> Unit,
     editorTabSize: Int, onEditorTabSizeChange: (Int) -> Unit,
     editorSymbolBar: Boolean, onEditorSymbolBarChange: (Boolean) -> Unit,
-    versionName: String, bridgePort: Int,
     onOpenPackageManager: () -> Unit,
     onOpenPythonEnvironment: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
@@ -90,7 +89,7 @@ fun NativeSettingsHub(
                             category, themeOptions, selectedTheme, onThemeChange,
                             sceneOptions, selectedScene, onSceneChange, opacity, onOpacityChange,
                             editorFontSize, onEditorFontSizeChange, editorTabSize, onEditorTabSizeChange,
-                            editorSymbolBar, onEditorSymbolBarChange, versionName, bridgePort,
+                            editorSymbolBar, onEditorSymbolBarChange,
                             onOpenPackageManager,
                             onOpenPythonEnvironment,
                             storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenAbout,
@@ -168,7 +167,6 @@ private fun SettingsContent(
     opacity: Float, onOpacity: (Float) -> Unit,
     fontSize: Int, onFontSize: (Int) -> Unit, tabSize: Int, onTabSize: (Int) -> Unit,
     symbolBar: Boolean, onSymbolBar: (Boolean) -> Unit,
-    version: String, bridgePort: Int,
     onPackages: () -> Unit, onPython: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
     onCleanupStorage: () -> Unit, onAbout: () -> Unit, modifier: Modifier = Modifier
@@ -232,10 +230,6 @@ private fun SettingsContent(
                 if (storageCleanupMessage.isNotBlank()) Hint(storageCleanupMessage)
             }
             else -> {
-                Section("DroidPy")
-                Hint("版本：$version")
-                Hint("原生橋接連接埠：$bridgePort")
-                Hint("Android 原生 Kotlin／Jetpack Compose 工作區，內嵌 Termux ARM64 Python 執行環境。")
                 Action("版本資訊與更新", "查看版本、更新與診斷資訊", onAbout)
             }
         }
