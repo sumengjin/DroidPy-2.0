@@ -53,10 +53,10 @@ internal class NativeSakuraPetalLayer {
     )
     private val seeds = Array(petalCount) { i ->
         floatArrayOf(
-            fract((i * 0.6180339f) + 0.17f),
-            fract((i * 0.7548777f) + 0.41f),
-            fract((i * 0.5698403f) + 0.73f),
-            fract((i * 0.438579f) + 0.29f)
+            seedValue(i, 1.7f),
+            seedValue(i, 4.1f),
+            seedValue(i, 7.3f),
+            seedValue(i, 2.9f)
         )
     }
 
@@ -97,12 +97,16 @@ internal class NativeSakuraPetalLayer {
         var offset = 0
         for (i in 0 until petalCount) {
             val seed = seeds[i]
-            val phase = timeSeconds * (0.34f + seed[2] * 0.42f) + seed[3] * 6.28318f
-            val progress = fract(seed[1] + timeSeconds * (0.035f + seed[2] * 0.035f))
+            val phase = timeSeconds * (0.22f + seed[2] * 0.58f) + seed[3] * 6.28318f
+            val progress = fract(seed[1] + timeSeconds * (0.022f + seed[2] * 0.078f))
+            val broadGust = sin(timeSeconds * 0.17f + seed[0] * 6.28318f) * (0.035f + seed[3] * 0.085f)
+            val fineDrift = sin(timeSeconds * (0.39f + seed[1] * 0.22f) + seed[2] * 9.1f) * 0.028f
             val centerX = (seed[0] * 2.28f - 1.14f) +
-                sin(phase * 1.15f) * (0.08f + seed[3] * 0.11f) +
-                progress * (0.08f + seed[2] * 0.16f)
-            val centerY = 1.18f - progress * 2.42f
+                broadGust + fineDrift +
+                sin(phase * 1.15f) * (0.055f + seed[3] * 0.13f) +
+                progress * (0.04f + seed[2] * 0.22f)
+            val centerY = 1.18f - progress * 2.42f +
+                sin(timeSeconds * 0.19f + seed[3] * 6.28318f) * 0.022f
             val depth = seed[2]
             val size = (0.28f + depth * 0.24f) * if (season == 2) 0.78f else 1f
             val angleX = sin(phase * 0.73f) * 1.18f
@@ -298,6 +302,9 @@ internal class NativeSakuraPetalLayer {
         }
         return shader
     }
+
+    private fun seedValue(index: Int, salt: Float): Float =
+        fract(sin(index * 127.1f + salt * 311.7f) * 43758.5453f)
 
     private fun fract(value: Float): Float = value - kotlin.math.floor(value)
 
