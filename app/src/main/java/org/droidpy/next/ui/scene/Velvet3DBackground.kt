@@ -512,8 +512,8 @@ private class Velvet3DRenderer(private val context: Context) : GLSurfaceView.Ren
             SeasonType.WINTER -> {
                 // 冬日六角冰晶雪花：以清透冰藍為主色，銀白只保留在受光面
                 // 避免高亮底色與暖色月光把整片晶體洗成純白。
-                val baseColor = floatArrayOf(0.48f, 0.72f, 0.94f, 0.92f)
-                val tipColor = floatArrayOf(0.20f, 0.48f, 0.78f, 0.84f)
+                val baseColor = floatArrayOf(0.92f, 0.96f, 1.0f, 0.90f)
+                val tipColor = floatArrayOf(0.72f, 0.84f, 0.98f, 0.78f)
                 FallingParticle(
                     x = x, y = y, z = z,
                     vx = (Random.nextFloat() - 0.5f) * 0.22f,
@@ -583,12 +583,7 @@ private class Velvet3DRenderer(private val context: Context) : GLSurfaceView.Ren
 
         // Winter crystals must be lit by a cool blue source, not the warm champagne
         // accent used by the velvet scene's dawn/day/sunset palette.
-        val particleLight = if (activeSeason == SeasonType.WINTER) {
-            floatArrayOf(0.48f, 0.72f, 0.96f)
-        } else {
-            palette[3]
-        }
-        GLES30.glUniform3fv(GLES30.glGetUniformLocation(meshProgram, "uLightColor"), 1, particleLight, 0)
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(meshProgram, "uLightColor"), 1, palette[3], 0)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(meshProgram, "uTime"), elapsedTimeSec)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(meshProgram, "uSeasonMode"), activeSeason.id)
 
@@ -858,18 +853,14 @@ private class Velvet3DRenderer(private val context: Context) : GLSurfaceView.Ren
                 float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
                 float specPower = (uSeasonMode == 3) ? 48.0 : 14.0;
                 // Keep crystal highlights crisp but prevent a white specular wash.
-                float specStrength = (uSeasonMode == 3) ? 0.42 : 0.22;
+                float specStrength = (uSeasonMode == 3) ? 0.85 : 0.22;
                 float spec = pow(max(dot(N, H), 0.0), specPower) * specStrength;
 
-                vec3 ambient = albedo * (uSeasonMode == 3 ? 0.42 : 0.34);
+                vec3 ambient = albedo * 0.34;
                 vec3 lighting = albedo * (diff * 0.72 + backLight * 0.65) * uLightColor;
-                vec3 rim = uLightColor * fresnel * (uSeasonMode == 3 ? 0.32 : 0.28);
+                vec3 rim = uLightColor * fresnel * (uSeasonMode == 3 ? 0.55 : 0.28);
 
                 vec3 finalRgb = ambient + lighting + rim + uLightColor * spec;
-                // Preserve the blue ice body even on facets facing the moonlight.
-                if (uSeasonMode == 3) {
-                    finalRgb = mix(finalRgb, finalRgb * vec3(0.70, 0.86, 1.08), 0.58);
-                }
                 float finalAlpha = mix(uBaseColor.a, uTipColor.a, vDetail.x);
 
                 fragColor = vec4(finalRgb, finalAlpha);
