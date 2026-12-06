@@ -34,13 +34,12 @@ object DroidPyTypography {
         )
     }
 
-    // Resolve the same themed default Typeface Android gives a native TextView.
-    // This honors the device's selected system font and any platform theme overlay,
-    // rather than assuming that the generic "sans-serif" alias is the active face.
-    fun resolveTerminalTypeface(context: Context): Typeface =
-        TextView(context).typeface ?: Typeface.DEFAULT
+    // A terminal is a fixed-cell grid, not a prose surface. Keep Latin glyphs
+    // monospaced so narrow and wide letters cannot create visual gaps between cells.
+    // Android supplies the device's CJK fallback for Chinese glyphs.
+    fun resolveTerminalTypeface(): Typeface = Typeface.MONOSPACE
 
-    val terminalFamily: FontFamily = FontFamily.SansSerif
+    val terminalFamily: FontFamily = FontFamily.Monospace
 
     // Source code remains fixed-width for editing and code-oriented surfaces.
     val codeTypeface: Typeface = Typeface.MONOSPACE
