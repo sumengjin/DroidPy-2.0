@@ -15,7 +15,7 @@ interface RuntimeGateway {
     suspend fun packageBackupStatus(): JSONObject
     suspend fun logs(): JSONObject
     suspend fun savePackageBackup()
-    suspend fun restorePackageBackup(): Pair<String, Int>
+    suspend fun restorePackageBackup(onOutput: (String) -> Unit = {}): Pair<String, Int>
     suspend fun initializePython(onOutput: (String) -> Unit): Int
     suspend fun runPython(
         entry: String,
