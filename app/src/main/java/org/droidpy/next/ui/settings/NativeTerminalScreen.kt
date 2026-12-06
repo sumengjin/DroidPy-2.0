@@ -905,6 +905,7 @@ fun NativeTerminalScreen(
     }
     val terminalViewRef = remember { mutableStateOf<TerminalView?>(null) }
     var terminalViewReady by remember(bridge) { mutableStateOf(false) }
+    var isTerminalSelectingText by remember(bridge, session) { mutableStateOf(false) }
     var pythonConnected by remember(bridge) { mutableStateOf(false) }
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
     fun enforceTransparentTerminalBackground(activeSession: TerminalSession?) {
@@ -994,8 +995,9 @@ fun NativeTerminalScreen(
             override fun shouldEnforceCharBasedInput(): Boolean = true
             override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
             override fun isTerminalViewSelected(): Boolean = true
-            // Visible transcript owns selection; suppress the hidden Termux copy-mode overlay.
-            override fun copyModeChanged(copyMode: Boolean) { }
+            // Track Termux's native selection mode so compact copy/paste actions appear in the toolbar.
+            // Selection remains inside TerminalView; do not draw a full-pane Compose selection overlay.
+            override fun copyModeChanged(copyMode: Boolean) { isTerminalSelectingText = copyMode }
             override fun onKeyDown(keyCode: Int, e: AndroidKeyEvent, session: TerminalSession): Boolean = false
             override fun onKeyUp(keyCode: Int, e: AndroidKeyEvent): Boolean = false
             override fun onLongPress(event: MotionEvent): Boolean = false
@@ -1179,6 +1181,38 @@ fun NativeTerminalScreen(
                         maxLines = 1,
                         modifier = Modifier.padding(end = 6.dp)
                     )
+                }
+                if (isTerminalSelectingText) {
+                    TextButton(
+                        onClick = {
+                            val selected = terminalViewRef.value?.getSelectedText().orEmpty()
+                            if (selected.isNotBlank()) {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal selection", selected))
+                                android.widget.Toast.makeText(context, "已複製選取文字", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            terminalViewRef.value?.stopTextSelectionMode()
+                            isTerminalSelectingText = false
+                        },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 2.dp)
+                    ) { Text("複製", style = MaterialTheme.typography.labelSmall) }
+                    TextButton(
+                        onClick = {
+                            val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            if (clip.isNotEmpty()) session?.getEmulator()?.paste(clip)
+                            terminalViewRef.value?.stopTextSelectionMode()
+                            isTerminalSelectingText = false
+                        },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 2.dp)
+                    ) { Text("貼上", style = MaterialTheme.typography.labelSmall) }
+                    TextButton(
+                        onClick = {
+                            terminalViewRef.value?.stopTextSelectionMode()
+                            isTerminalSelectingText = false
+                        },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 2.dp)
+                    ) { Text("完成", style = MaterialTheme.typography.labelSmall) }
                 }
                 IconButton(onClick = {
                     showLogsDialog = true
