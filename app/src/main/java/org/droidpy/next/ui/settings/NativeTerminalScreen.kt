@@ -955,6 +955,8 @@ fun NativeTerminalScreen(
             override fun onCopyTextToClipboard(session: TerminalSession, text: String) {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal", text))
+                Log.i("DroidPyTerminalCopy", "Native selection copied chars=${text.length}")
+                android.widget.Toast.makeText(context, "已複製終端機文字", android.widget.Toast.LENGTH_SHORT).show()
             }
             override fun onPasteTextFromClipboard(session: TerminalSession?) {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
