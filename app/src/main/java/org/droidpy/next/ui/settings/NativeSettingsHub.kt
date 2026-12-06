@@ -35,7 +35,7 @@ fun NativeSettingsHub(
     editorFontSize: Int, onEditorFontSizeChange: (Int) -> Unit,
     editorTabSize: Int, onEditorTabSizeChange: (Int) -> Unit,
     editorSymbolBar: Boolean, onEditorSymbolBarChange: (Boolean) -> Unit,
-    runtimeStatus: String, versionName: String, bridgePort: Int,
+    versionName: String, bridgePort: Int,
     onOpenPackageManager: () -> Unit,
     onOpenPythonEnvironment: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
@@ -90,7 +90,7 @@ fun NativeSettingsHub(
                             category, themeOptions, selectedTheme, onThemeChange,
                             sceneOptions, selectedScene, onSceneChange, opacity, onOpacityChange,
                             editorFontSize, onEditorFontSizeChange, editorTabSize, onEditorTabSizeChange,
-                            editorSymbolBar, onEditorSymbolBarChange, runtimeStatus, versionName, bridgePort,
+                            editorSymbolBar, onEditorSymbolBarChange, versionName, bridgePort,
                             onOpenPackageManager,
                             onOpenPythonEnvironment,
                             storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenAbout,
@@ -168,7 +168,7 @@ private fun SettingsContent(
     opacity: Float, onOpacity: (Float) -> Unit,
     fontSize: Int, onFontSize: (Int) -> Unit, tabSize: Int, onTabSize: (Int) -> Unit,
     symbolBar: Boolean, onSymbolBar: (Boolean) -> Unit,
-    runtimeStatus: String, version: String, bridgePort: Int,
+    version: String, bridgePort: Int,
     onPackages: () -> Unit, onPython: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
     onCleanupStorage: () -> Unit, onAbout: () -> Unit, modifier: Modifier = Modifier
@@ -214,8 +214,6 @@ private fun SettingsContent(
                 ToggleRow("符號快捷列", "顯示常用 Python 符號選擇列；不是 Android 輸入法開關。", symbolBar, onSymbolBar)
             }
             "Python 執行環境" -> {
-                Section("Termux 原生執行環境")
-                Hint(runtimeStatus)
                 Action("Python 環境診斷", "檢查 Python、pip 與執行環境狀態", onPython)
             }
             "套件管理" -> {
