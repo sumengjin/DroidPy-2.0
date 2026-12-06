@@ -453,88 +453,16 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 float disc = 1.0-smoothstep(0.018,0.026,sunD);
                 sky += vec3(1.0,0.72,0.43)*(glow*0.20 + disc*day*0.70);
 
-                // Greenhouse silhouette: a high arched conservatory, fine ribs and panes.
-                vec2 gp = vec2((uv.x-0.50)*aspect, uv.y);
-                float roofY = 0.32 + 0.47*sqrt(max(0.0,1.0-pow(clamp(gp.x/0.94,-1.0,1.0),2.0)));
-                float inside = (1.0-smoothstep(0.006,0.018,abs(uv.y-roofY))) *
-                               step(abs(gp.x),0.94) * step(0.29,uv.y);
-                float frame = 1.0-smoothstep(0.0035,0.008,abs(uv.y-roofY));
-                float ribX = 1.0-smoothstep(0.0025,0.006,abs(sin((gp.x+0.94)*8.2)));
-                float glassTint = inside * (0.045 + 0.045*noise(uv*vec2(15.0,22.0)));
-                sky = mix(sky, sky*vec3(0.78,0.91,0.94)+vec3(0.10,0.16,0.16), glassTint);
-                sky += vec3(0.72,0.84,0.82)*frame*0.28;
-                sky += vec3(0.70,0.82,0.80)*ribX*inside*0.15;
-
-                // Far garden wall and distant ornamental trees replace the old mountain/lake scene.
-                float wallTop = 0.285 + 0.018*sin(uv.x*7.0) + 0.008*sin(uv.x*19.0);
-                float wallMask = 1.0-smoothstep(wallTop-0.004,wallTop+0.004,uv.y);
-                vec3 wall = mix(vec3(0.12,0.13,0.20),vec3(0.67,0.47,0.34),day);
-                wall = mix(wall,vec3(0.42,0.26,0.25),golden*0.48);
-                float brick = step(0.92,noise(uv*vec2(42.0,26.0)));
-                wall *= 0.91 + brick*0.10;
-                sky = mix(sky,wall,wallMask*0.94);
-
-                float trees = 0.0;
-                trees = max(trees,leafCluster(uv,vec2(0.08,0.34),0.18,2.1));
-                trees = max(trees,leafCluster(uv,vec2(0.19,0.39),0.14,4.2));
-                trees = max(trees,leafCluster(uv,vec2(0.88,0.35),0.20,7.1));
-                trees = max(trees,leafCluster(uv,vec2(0.76,0.39),0.15,3.7));
-                vec3 foliage = uSeason == 3.0 ? vec3(0.63,0.20,0.055) :
-                               uSeason == 4.0 ? vec3(0.48,0.57,0.61) :
-                               uSeason == 1.0 ? vec3(0.23,0.48,0.25) : vec3(0.045,0.30,0.14);
-                foliage = mix(foliage,vec3(0.025,0.045,0.075),night*0.78);
-                sky = mix(sky,foliage,trees*0.94);
-
-                // Layered flower beds with distinct seasonal colour and leaf texture.
-                float bedLine = 0.205 + 0.018*sin(uv.x*5.2+0.8);
-                float bedMask = 1.0-smoothstep(bedLine-0.008,bedLine+0.008,uv.y);
-                float bedNoise = noise(uv*vec2(52.0,37.0));
-                vec3 bed = uSeason == 3.0 ? vec3(0.48,0.16,0.055) :
-                           uSeason == 4.0 ? vec3(0.36,0.43,0.48) :
-                           uSeason == 1.0 ? vec3(0.14,0.38,0.19) : vec3(0.025,0.23,0.105);
-                bed *= 0.72+bedNoise*0.52;
-                sky = mix(sky,bed,bedMask*0.98);
-
-                // Curving pale stone walkway, perspective seams and warm edge lights.
-                float pathCenter = 0.50 + 0.055*sin((uv.y-0.08)*5.0);
-                float pathWidth = 0.045 + (0.22-0.045)*pow(clamp((0.24-uv.y)/0.24,0.0,1.0),1.45);
-                float path = 1.0-smoothstep(0.006,0.018,abs(uv.x-pathCenter)-pathWidth);
-                vec3 stone = mix(vec3(0.17,0.18,0.23),vec3(0.78,0.68,0.55),day);
-                stone = mix(stone,vec3(0.82,0.49,0.40),golden*0.30);
-                float seams = step(0.94,noise(vec2(uv.x*24.0,uv.y*115.0)));
-                stone *= 0.94+seams*0.08;
-                sky = mix(sky,stone,path*0.94);
-
-                // Foreground clipped planters, moss, sculpted leaves and small blossoms.
-                float planter = 1.0-smoothstep(0.008,0.018,abs(uv.y-(0.075+0.014*sin(uv.x*9.0))));
-                float planterFill = 1.0-smoothstep(0.01,0.02,uv.y-0.11);
-                vec3 ground = mix(vec3(0.018,0.035,0.035),vec3(0.10,0.23,0.11),day);
-                ground *= 0.76+noise(uv*vec2(110.0,75.0))*0.48;
-                sky = mix(sky,ground,planterFill*0.78);
-
-                float blossoms = 0.0;
-                for (int i=0;i<7;i++) {
-                    float fi=float(i);
-                    vec2 c=vec2(0.08+fi*0.14,0.16+0.025*sin(fi*2.1));
-                    float d=length((uv-c)*vec2(aspect,1.0));
-                    blossoms=max(blossoms,1.0-smoothstep(0.010,0.021,d));
-                }
-                vec3 bloom = uSeason == 3.0 ? vec3(1.0,0.34,0.06) :
-                             uSeason == 4.0 ? vec3(0.88,0.94,1.0) :
-                             uSeason == 1.0 ? vec3(1.0,0.57,0.78) : vec3(1.0,0.72,0.30);
-                sky += bloom*blossoms*0.72;
-
-                // Soft foreground branch silhouettes frame the glasshouse.
-                float branchL = 1.0 - smoothstep(0.002, 0.014, abs(uv.y - (0.72 - 0.34*uv.x + 0.025*sin(uv.x*11.0))));
-                float branchR = 1.0 - smoothstep(0.002, 0.014, abs(uv.y - (0.70 + 0.29*(uv.x-1.0) + 0.02*sin(uv.x*12.0))));
-                float canopy = max(branchL,branchR)*step(0.55,uv.y);
-                sky = mix(sky,foliage*0.78,canopy*0.72);
-
-                // Fine glass reflections and natural vignette keep the scene dimensional.
-                float reflection = exp(-pow((uv.x-0.23)*7.0,2.0))*smoothstep(0.25,0.75,uv.y);
-                sky += vec3(0.65,0.82,0.88)*reflection*inside*0.12;
-                float vignette = smoothstep(0.02,0.62,length((uv-0.5)*vec2(0.78,0.72)));
-                sky *= 1.0-vignette*0.17;
+                // Keep the background as open air. The old conservatory roof,
+                // ribs, glass reflections, wall, walkway and planter were flat
+                // screen-space shapes that produced the intrusive grey arch/bar.
+                // The perspective world mesh now owns the visible terrain.
+                float horizonHaze = exp(-pow((uv.y - 0.285) * 13.0, 2.0));
+                vec3 hazeColor = mix(vec3(0.30, 0.25, 0.47),
+                                     vec3(0.82, 0.67, 0.79), day * 0.72);
+                sky = mix(sky, hazeColor, horizonHaze * 0.19);
+                float farGlow = exp(-pow((uv.y - 0.34) * 7.0, 2.0));
+                sky += vec3(0.18, 0.12, 0.24) * farGlow * (0.12 + day * 0.08);
 
                 gl_FragColor = vec4(sky,1.0);
             }
