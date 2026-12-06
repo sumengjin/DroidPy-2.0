@@ -497,8 +497,7 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
             val leadingSpaces = line.takeWhile { it == ' ' }.length
             val hasCjk = line.any { it.code in 0x2E80..0x9FFF || it.code in 0xF900..0xFAFF }
             val isSentence = Regex("[。！？；：]").containsMatchIn(line)
-            val removeLeadingPadding = leadingSpaces >= 9 && hasCjk && isSentence && !line.contains('\t')
-            val prefixStart = if (removeLeadingPadding) leadingSpaces else 0
+            val removeLeadingPadding = leadingSpaces >= 9 && hasCjk && isSentence && !line.contains('\t')            val prefixStart = if (removeLeadingPadding) leadingSpaces else 0
             val prefixLength = if (line.startsWith("[DroidPy]", prefixStart)) {
                 "[DroidPy]".length + if (line.getOrNull(prefixStart + "[DroidPy]".length) == ' ') 1 else 0
             } else 0
@@ -997,8 +996,7 @@ fun NativeTerminalScreen(
             override fun shouldEnforceCharBasedInput(): Boolean = true
             override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
             override fun isTerminalViewSelected(): Boolean = true
-            // Track Termux's native selection mode so compact copy/paste actions appear in the toolbar.
-            // Selection remains inside TerminalView; do not draw a full-pane Compose selection overlay.
+            // Track Termux's native selection mode so compact copy/paste actions appear in the toolbar.            // Selection remains inside TerminalView; do not draw a full-pane Compose selection overlay.
             override fun copyModeChanged(copyMode: Boolean) { isTerminalSelectingText = copyMode }
             override fun onKeyDown(keyCode: Int, e: AndroidKeyEvent, session: TerminalSession): Boolean = false
             override fun onKeyUp(keyCode: Int, e: AndroidKeyEvent): Boolean = false
@@ -1202,6 +1200,21 @@ fun NativeTerminalScreen(
                         },
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 2.dp)
                     ) { Text("完成", style = MaterialTheme.typography.labelSmall) }
+                }
+                IconButton(onClick = {
+                    // Copy the complete Termux scrollback (including script output),
+                    // independently of the native long-press selection workflow.
+                    val fullOutput = session?.getEmulator()?.screen?.transcriptText.orEmpty()
+                    if (fullOutput.isNotBlank()) {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal output", fullOutput))
+                        android.widget.Toast.makeText(context, "完整終端機輸出已複製", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        android.widget.Toast.makeText(context, "目前沒有可複製的終端機輸出", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = "複製全部輸出",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
                     showLogsDialog = true
@@ -1498,71 +1511,3 @@ fun NativeTerminalScreen(
                     TextButton(onClick = {
                         scope.launch {
                             try {
-                                terminalControl(endpoint, token, "/logs/clear")
-                                logContent = "日誌已清除。"
-                            } catch (error: Exception) {
-                                logContent = "清除日誌失敗：${error.message}"
-                            }
-                        }
-                    }) { Text("清除") }
-                    TextButton(onClick = { showLogsDialog = false }) { Text("關閉") }
-                }
-            }
-        )
-    }
-
-    if (showBackupRestoreDialog) {
-        AlertDialog(
-            onDismissRequest = { if (!backupRestoreBusy) showBackupRestoreDialog = false },
-            title = { Text("偵測到套件備份") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(backupRestoreDescription)
-                    if (backupRestoreResult.isNotBlank()) {
-                        Text(backupRestoreResult, color = MaterialTheme.colorScheme.error)
-                    }
-                    if (backupRestoreBusy) Text("正在恢復套件，請稍候…")
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !backupRestoreBusy,
-                    onClick = {
-                        backupRestoreBusy = true
-                        backupRestoreResult = ""
-                        scope.launch {
-                            try {
-                                val (output, exitCode) = restorePackageBackup(endpoint, token)
-                                val visible = output.ifBlank { if (exitCode == 0) "所有套件已經是最新狀態。" else "恢復程序已結束。" }
-                                session?.getEmulator()?.let { emulator ->
-                                    val bytes = (visible + "\n").toByteArray(Charsets.UTF_8)
-                                    emulator.append(bytes, bytes.size)
-                                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
-                                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
-                                    terminalViewRef.value?.onScreenUpdated()
-                                }
-                                if (exitCode == 0) {
-                                    showBackupRestoreDialog = false
-                                } else {
-                                    backupRestoreResult = "恢復未完整完成（exit code $exitCode）。可稍後重新嘗試。"
-                                }
-                            } catch (error: Exception) {
-                                backupRestoreResult = "恢復失敗：${error.message ?: error.javaClass.simpleName}"
-                            } finally {
-                                backupRestoreBusy = false
-                            }
-                        }
-                    }
-                ) { Text("立即恢復") }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !backupRestoreBusy,
-                    onClick = { showBackupRestoreDialog = false }
-                ) { Text("稍後") }
-            }
-        )
-    }
-
-
-}
