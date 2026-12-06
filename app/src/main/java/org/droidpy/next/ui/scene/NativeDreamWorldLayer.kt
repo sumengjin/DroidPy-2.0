@@ -110,44 +110,42 @@ internal class NativeDreamWorldLayer {
     }
 
     private fun buildWorld() {
-        // Water plane and shoreline use real depth and perspective, not screen-space art.
+        // Water, shoreline and terrain form a continuous natural landscape.
         waterSurface(-8f, 8f, -3.2f, 4.5f, 0.12f)
         quad(-8f, 8f, -3.5f, -3.0f, 0.18f, 0.24f, 0.20f, 0.34f, 0f)
-        // Two depth-separated, irregular terrain meshes replace the repeated cones.
-        // Each ridge is a triangulated height field with several offset peaks,
-        // erosion-like cuts and baked slope lighting.
+        // Layered terrain uses a dense height field and restrained natural lighting.
         mountainRange(0f, 0.12f, -7.0f, 15.5f, 3.45f, 2.5f, 1.7f, 0.22f, 0.19f, 0.39f)
         mountainRange(-0.3f, 0.10f, -4.6f, 12.8f, 2.25f, 1.8f, 4.1f, 0.16f, 0.15f, 0.31f)
-        // Low rolling banks.
+        // Soft, rolling banks blend the mountains into the water.
         hill(-7f, -1.5f, -1.8f, 4.4f, 1.8f, 0.19f, 0.24f, 0.29f)
         hill(6.4f, -1.3f, -1.2f, 4.0f, 1.6f, 0.22f, 0.25f, 0.31f)
-        // Two asymmetric foreground trees frame the view without covering its centre.
+        // Organic tree canopies frame the view without covering its centre.
         tree(-5.1f, -0.3f, 0.2f, 2.7f, 0.68f)
         tree(5.0f, -0.4f, -0.2f, 2.4f, 0.54f)
-        // Layered shoreline grove: small silhouettes recede into the scene.
+        // Smaller trees recede naturally along the shoreline.
         tree(-6.4f, -0.55f, -1.7f, 1.45f, 0.34f)
         tree(-4.0f, -0.48f, -2.2f, 1.20f, 0.29f)
         tree(-2.2f, -0.58f, -1.9f, 1.05f, 0.25f)
         tree(1.9f, -0.56f, -2.1f, 1.12f, 0.27f)
         tree(4.0f, -0.50f, -2.3f, 1.28f, 0.30f)
         tree(6.3f, -0.54f, -1.6f, 1.50f, 0.35f)
-        // Sparse garden shrubs add depth; wind is applied only to foliage vertices.
+        // Sparse natural shrubs add depth; wind is applied only to foliage vertices.
         shrub(-3.7f, -0.2f, 1.1f, 0.48f)
         shrub(3.6f, -0.1f, 1.3f, 0.52f)
     }
 
     private fun waterSurface(x0: Float, x1: Float, z0: Float, z1: Float, baseY: Float) {
-        // Static low-poly water facets: depth bands and broken highlights give
-        // the lake a late-90s textured-polygon feel without a costly shader.
-        val columns = 32
-        val rows = 14
+        // A denser static mesh keeps the lake calm and dimensional without
+        // requiring a per-pixel water shader.
+        val columns = 48
+        val rows = 22
         val dx = (x1 - x0) / columns
         val dz = (z1 - z0) / rows
         fun point(ix: Int, iz: Int): FloatArray {
             val x = x0 + ix * dx
             val z = z0 + iz * dz
-            val wave = sin(ix * 0.73f + iz * 0.41f) * 0.012f +
-                cos(ix * 0.19f - iz * 0.67f) * 0.008f
+            val wave = sin(ix * 0.31f + iz * 0.18f) * 0.006f +
+                cos(ix * 0.11f - iz * 0.27f) * 0.004f
             return floatArrayOf(x, baseY + wave, z)
         }
         for (ix in 0 until columns) {
@@ -157,10 +155,10 @@ internal class NativeDreamWorldLayer {
                 val d = point(ix, iz + 1)
                 val e = point(ix + 1, iz + 1)
                 val band = iz.toFloat() / rows
-                val glint = (0.5f + 0.5f * sin(ix * 1.37f + iz * 0.83f)).coerceIn(0f, 1f)
-                val r = 0.075f + band * 0.045f + glint * 0.025f
-                val g = 0.095f + band * 0.055f + glint * 0.045f
-                val blue = 0.19f + band * 0.10f + glint * 0.075f
+                val glint = (0.5f + 0.5f * sin(ix * 0.47f + iz * 0.29f)).coerceIn(0f, 1f)
+                val r = 0.075f + band * 0.035f + glint * 0.010f
+                val g = 0.105f + band * 0.045f + glint * 0.018f
+                val blue = 0.20f + band * 0.08f + glint * 0.028f
                 tri(a[0],a[1],a[2], b[0],b[1],b[2], e[0],e[1],e[2],
                     r, g, blue, 0f)
                 tri(a[0],a[1],a[2], e[0],e[1],e[2], d[0],d[1],d[2],
@@ -170,60 +168,31 @@ internal class NativeDreamWorldLayer {
     }
 
     private fun tree(x: Float, y: Float, z: Float, h: Float, radius: Float) {
-        // Angular, layered crowns evoke late-90s real-time 3D art rather than
-        // smooth toy-like spheres. Separate overlapping facets create depth.
-        cylinder(x, y, z, radius * 0.13f, h * 0.62f, 0.29f, 0.18f, 0.16f)
-        val crownY = y + h * 0.38f
-        cone(x, crownY, z, radius * 0.86f, h * 0.48f, 0.22f, 0.39f, 0.29f, 0.9f)
-        cone(x - radius * 0.42f, crownY + h * 0.10f, z + radius * 0.12f,
-            radius * 0.57f, h * 0.38f, 0.31f, 0.46f, 0.34f, 0.9f)
-        cone(x + radius * 0.40f, crownY + h * 0.08f, z - radius * 0.14f,
-            radius * 0.60f, h * 0.40f, 0.27f, 0.42f, 0.33f, 0.9f)
-        // Small faceted side boughs keep the silhouette irregular.
-        cone(x - radius * 0.62f, crownY + h * 0.03f, z + radius * 0.10f,
-            radius * 0.30f, h * 0.25f, 0.34f, 0.47f, 0.35f, 0.9f)
-        cone(x + radius * 0.61f, crownY + h * 0.02f, z - radius * 0.12f,
-            radius * 0.31f, h * 0.27f, 0.30f, 0.44f, 0.33f, 0.9f)
+        // Natural branching silhouette with overlapping organic canopy masses.
+        cylinder(x, y, z, radius * 0.105f, h * 0.68f, 0.25f, 0.17f, 0.15f)
+        val crownY = y + h * 0.70f
+        sphere(x, crownY, z, radius * 1.12f, h * 0.31f, radius * 0.88f,
+            0.24f, 0.40f, 0.28f, 0.92f)
+        sphere(x - radius * 0.54f, crownY - h * 0.035f, z + radius * 0.10f,
+            radius * 0.70f, h * 0.235f, radius * 0.68f,
+            0.29f, 0.45f, 0.31f, 0.92f)
+        sphere(x + radius * 0.48f, crownY + h * 0.015f, z - radius * 0.12f,
+            radius * 0.73f, h * 0.25f, radius * 0.66f,
+            0.27f, 0.43f, 0.29f, 0.92f)
     }
 
     private fun shrub(x: Float, y: Float, z: Float, r: Float) {
-        // Small angular foliage clumps; keep the silhouette low-poly at every scale.
-        cone(x, y, z, r, r * 1.05f, 0.25f, 0.34f, 0.37f, 0.45f)
-        cone(x + r * 0.55f, y + r * 0.10f, z + 0.10f,
-            r * 0.70f, r * 0.82f, 0.34f, 0.39f, 0.43f, 0.45f)
+        sphere(x, y + r * 0.48f, z, r, r * 0.68f, r * 0.78f,
+            0.25f, 0.36f, 0.30f, 0.48f)
+        sphere(x + r * 0.48f, y + r * 0.37f, z + r * 0.12f,
+            r * 0.70f, r * 0.54f, r * 0.58f,
+            0.31f, 0.40f, 0.33f, 0.48f)
     }
 
     private fun hill(x: Float, y: Float, z: Float, w: Float, h: Float, r: Float, g: Float, b: Float) {
-        // Faceted, asymmetrical bank geometry: deliberately angular like a
-        // late-90s game landscape, not a smooth inflated sphere.
-        val sides = 10
-        val rings = 3
-        val ringScale = floatArrayOf(1.0f, 0.76f, 0.38f)
-        val ringHeight = floatArrayOf(0.10f, 0.43f, 0.78f)
-        val phase = x * 0.37f + z * 0.21f
-        for (ring in 0 until rings) {
-            val nextScale = if (ring == rings - 1) 0f else ringScale[ring + 1]
-            val nextHeight = if (ring == rings - 1) 0.98f else ringHeight[ring + 1]
-            for (i in 0 until sides) {
-                val a0 = i * 6.2831853f / sides + phase
-                val a1 = (i + 1) * 6.2831853f / sides + phase
-                val wobble0 = 0.88f + 0.12f * sin(i * 2.17f + phase)
-                val wobble1 = 0.88f + 0.12f * sin((i + 1) * 2.17f + phase)
-                val x0 = x + cos(a0) * w * 0.5f * ringScale[ring] * wobble0
-                val z0 = z + sin(a0) * w * 0.31f * ringScale[ring] * wobble0
-                val x1 = x + cos(a1) * w * 0.5f * ringScale[ring] * wobble1
-                val z1 = z + sin(a1) * w * 0.31f * ringScale[ring] * wobble1
-                val nx0 = x + cos(a0) * w * 0.5f * nextScale * wobble0
-                val nz0 = z + sin(a0) * w * 0.31f * nextScale * wobble0
-                val nx1 = x + cos(a1) * w * 0.5f * nextScale * wobble1
-                val nz1 = z + sin(a1) * w * 0.31f * nextScale * wobble1
-                val y0 = y + h * ringHeight[ring]
-                val y1 = y + h * nextHeight
-                val facet = 0.78f + 0.20f * sin(i * 1.91f + phase)
-                tri(x0,y0,z0,x1,y0,z1,nx1,y1,nz1,r*facet,g*facet,b*facet,0f)
-                tri(x0,y0,z0,nx1,y1,nz1,nx0,y1,nz0,r*facet*1.06f,g*facet*1.04f,b*facet,0f)
-            }
-        }
+        // Rounded terrain banks with a softly irregular silhouette.
+        sphere(x, y + h * 0.30f, z, w * 0.52f, h * 0.72f, w * 0.34f,
+            r, g, b, 0f)
     }
 
     private fun cone(cx: Float, baseY: Float, cz: Float, radius: Float, height: Float, r: Float, g: Float, b: Float, windAmount: Float = 0f) {
@@ -243,8 +212,8 @@ internal class NativeDreamWorldLayer {
         width: Float, height: Float, depth: Float, seed: Float,
         red: Float, green: Float, blue: Float
     ) {
-        val xSteps = 72
-        val zSteps = 14
+        val xSteps = 96
+        val zSteps = 24
         val dx = width / xSteps
         val dz = depth / zSteps
         fun point(ix: Int, iz: Int): FloatArray {
@@ -276,7 +245,7 @@ internal class NativeDreamWorldLayer {
             nx /= length; ny /= length; nz /= length
             if (ny < 0f) { nx = -nx; ny = -ny; nz = -nz }
             val directional = (nx * -0.48f + ny * 0.78f + nz * 0.40f).coerceIn(0f, 1f)
-            return (0.54f + directional * 0.42f + variation).coerceIn(0.48f, 1.08f)
+            return (0.70f + directional * 0.27f + variation * 0.35f).coerceIn(0.66f, 1.02f)
         }
         for (ix in 0 until xSteps) {
             for (iz in 0 until zSteps) {
@@ -285,8 +254,8 @@ internal class NativeDreamWorldLayer {
                 val d = point(ix, iz + 1)
                 val e = point(ix + 1, iz + 1)
                 val cool = 0.94f + 0.06f * sin(iz * 0.31f + seed)
-                val variationA = 0.045f * sin(ix * 0.37f + iz * 0.23f + seed)
-                val variationB = 0.045f * cos(ix * 0.29f - iz * 0.31f + seed)
+                val variationA = 0.018f * sin(ix * 0.37f + iz * 0.23f + seed)
+                val variationB = 0.018f * cos(ix * 0.29f - iz * 0.31f + seed)
                 val shadeA = faceShade(a, b, e, variationA)
                 val shadeB = faceShade(a, e, d, variationB)
                 tri(a[0],a[1],a[2], b[0],b[1],b[2], e[0],e[1],e[2],
@@ -310,19 +279,32 @@ internal class NativeDreamWorldLayer {
 
     private fun sphere(cx: Float, cy: Float, cz: Float, rx: Float, ry: Float, rz: Float,
                        r: Float, g: Float, b: Float, windAmount: Float) {
-        val rings = 7; val slices = 12
+        val rings = 10
+        val slices = 18
+        fun point(p: Float, a: Float): FloatArray {
+            val organic = 1f + 0.035f * sin(a * 3f + cx * 0.7f) * cos(p * 4f + cz)
+            val cp = cos(p)
+            return floatArrayOf(
+                cx + cp * cos(a) * rx * organic,
+                cy + sin(p) * ry * (1f + 0.018f * sin(a * 2f + cz)),
+                cz + cp * sin(a) * rz * organic
+            )
+        }
         for (v in 0 until rings) {
-            val p0 = -1.35f + v * 2.7f / rings
-            val p1 = -1.35f + (v + 1) * 2.7f / rings
+            val p0 = -1.42f + v * 2.84f / rings
+            val p1 = -1.42f + (v + 1) * 2.84f / rings
             for (u in 0 until slices) {
                 val a0 = u * 6.2831853f / slices
                 val a1 = (u + 1) * 6.2831853f / slices
-                val x00 = cx + cos(p0) * cos(a0) * rx; val y00 = cy + sin(p0) * ry; val z00 = cz + cos(p0) * sin(a0) * rz
-                val x10 = cx + cos(p0) * cos(a1) * rx; val y10 = y00; val z10 = cz + cos(p0) * sin(a1) * rz
-                val x01 = cx + cos(p1) * cos(a0) * rx; val y01 = cy + sin(p1) * ry; val z01 = cz + cos(p1) * sin(a0) * rz
-                val x11 = cx + cos(p1) * cos(a1) * rx; val y11 = y01; val z11 = cz + cos(p1) * sin(a1) * rz
-                tri(x00,y00,z00,x10,y10,z10,x01,y01,z01,r,g,b,windAmount)
-                tri(x10,y10,z10,x11,y11,z11,x01,y01,z01,r*1.04f,g*1.04f,b*1.04f,windAmount)
+                val q00 = point(p0, a0)
+                val q10 = point(p0, a1)
+                val q01 = point(p1, a0)
+                val q11 = point(p1, a1)
+                val light = (0.94f + 0.045f * cos(a0 - 0.65f) * cos(p0)).coerceIn(0.86f, 1.0f)
+                tri(q00[0],q00[1],q00[2],q10[0],q10[1],q10[2],q01[0],q01[1],q01[2],
+                    r*light,g*light,b*light,windAmount)
+                tri(q10[0],q10[1],q10[2],q11[0],q11[1],q11[2],q01[0],q01[1],q01[2],
+                    r*light*1.015f,g*light*1.015f,b*light*1.015f,windAmount)
             }
         }
     }
@@ -376,14 +358,14 @@ internal class NativeDreamWorldLayer {
             uniform float uSeason;
             void main() {
                 vec3 foliage = vColor;
-                vec3 spring = vec3(0.56, 0.39, 0.48);
-                vec3 summer = vec3(0.24, 0.43, 0.29);
-                vec3 autumn = vec3(0.62, 0.34, 0.16);
-                vec3 winter = vec3(0.34, 0.39, 0.46);
+                vec3 spring = vec3(0.72, 0.58, 0.63);
+                vec3 summer = vec3(0.42, 0.58, 0.39);
+                vec3 autumn = vec3(0.72, 0.48, 0.27);
+                vec3 winter = vec3(0.48, 0.57, 0.62);
                 vec3 seasonal = uSeason < 1.5 ? spring :
                                 uSeason < 2.5 ? summer :
                                 uSeason < 3.5 ? autumn : winter;
-                foliage = mix(foliage, seasonal * (0.82 + vColor.g * 0.42), clamp(vFoliage, 0.0, 1.0));
+                foliage = mix(foliage, foliage * (0.62 + seasonal * 0.62), clamp(vFoliage, 0.0, 1.0));
                 gl_FragColor = vec4(foliage, 0.96);
             }
         """
