@@ -741,9 +741,13 @@ fun NativeTerminalScreen(
         val terminalView = terminalViewRef.value
         terminalView?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         activeSession?.getEmulator()?.mColors?.mCurrentColors?.let { colors ->
+            // Keep the terminal palette visually consistent with the active DroidPy theme.
+            // Flatten ANSI palette colors as well as the default foreground so package
+            // managers and shell tools cannot unexpectedly switch the text to neon colors.
+            for (index in 0 until minOf(colors.size, TextStyle.NUM_INDEXED_COLORS)) {
+                colors[index] = terminalForeground.toArgb()
+            }
             colors[TextStyle.COLOR_INDEX_BACKGROUND] = android.graphics.Color.TRANSPARENT
-            // Use the active DroidPy theme's readable foreground over the live 3D scene.
-            // Glass transparency belongs to the workspace surface, not glyph opacity.
             colors[TextStyle.COLOR_INDEX_FOREGROUND] = terminalForeground.toArgb()
         }
         terminalView?.invalidate()
