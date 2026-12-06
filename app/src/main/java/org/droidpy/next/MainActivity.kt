@@ -1633,7 +1633,8 @@ private fun WorkspaceFoundation(
                 modifier = Modifier.fillMaxSize()
             )
             "about" -> NativeAboutScreen(
-                    locale = "zh-TW",
+                versionName = org.droidpy.next.BuildConfig.VERSION_NAME,
+                locale = "zh-TW",
                 onClose = { settingsTool = null },
                 onOpenUpdater = { settingsTool = "updater" },
                 onShareCrashReport = onShareCrashReport,
