@@ -168,8 +168,15 @@ internal class NativeDreamWorldLayer {
     }
 
     private fun tree(x: Float, y: Float, z: Float, h: Float, radius: Float) {
-        // Natural branching silhouette with overlapping organic canopy masses.
-        cylinder(x, y, z, radius * 0.105f, h * 0.68f, 0.25f, 0.17f, 0.15f)
+        // Tapered trunk and a few visible limbs give the canopy a believable structure.
+        taperedBranch(x, y, z, x, y + h * 0.73f, z,
+            radius * 0.12f, radius * 0.055f, 0.25f, 0.17f, 0.15f)
+        taperedBranch(x, y + h * 0.34f, z, x - radius * 0.72f, y + h * 0.64f, z + radius * 0.12f,
+            radius * 0.060f, radius * 0.022f, 0.27f, 0.18f, 0.15f)
+        taperedBranch(x, y + h * 0.39f, z, x + radius * 0.70f, y + h * 0.67f, z - radius * 0.10f,
+            radius * 0.055f, radius * 0.020f, 0.27f, 0.18f, 0.15f)
+        taperedBranch(x, y + h * 0.48f, z, x + radius * 0.10f, y + h * 0.78f, z + radius * 0.62f,
+            radius * 0.043f, radius * 0.016f, 0.29f, 0.19f, 0.16f)
         val crownY = y + h * 0.70f
         sphere(x, crownY, z, radius * 1.12f, h * 0.31f, radius * 0.88f,
             0.24f, 0.40f, 0.28f, 0.92f)
@@ -179,6 +186,12 @@ internal class NativeDreamWorldLayer {
         sphere(x + radius * 0.48f, crownY + h * 0.015f, z - radius * 0.12f,
             radius * 0.73f, h * 0.25f, radius * 0.66f,
             0.27f, 0.43f, 0.29f, 0.92f)
+        sphere(x - radius * 0.18f, crownY + h * 0.12f, z - radius * 0.42f,
+            radius * 0.58f, h * 0.19f, radius * 0.55f,
+            0.31f, 0.46f, 0.32f, 0.90f)
+        sphere(x + radius * 0.20f, crownY - h * 0.10f, z + radius * 0.40f,
+            radius * 0.62f, h * 0.20f, radius * 0.54f,
+            0.26f, 0.42f, 0.29f, 0.90f)
     }
 
     private fun shrub(x: Float, y: Float, z: Float, r: Float) {
@@ -263,14 +276,50 @@ internal class NativeDreamWorldLayer {
         }
     }
 
-    private fun cylinder(x: Float, y: Float, z: Float, radius: Float, height: Float, r: Float, g: Float, b: Float) {
-        val sides = 12
+    private fun taperedBranch(
+        x0: Float, y0: Float, z0: Float,
+        x1: Float, y1: Float, z1: Float,
+        radius0: Float, radius1: Float,
+        r: Float, g: Float, b: Float
+    ) {
+        val dx = x1 - x0
+        val dy = y1 - y0
+        val dz = z1 - z0
+        val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.0001f)
+        val ux = dx / length
+        val uy = dy / length
+        val uz = dz / length
+        val refX = if (kotlin.math.abs(uy) < 0.92f) 0f else 1f
+        val refY = if (kotlin.math.abs(uy) < 0.92f) 1f else 0f
+        var vx = uy * 0f - uz * refY
+        var vy = uz * refX - ux * 0f
+        var vz = ux * refY - uy * refX
+        val vLength = kotlin.math.sqrt(vx * vx + vy * vy + vz * vz).coerceAtLeast(0.0001f)
+        vx /= vLength; vy /= vLength; vz /= vLength
+        val wx = uy * vz - uz * vy
+        val wy = uz * vx - ux * vz
+        val wz = ux * vy - uy * vx
+        val sides = 9
         for (i in 0 until sides) {
-            val a = i * 6.2831853f / sides; val n = (i + 1) * 6.2831853f / sides
-            val x1 = x + cos(a) * radius; val z1 = z + sin(a) * radius
-            val x2 = x + cos(n) * radius; val z2 = z + sin(n) * radius
-            tri(x1,y,z1,x2,y,z2,x2,y+height,z2,r,g,b,0f)
-            tri(x1,y,z1,x2,y+height,z2,x1,y+height,z1,r*1.12f,g*1.08f,b,0f)
+            val a = i * 6.2831853f / sides
+            val n = (i + 1) * 6.2831853f / sides
+            val c0 = cos(a); val s0 = sin(a)
+            val c1 = cos(n); val s1 = sin(n)
+            val ax = x0 + (vx * c0 + wx * s0) * radius0
+            val ay = y0 + (vy * c0 + wy * s0) * radius0
+            val az = z0 + (vz * c0 + wz * s0) * radius0
+            val bx = x0 + (vx * c1 + wx * s1) * radius0
+            val by = y0 + (vy * c1 + wy * s1) * radius0
+            val bz = z0 + (vz * c1 + wz * s1) * radius0
+            val cx = x1 + (vx * c0 + wx * s0) * radius1
+            val cy = y1 + (vy * c0 + wy * s0) * radius1
+            val cz = z1 + (vz * c0 + wz * s0) * radius1
+            val ex = x1 + (vx * c1 + wx * s1) * radius1
+            val ey = y1 + (vy * c1 + wy * s1) * radius1
+            val ez = z1 + (vz * c1 + wz * s1) * radius1
+            val shade = 0.90f + 0.10f * c0
+            tri(ax,ay,az,bx,by,bz,ex,ey,ez,r*shade,g*shade,b*shade,0f)
+            tri(ax,ay,az,ex,ey,ez,cx,cy,cz,r*shade,g*shade,b*shade,0f)
         }
     }
 
