@@ -789,7 +789,7 @@ class EmbeddedTermuxBridge(
             "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS upgrade -y --download-only \"${d}@\" && relocate_debs",
             "    ;;",
             "  install|reinstall)",
-            "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS install -y --download-only --fix-broken --no-remove \"${d}@\" && relocate_debs",
+            "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS install -y --download-only \"${d}@\" && relocate_debs",
             "    ;;",
             "  uninstall|remove|purge)",
             "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS remove -y \"${d}@\" 2>/dev/null || true",
@@ -2180,13 +2180,27 @@ def clipboard_set(text):
         val statusFile = File(usrDir, "var/lib/dpkg/status")
         if (!statusFile.isFile || !statusFile.canRead()) return PkgInventory(emptyList(), false)
         return try {
-            statusFile.forEachLine { line ->
-                if (line.startsWith("Package:")) {
-                    val p = line.substringAfter("Package:").trim()
-                    if (p.isNotBlank()) pkgSet.add(p)
+            // A Package record alone is not proof that dpkg considers it installed.
+            // Old/partial status databases can also contain "deinstall ok config-files"
+            // and other non-installed states; counting those makes restore skip them.
+            val statusText = statusFile.readText(Charsets.UTF_8)
+            var parsedStanzas = 0
+            statusText.split(Regex("\\n\\s*\\n")).forEach { stanza ->
+                var packageName: String? = null
+                var packageStatus: String? = null
+                stanza.lineSequence().forEach { line ->
+                    if (line.startsWith("Package:")) {
+                        packageName = line.substringAfter("Package:").trim()
+                    } else if (line.startsWith("Status:")) {
+                        packageStatus = line.substringAfter("Status:").trim()
+                    }
+                }
+                if (!packageName.isNullOrBlank() && !packageStatus.isNullOrBlank()) {
+                    parsedStanzas++
+                    if (packageStatus == "install ok installed") pkgSet.add(packageName!!)
                 }
             }
-            PkgInventory(pkgSet.sorted(), pkgSet.isNotEmpty())
+            PkgInventory(pkgSet.sorted(), parsedStanzas > 0)
         } catch (_: Exception) {
             PkgInventory(pkgSet.sorted(), false)
         }
@@ -3170,7 +3184,7 @@ def clipboard_set(text):
                 method == "POST" && (path == "/run-stream" || path == "/initialize-python" || path == "/install-stream" || path == "/shell-stream") -> {
                     var runFiles: JSONArray? = null
                     val shellCmd = when (path) {
-                        "/initialize-python" -> "pkg update -y && pkg install -y --no-install-recommends python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; droidpy_init_status=\$?; if [ \"\$droidpy_init_status\" -ne 0 ]; then printf '\\n--- DroidPy APT diagnostics ---\\n'; apt-get check 2>&1; printf '\\n--- APT candidate versions ---\\n'; apt-cache policy python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo; printf '\\n--- Installed package records ---\\n'; dpkg-query --admindir=\"\$PREFIX/var/lib/dpkg\" -W python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo 2>&1; printf '\\n--- Configured repositories ---\\n'; cat \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list 2>&1; fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi"
+                        "/initialize-python" -> "pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; droidpy_init_status=\$?; if [ \"\$droidpy_init_status\" -ne 0 ]; then printf '\\n--- DroidPy APT diagnostics ---\\n'; apt-get check 2>&1; printf '\\n--- APT candidate versions ---\\n'; apt-cache policy python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo; printf '\\n--- Installed package records ---\\n'; dpkg-query --admindir=\"\$PREFIX/var/lib/dpkg\" -W python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo 2>&1; printf '\\n--- Configured repositories ---\\n'; cat \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list 2>&1; fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi"
                         "/run-stream" -> {
                             val arr = bodyJson.optJSONArray("files") ?: JSONArray()
                             runFiles = arr
