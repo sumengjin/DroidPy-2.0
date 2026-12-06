@@ -760,7 +760,7 @@ fun NativeTerminalScreen(
             }
             override fun onTitleChanged(changedSession: TerminalSession) {
                 val terminalTitle = changedSession.getTitle().orEmpty()
-                if (terminalTitle == "DROIDPY_PROMPT") {
+                if (terminalTitle == "DROIDPY_PROMPT" || terminalTitle.startsWith("DROIDPY_PROMPT:")) {
                     terminalCommandStartedAtMs?.let { startedAt ->
                         terminalCommandDurationMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
                     }
