@@ -273,6 +273,26 @@ private suspend fun restorePackageBackup(endpoint: String, token: String): Pair<
     }
 }
 
+private suspend fun savePackageBackupSnapshot(endpoint: String, token: String) = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/backup/save").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 10000
+        readTimeout = 90000
+        setRequestProperty("X-DroidPy-Token", token)
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        doOutput = true
+    }
+    try {
+        connection.outputStream.use { it.write(JSONObject().toString().toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        if (code !in 200..299) error("套件自動備份失敗（HTTP $code）")
+        val result = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+        if (!result.optBoolean("ok")) error("套件清單尚未完整，保留既有備份")
+    } finally {
+        connection.disconnect()
+    }
+}
+
 private suspend fun terminalControl(endpoint: String, token: String, path: String) = withContext(Dispatchers.IO) {
     val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
@@ -943,6 +963,12 @@ fun NativeTerminalScreen(
                                 append("\n\n是否立即恢復？現有套件和使用者檔案不會被清除。")
                             }
                             showBackupRestoreDialog = true
+                        }
+                        // Refresh the automatic snapshot only when there is no
+                        // missing-package recovery to preserve. Never overwrite a
+                        // richer backup before the user has a chance to restore it.
+                        if (inventoriesComplete && !(backup.optBoolean("hasBackup") && missingPip + missingPkg > 0)) {
+                            savePackageBackupSnapshot(endpoint, token)
                         }
                     } catch (error: Exception) {
                         android.util.Log.w("DroidPyBackup", "Unable to check package backup status", error)
