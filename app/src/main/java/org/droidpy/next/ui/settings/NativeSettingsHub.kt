@@ -215,13 +215,9 @@ private fun SettingsContent(
                 Action("Python 環境診斷", "檢查 Python、pip 與執行環境狀態", onPython)
             }
             "套件管理" -> {
-                Section("套件來源與管理")
-                Hint("使用 Termux 官方 ARM64 套件庫與 PyPI。套件安裝、升級、降級及解除安裝由同一套管理流程處理。")
                 Action("開啟套件管理器", "搜尋、安裝及管理 Python 套件", onPackages)
             }
             "暫存清理" -> {
-                Section("安全清理暫存與快取")
-                Hint("查看工作區與執行環境的空間使用情況。暫存檔、建置殘留與 wheel 快取應分開管理，避免誤刪已安裝套件。")
                 Action("清理暫存與快取", "回收 pip／PyPI、APT、建置暫存及應用程式快取；保留已安裝套件、程式碼與備份", onCleanupStorage, enabled = !storageCleanupBusy)
                 if (storageCleanupBusy) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
