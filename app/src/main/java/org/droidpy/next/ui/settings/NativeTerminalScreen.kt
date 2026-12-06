@@ -683,11 +683,13 @@ fun NativeTerminalScreen(
     onRequestTerminal: () -> Unit = {},
     initializePythonOnDemand: Boolean = false,
     onPythonInitialized: () -> Unit = {},
-    onPythonInitializationCancelled: () -> Unit = {}
+    onPythonInitializationCancelled: () -> Unit = {},
+    onTerminalSizeChanged: (Int, Int) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scriptRunningState = rememberUpdatedState(isScriptRunning)
+    val terminalSizeCallback = rememberUpdatedState(onTerminalSizeChanged)
     // Use the device's system UI typeface for PTY output. Termux's renderer compensates
     // for proportional glyph widths when drawing into fixed-width terminal cells.
     // Reapply after session attachment because TerminalView may rebuild its renderer.
@@ -1215,6 +1217,12 @@ fun NativeTerminalScreen(
                             setTypeface(terminalTypeface)
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             isClickable = true
+                            addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                                val emulator = (view as? TerminalView)?.mEmulator
+                                val columns = emulator?.mColumns ?: 0
+                                val rows = emulator?.mRows ?: 0
+                                if (columns > 0 && rows > 0) terminalSizeCallback.value(columns, rows)
+                            }
                         }
                         val host = DroidPyTerminalInputHost(
                             viewContext,
