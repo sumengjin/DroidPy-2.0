@@ -31,6 +31,7 @@ class DroidPyTerminalInputHost(
         isFocusable = true
         isFocusableInTouchMode = true
         isClickable = true
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         setBackgroundColor(android.graphics.Color.TRANSPARENT)
         // Termux's native long-press selection calls TerminalView.requestFocus()
         // before creating its selection handles and Copy action mode. Disabling focus
@@ -42,6 +43,35 @@ class DroidPyTerminalInputHost(
             terminalView,
             LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
+    }
+
+    /** Reclaim the IME focus after a normal terminal tap. */
+    fun requestTerminalInput() {
+        post {
+            if (!isAttachedToWindow) return@post
+            requestFocus()
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.restartInput(this)
+            imm.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            Log.i(TAG, "terminal tap requested IME; focused=${hasFocus()} sessionPid=${sessionProvider()?.getPid()}")
+        }
+    }
+
+    private var touchDownAtMs: Long = 0L
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            touchDownAtMs = event.eventTime
+        }
+        val handled = super.dispatchTouchEvent(event)
+        if (event.actionMasked == android.view.MotionEvent.ACTION_UP &&
+            event.pointerCount == 1 && event.eventTime - touchDownAtMs < 500L
+        ) {
+            // A short tap is an input gesture. Long-press remains exclusively owned
+            // by Termux selection, so Copy/Select never gets interrupted by the IME.
+            requestTerminalInput()
+        }
+        return handled
     }
 
     private fun writeToPty(text: String, source: String): Boolean {
