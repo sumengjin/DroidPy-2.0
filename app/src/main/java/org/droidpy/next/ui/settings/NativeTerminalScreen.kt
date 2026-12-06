@@ -1585,24 +1585,33 @@ fun NativeTerminalScreen(
                 TextButton(
                     enabled = !backupRestoreBusy,
                     onClick = {
+                        // Close the prompt immediately and run the restore as a live
+                        // terminal operation instead of keeping progress hidden in a dialog.
+                        showBackupRestoreDialog = false
                         backupRestoreBusy = true
                         backupRestoreResult = ""
+                        val lineEndings = TerminalStreamLineEndingNormalizer()
+                        fun appendRestoreOutput(chunk: String) {
+                            val normalized = lineEndings.normalize(chunk)
+                            if (normalized.isEmpty()) return
+                            session?.getEmulator()?.let { emulator ->
+                                val bytes = normalized.toByteArray(Charsets.UTF_8)
+                                emulator.append(bytes, bytes.size)
+                                terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                                terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
+                                terminalViewRef.value?.onScreenUpdated()
+                            }
+                        }
+                        appendRestoreOutput("DroidPy 正在恢復套件備份…\r\n")
                         scope.launch {
                             try {
-                                val (output, exitCode) = runtimeGateway.restorePackageBackup()
-                                val visible = output.ifBlank { if (exitCode == 0) "所有套件已經是最新狀態。" else "恢復程序已結束。" }
-                                session?.getEmulator()?.let { emulator ->
-                                    val bytes = (visible + "\n").toByteArray(Charsets.UTF_8)
-                                    emulator.append(bytes, bytes.size)
-                                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
-                                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
-                                    terminalViewRef.value?.onScreenUpdated()
-                                }
+                                val (_, exitCode) = runtimeGateway.restorePackageBackup(::appendRestoreOutput)
+                                appendRestoreOutput(lineEndings.finish())
                                 if (exitCode == 0) {
                                     val restoredHealth = runtimeGateway.pythonHealth()
                                     pythonConnected = restoredHealth.optBoolean("hasPython")
                                     if (!pythonConnected) {
-                                        backupRestoreResult = "套件下載已結束，但 Python 尚未通過啟動檢查；請查看終端機輸出後重試。"
+                                        appendRestoreOutput("DroidPy Python 尚未通過啟動檢查，請查看上方輸出後重試。\r\n")
                                     } else {
                                         val restoredStatus = runtimeGateway.packageBackupStatus()
                                         val stillMissingPip = restoredStatus.optJSONArray("missingPipPackages")?.length() ?: 0
@@ -1610,21 +1619,22 @@ fun NativeTerminalScreen(
                                         val inventoryComplete = restoredStatus.optBoolean("pipInventoryComplete") &&
                                             restoredStatus.optBoolean("pkgInventoryComplete")
                                         if (!inventoryComplete || stillMissingPip + stillMissingPkg > 0) {
-                                            backupRestoreResult = if (!inventoryComplete) {
+                                            val message = if (!inventoryComplete) {
                                                 "Python 已就緒，但套件清單尚未完整；請稍後重新嘗試恢復。"
                                             } else {
                                                 "仍有套件未恢復：Python／pip $stillMissingPip 項，Termux $stillMissingPkg 項。可重新嘗試。"
                                             }
+                                            appendRestoreOutput("DroidPy $message\r\n")
                                         } else {
-                                            showBackupRestoreDialog = false
+                                            appendRestoreOutput("DroidPy 套件備份恢復完成。\r\n")
                                             onPythonInitialized()
                                         }
                                     }
                                 } else {
-                                    backupRestoreResult = "恢復未完整完成（exit code $exitCode）。可稍後重新嘗試。"
+                                    appendRestoreOutput("DroidPy 套件備份恢復未完整完成（exit code $exitCode），可稍後重新嘗試。\r\n")
                                 }
                             } catch (error: Exception) {
-                                backupRestoreResult = "恢復失敗：${error.message ?: error.javaClass.simpleName}"
+                                appendRestoreOutput("DroidPy 套件備份恢復失敗：${error.message ?: error.javaClass.simpleName}\r\n")
                             } finally {
                                 backupRestoreBusy = false
                             }
