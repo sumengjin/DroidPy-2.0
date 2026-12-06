@@ -1,0 +1,225 @@
+package org.droidpy.next.ui.scene
+
+import android.opengl.GLES20
+import android.opengl.Matrix
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Small, genuine perspective 3D foreground for the dreamy seasonal backdrop.
+ *
+ * Geometry is built once and uploaded as one interleaved buffer. The scene uses
+ * a fixed camera, baked vertex colours and one inexpensive directional light;
+ * only the foliage sway uniform changes per frame. It intentionally stays
+ * behind Compose workspace controls and does not create or tint UI surfaces.
+ */
+internal class NativeDreamWorldLayer {
+    private data class Vertex(val x: Float, val y: Float, val z: Float,
+                              val r: Float, val g: Float, val b: Float, val wind: Float)
+    private val vertices = ArrayList<Vertex>(18000)
+    private lateinit var buffer: FloatBuffer
+    private var program = 0
+    private var position = -1
+    private var color = -1
+    private var wind = -1
+    private var timeHandle = -1
+    private var mvpHandle = -1
+    private val projection = FloatArray(16)
+    private val view = FloatArray(16)
+    private val mvp = FloatArray(16)
+
+    fun onSurfaceCreated() {
+        buildWorld()
+        val data = FloatArray(vertices.size * STRIDE)
+        var p = 0
+        vertices.forEach {
+            data[p++] = it.x; data[p++] = it.y; data[p++] = it.z
+            data[p++] = it.r; data[p++] = it.g; data[p++] = it.b; data[p++] = it.wind
+        }
+        buffer = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
+            .asFloatBuffer().apply { put(data); position(0) }
+        val vs = compile(GLES20.GL_VERTEX_SHADER, VERTEX)
+        val fs = compile(GLES20.GL_FRAGMENT_SHADER, FRAGMENT)
+        if (vs == 0 || fs == 0) {
+            if (vs != 0) GLES20.glDeleteShader(vs)
+            if (fs != 0) GLES20.glDeleteShader(fs)
+            return
+        }
+        program = GLES20.glCreateProgram()
+        GLES20.glAttachShader(program, vs); GLES20.glAttachShader(program, fs)
+        GLES20.glLinkProgram(program)
+        GLES20.glDeleteShader(vs); GLES20.glDeleteShader(fs)
+        val status = IntArray(1)
+        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, status, 0)
+        if (status[0] == 0) {
+            android.util.Log.e("DroidPyDream3D", "3D scene link failed: ${GLES20.glGetProgramInfoLog(program)}")
+            GLES20.glDeleteProgram(program); program = 0; return
+        }
+        position = GLES20.glGetAttribLocation(program, "aPosition")
+        color = GLES20.glGetAttribLocation(program, "aColor")
+        wind = GLES20.glGetAttribLocation(program, "aWind")
+        timeHandle = GLES20.glGetUniformLocation(program, "uTime")
+        mvpHandle = GLES20.glGetUniformLocation(program, "uMvp")
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+    }
+
+    fun draw(width: Int, height: Int, elapsed: Float, season: Int) {
+        if (program == 0 || width <= 0 || height <= 0) return
+        val aspect = width.toFloat() / height.toFloat()
+        Matrix.setIdentityM(projection, 0)
+        Matrix.perspectiveM(projection, 0, 43f, aspect, 0.1f, 80f)
+        Matrix.setLookAtM(view, 0, 0f, 4.2f, 13.5f, 0f, 1.1f, 0f, 0f, 1f, 0f)
+        Matrix.multiplyMM(mvp, 0, projection, 0, view, 0)
+        GLES20.glUseProgram(program)
+        GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvp, 0)
+        GLES20.glUniform1f(timeHandle, elapsed)
+        val strideBytes = STRIDE * 4
+        buffer.position(0)
+        GLES20.glEnableVertexAttribArray(position)
+        GLES20.glVertexAttribPointer(position, 3, GLES20.GL_FLOAT, false, strideBytes, buffer)
+        buffer.position(3)
+        GLES20.glEnableVertexAttribArray(color)
+        GLES20.glVertexAttribPointer(color, 3, GLES20.GL_FLOAT, false, strideBytes, buffer)
+        buffer.position(6)
+        GLES20.glEnableVertexAttribArray(wind)
+        GLES20.glVertexAttribPointer(wind, 1, GLES20.GL_FLOAT, false, strideBytes, buffer)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertices.size)
+        GLES20.glDisableVertexAttribArray(position)
+        GLES20.glDisableVertexAttribArray(color)
+        GLES20.glDisableVertexAttribArray(wind)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+    }
+
+    private fun buildWorld() {
+        // Water plane and shoreline use real depth and perspective, not screen-space art.
+        quad(-8f, 0.12f, -3.2f, 8f, 0.12f, 4.5f, 0.13f, 0.17f, 0.31f, 0f)
+        quad(-8f, 0.18f, -3.5f, 8f, 0.18f, -3.0f, 0.24f, 0.20f, 0.34f, 0f)
+        // Distant mountain cones create a layered horizon behind the garden.
+        cone(-6.0f, 0.2f, -5.8f, 2.8f, 2.7f, 0.22f, 0.20f, 0.39f)
+        cone(-2.4f, 0.2f, -6.8f, 3.8f, 3.2f, 0.29f, 0.25f, 0.46f)
+        cone(2.0f, 0.2f, -6.2f, 3.1f, 2.9f, 0.24f, 0.22f, 0.42f)
+        cone(5.3f, 0.2f, -5.7f, 2.5f, 2.5f, 0.19f, 0.18f, 0.36f)
+        // Low rolling banks.
+        hill(-7f, -1.5f, -1.8f, 4.4f, 1.8f, 0.19f, 0.24f, 0.29f)
+        hill(6.4f, -1.3f, -1.2f, 4.0f, 1.6f, 0.22f, 0.25f, 0.31f)
+        // Two asymmetric foreground trees frame the view without covering its centre.
+        tree(-5.1f, -0.3f, 0.2f, 2.7f, 0.68f)
+        tree(5.0f, -0.4f, -0.2f, 2.4f, 0.54f)
+        // Sparse garden shrubs add depth; wind is applied only to foliage vertices.
+        shrub(-3.7f, -0.2f, 1.1f, 0.48f)
+        shrub(3.6f, -0.1f, 1.3f, 0.52f)
+    }
+
+    private fun tree(x: Float, y: Float, z: Float, h: Float, radius: Float) {
+        cylinder(x, y, z, radius * 0.16f, h * 0.56f, 0.24f, 0.16f, 0.20f)
+        val crownY = y + h * 0.62f
+        sphere(x, crownY, z, radius, h * 0.30f, radius * 0.78f, 0.22f, 0.30f, 0.34f, 0.85f)
+        sphere(x - radius * 0.42f, crownY - h * 0.06f, z + 0.08f, radius * 0.68f, h * 0.23f, radius * 0.62f, 0.31f, 0.35f, 0.43f, 0.9f)
+        sphere(x + radius * 0.40f, crownY - h * 0.02f, z - 0.05f, radius * 0.70f, h * 0.24f, radius * 0.64f, 0.38f, 0.34f, 0.47f, 0.95f)
+    }
+
+    private fun shrub(x: Float, y: Float, z: Float, r: Float) {
+        sphere(x, y + r * 0.45f, z, r, r * 0.68f, r * 0.75f, 0.25f, 0.34f, 0.37f, 0.45f)
+        sphere(x + r * 0.52f, y + r * 0.35f, z + 0.12f, r * 0.66f, r * 0.55f, r * 0.62f, 0.37f, 0.39f, 0.48f, 0.5f)
+    }
+
+    private fun hill(x: Float, y: Float, z: Float, w: Float, h: Float, r: Float, g: Float, b: Float) {
+        sphere(x, y + h * 0.35f, z, w * 0.5f, h * 0.65f, 1.6f, r, g, b, 0f)
+    }
+
+    private fun cone(cx: Float, baseY: Float, cz: Float, radius: Float, height: Float, r: Float, g: Float, b: Float) {
+        val sides = 18
+        for (i in 0 until sides) {
+            val a = i * 6.2831853f / sides
+            val n = (i + 1) * 6.2831853f / sides
+            tri(cx, baseY, cz, cx + cos(a) * radius, baseY, cz + sin(a) * radius,
+                cx + cos(n) * radius, baseY, cz + sin(n) * radius, r * 0.72f, g * 0.72f, b * 0.78f, 0f)
+            tri(cx, baseY, cz, cx + cos(n) * radius, baseY, cz + sin(n) * radius,
+                cx, baseY + height, cz, r * (0.78f + 0.20f * cos(a)), g * (0.78f + 0.20f * cos(a)), b, 0f)
+        }
+    }
+
+    private fun cylinder(x: Float, y: Float, z: Float, radius: Float, height: Float, r: Float, g: Float, b: Float) {
+        val sides = 9
+        for (i in 0 until sides) {
+            val a = i * 6.2831853f / sides; val n = (i + 1) * 6.2831853f / sides
+            val x1 = x + cos(a) * radius; val z1 = z + sin(a) * radius
+            val x2 = x + cos(n) * radius; val z2 = z + sin(n) * radius
+            tri(x1,y,z1,x2,y,z2,x2,y+height,z2,r,g,b,0f)
+            tri(x1,y,z1,x2,y+height,z2,x1,y+height,z1,r*1.12f,g*1.08f,b,0f)
+        }
+    }
+
+    private fun sphere(cx: Float, cy: Float, cz: Float, rx: Float, ry: Float, rz: Float,
+                       r: Float, g: Float, b: Float, windAmount: Float) {
+        val rings = 7; val slices = 12
+        for (v in 0 until rings) {
+            val p0 = -1.35f + v * 2.7f / rings
+            val p1 = -1.35f + (v + 1) * 2.7f / rings
+            for (u in 0 until slices) {
+                val a0 = u * 6.2831853f / slices
+                val a1 = (u + 1) * 6.2831853f / slices
+                val x00 = cx + cos(p0) * cos(a0) * rx; val y00 = cy + sin(p0) * ry; val z00 = cz + cos(p0) * sin(a0) * rz
+                val x10 = cx + cos(p0) * cos(a1) * rx; val y10 = y00; val z10 = cz + cos(p0) * sin(a1) * rz
+                val x01 = cx + cos(p1) * cos(a0) * rx; val y01 = cy + sin(p1) * ry; val z01 = cz + cos(p1) * sin(a0) * rz
+                val x11 = cx + cos(p1) * cos(a1) * rx; val y11 = y01; val z11 = cz + cos(p1) * sin(a1) * rz
+                tri(x00,y00,z00,x10,y10,z10,x01,y01,z01,r,g,b,windAmount)
+                tri(x10,y10,z10,x11,y11,z11,x01,y01,z01,r*1.04f,g*1.04f,b*1.04f,windAmount)
+            }
+        }
+    }
+
+    private fun quad(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float,
+                     y2: Float, r: Float, g: Float, b: Float, w: Float) {
+        tri(x0,y0,z0,x1,y1,z1,x1,y2,z1,r,g,b,w)
+        tri(x0,y0,z0,x1,y2,z1,x0,y2,z0,r*1.08f,g*1.08f,b*1.08f,w)
+    }
+
+    private fun tri(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float,
+                    cx: Float, cy: Float, cz: Float, r: Float, g: Float, b: Float, w: Float) {
+        vertices.add(Vertex(ax,ay,az,r,g,b,w)); vertices.add(Vertex(bx,by,bz,r,g,b,w)); vertices.add(Vertex(cx,cy,cz,r,g,b,w))
+    }
+
+    private fun compile(type: Int, source: String): Int {
+        val shader = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(shader, source); GLES20.glCompileShader(shader)
+        val status = IntArray(1); GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
+        if (status[0] == 0) {
+            android.util.Log.e("DroidPyDream3D", "Shader compile failed: ${GLES20.glGetShaderInfoLog(shader)}")
+            GLES20.glDeleteShader(shader); return 0
+        }
+        return shader
+    }
+
+    private companion object {
+        const val STRIDE = 7
+        const val VERTEX = """
+            attribute vec3 aPosition;
+            attribute vec3 aColor;
+            attribute float aWind;
+            uniform mat4 uMvp;
+            uniform float uTime;
+            varying vec3 vColor;
+            void main() {
+                vec3 p = aPosition;
+                p.x += sin(uTime * 0.72 + aPosition.x * 1.7 + aPosition.z) * aWind * 0.12;
+                p.z += cos(uTime * 0.51 + aPosition.x) * aWind * 0.035;
+                vColor = aColor * (0.92 + 0.08 * sin(aPosition.y * 2.0));
+                gl_Position = uMvp * vec4(p, 1.0);
+            }
+        """
+        const val FRAGMENT = """
+            precision mediump float;
+            varying vec3 vColor;
+            void main() {
+                gl_FragColor = vec4(vColor, 0.96);
+            }
+        """
+    }
+}
