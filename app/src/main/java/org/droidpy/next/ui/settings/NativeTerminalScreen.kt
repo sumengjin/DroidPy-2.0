@@ -1172,7 +1172,7 @@ fun NativeTerminalScreen(
                                 "printf '\\n--- Installed package records (DroidPy database) ---\\n'; dpkg-query --admindir=\"\$PREFIX/var/lib/dpkg\" -W -f='\${Package} \${Version} \${Status}\\n' python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo liblzo libpixman libx11 libxcb libxext libxrender libsqlite ncurses-ui-libs 2>&1; " +
                                 "printf '\\n--- Python dependency tree ---\\n'; apt-cache depends python 2>&1; " +
                                 "printf '\\n--- Configured repositories ---\\n'; for droidpy_repo_file in \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list; do if [ -f \"\$droidpy_repo_file\" ]; then printf '\\n### %s\\n' \"\$droidpy_repo_file\"; cat \"\$droidpy_repo_file\"; fi; done; " +
-                                "fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\\n"
+                                "fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\n"
                             val commandBytes = initializationCommand.toByteArray(Charsets.UTF_8)
                             val activeEmulator = activeSession.getEmulator()
                             bridge.logDiagnostic(
