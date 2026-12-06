@@ -203,6 +203,18 @@ class EmbeddedTermuxBridge(
         }
     }
 
+    /** Write UI/runtime diagnostics into the persistent native log stream. */
+    fun logDiagnostic(tag: String, message: String) {
+        val normalized = stripAnsiForLog(message)
+        if (normalized.isBlank()) {
+            appendNativeLog(tag, "(no diagnostic output)")
+            return
+        }
+        normalized.lineSequence().forEach { line ->
+            appendNativeLog(tag, line.take(2800))
+        }
+    }
+
     fun start() {
         if (running) return
         // Every fresh bridge/app session starts with a clean diagnostic log.
