@@ -332,7 +332,16 @@ class EmbeddedTermuxBridge(
                     // Do not start a login shell: it tries to source the legacy
                     // /data/data/com.termux profile path, which is not accessible
                     // inside DroidPy's private application sandbox.
-                    arrayOf(shell.absolutePath, "--noprofile", "--norc", "-i")
+                    arrayOf(
+                        shell.absolutePath,
+                        "--noprofile",
+                        // Bash does not read ENV; the generated pkg/pip compatibility
+                        // functions live in this file. Load it explicitly instead of
+                        // using --norc, which silently leaves pkg unavailable.
+                        "--rcfile",
+                        File(workspaceDir.parentFile!!, ".droidpy_shellrc").absolutePath,
+                        "-i"
+                    )
                 } else {
                     arrayOf(shell.absolutePath, "-i")
                 },
