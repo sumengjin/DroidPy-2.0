@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DroidPy</string>
+
+    <!-- Override Termux terminal-view selection toolbar labels in Traditional Chinese. -->
+    <string name="copy_text">複製</string>
+    <string name="paste_text">貼上</string>
+    <string name="text_selection_more">更多</string>
 </resources>
