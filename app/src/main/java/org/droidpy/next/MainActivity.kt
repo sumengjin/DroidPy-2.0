@@ -980,7 +980,12 @@ private fun WorkspaceFoundation(
                             termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
                             committed.draft.fileName, staged
                         ) { output -> terminal = (terminal + output).takeLast(120000) }
-                        terminal += "\n[DroidPy] ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} 程式結束\n"
+                        val resultLabel = when (exitCode) {
+                            -1 -> "程式已停止"
+                            0 -> "程式執行完成"
+                            else -> "程式執行失敗（exit code $exitCode）"
+                        }
+                        terminal += "\n[DroidPy] ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} $resultLabel\n"
                     } catch (error: Exception) {
                         terminal += "\n[DroidPy] 執行失敗：${error.message ?: error.javaClass.simpleName}\n"
                     } finally {
