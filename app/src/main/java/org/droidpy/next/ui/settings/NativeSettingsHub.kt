@@ -46,7 +46,7 @@ fun NativeSettingsHub(
     onSelectFile: (String) -> Unit, onCreateFile: (String) -> Unit,
     onRenameFile: (String, String) -> Unit, onDeleteFile: (String) -> Unit,
     onOpenTerminal: () -> Unit, onOpenPackageManager: () -> Unit,
-    onOpenPythonEnvironment: () -> Unit, onOpenStorageManager: () -> Unit,
+    onOpenPythonEnvironment: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
     onCleanupStorage: () -> Unit,
     onOpenAbout: () -> Unit, onClose: () -> Unit,
@@ -109,7 +109,7 @@ fun NativeSettingsHub(
                             { fileName = ""; createDialog = true },
                             { item -> renameTarget = item; fileName = item.name.removeSuffix(".py") },
                             { deleteTarget = it }, onOpenTerminal, onOpenPackageManager,
-                            onOpenPythonEnvironment, onOpenStorageManager,
+                            onOpenPythonEnvironment,
                             storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenAbout,
                             Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp, vertical = 16.dp)
                         )
@@ -127,7 +127,7 @@ fun NativeSettingsHub(
                             { fileName = ""; createDialog = true },
                             { item -> renameTarget = item; fileName = item.name.removeSuffix(".py") },
                             { deleteTarget = it }, onOpenTerminal, onOpenPackageManager,
-                            onOpenPythonEnvironment, onOpenStorageManager,
+                            onOpenPythonEnvironment,
                             storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenAbout,
                             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
                         )
@@ -213,7 +213,7 @@ private fun SettingsContent(
     onSelectFile: (String) -> Unit, onCreateFile: () -> Unit,
     onRenameFile: (NativeSettingsFileItem) -> Unit, onDeleteFile: (NativeSettingsFileItem) -> Unit,
     onTerminal: () -> Unit, onPackages: () -> Unit, onPython: () -> Unit,
-    onStorage: () -> Unit, storageCleanupBusy: Boolean, storageCleanupMessage: String,
+    storageCleanupBusy: Boolean, storageCleanupMessage: String,
     onCleanupStorage: () -> Unit, onAbout: () -> Unit, modifier: Modifier = Modifier
 ) {
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -260,7 +260,6 @@ private fun SettingsContent(
                 Section("目前工作區")
                 Hint("管理工作區中的 Python 檔案。切換檔案前會先保存編輯內容；最後一個檔案受到保護。")
                 Action("開啟終端機", "直接使用工作區的原生終端機", onTerminal)
-                Action("外部資料夾與檔案管理", "瀏覽工作區及可存取的共用儲存空間", onStorage)
                 Action("新增 Python 檔案", "建立新的 .py 檔案", onCreateFile)
                 files.forEach { file ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -294,7 +293,6 @@ private fun SettingsContent(
                     Hint("正在掃描並清理可安全回收的檔案…")
                 }
                 if (storageCleanupMessage.isNotBlank()) Hint(storageCleanupMessage)
-                Action("開啟儲存空間管理器", "檢視空間用量、工作區檔案與備份", onStorage)
             }
             else -> {
                 Section("DroidPy")

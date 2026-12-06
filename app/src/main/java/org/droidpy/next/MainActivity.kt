@@ -54,6 +54,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -100,20 +101,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.droidpy.next.data.files.NativeWorkspaceSession
+import org.droidpy.next.data.files.LegacyWorkspaceStorageKeys
 import org.droidpy.next.EmbeddedTermuxBridge
 import org.droidpy.next.runtime.TermuxRuntimeManager
+import org.droidpy.next.ui.DroidPyTypography
 import org.droidpy.next.ui.settings.NativeTerminalScreen
 import org.droidpy.next.ui.settings.NativeSettingsHub
+import org.droidpy.next.ui.settings.NativeWorkspaceFilesScreen
 import org.droidpy.next.ui.settings.NativePackageManagerScreen
 import org.droidpy.next.ui.settings.NativePythonEnvironmentScreen
 import org.droidpy.next.ui.settings.NativeStorageManagerScreen
 import org.droidpy.next.ui.settings.performNativeStorageCleanup
+import org.droidpy.next.ui.settings.storageRequest
 import org.droidpy.next.ui.settings.NativeAboutScreen
 import org.droidpy.next.ui.settings.NativeUpdaterScreen
 import org.droidpy.next.ui.settings.NativeUpdaterDownloadState
 import org.droidpy.next.ui.settings.NativeSettingsFileItem
 import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
 import org.droidpy.next.ui.examples.NativeExamplesScreen
+import org.droidpy.next.ui.examples.BookOpenMark
 import org.droidpy.next.ui.scene.NativeAtmosphereSurface
 import org.droidpy.next.ui.layout.DroidPyAdaptiveWorkspace
 import org.droidpy.next.ui.layout.DroidPyWorkspacePane
@@ -145,8 +151,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDateTime
@@ -421,7 +425,9 @@ private fun DroidPyActionButton(
         enabled = enabled,
         contentPadding = contentPadding,
         colors = colors ?: ButtonDefaults.textButtonColors(
+            containerColor = Color.Transparent,
             contentColor = scheme.primary,
+            disabledContainerColor = Color.Transparent,
             disabledContentColor = scheme.onSurfaceVariant.copy(alpha = 0.55f)
         ),
         content = content
@@ -685,7 +691,7 @@ private fun DroidPyTheme(
             outlineVariant = outlineVariant
         )
     }
-    MaterialTheme(colorScheme = common, content = content)
+    MaterialTheme(colorScheme = common, typography = DroidPyTypography.ui, content = content)
 }
 
 @Composable
@@ -777,9 +783,16 @@ private fun WorkspaceFoundation(
     var settingsTool by remember { mutableStateOf<String?>(null) }
     val latestSettingsTool = rememberUpdatedState(settingsTool)
     var showNewFileDialog by remember { mutableStateOf(false) }
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var showOverwriteSaveDialog by remember { mutableStateOf(false) }
+    var saveFileName by remember { mutableStateOf("main.py") }
+    var pendingSavePath by remember { mutableStateOf("") }
+    var saveDialogBusy by remember { mutableStateOf(false) }
+    var saveDialogMessage by remember { mutableStateOf("") }
     var showCrawlerBrowser by remember { mutableStateOf(false) }
     var showExamples by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showProjectFiles by remember { mutableStateOf(false) }
     var settingsInitialCategory by remember { mutableStateOf("外觀與背景") }
     var storageRefreshKey by remember { mutableStateOf(0) }
     var storageCleanupBusy by remember { mutableStateOf(false) }
@@ -832,6 +845,68 @@ private fun WorkspaceFoundation(
     var updaterDownloadState by remember { mutableStateOf(NativeUpdaterDownloadState()) }
     var downloadedApkName by remember { mutableStateOf<String?>(null) }
     var newFileName by remember { mutableStateOf("") }
+    var showEditor by remember { mutableStateOf(true) }
+    val openPythonDocumentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            saveScope.launch {
+                editorStatus = "正在載入外部 Python 檔案…"
+                try {
+                    val imported = withContext(Dispatchers.IO) {
+                        val displayName = appContext.contentResolver.query(
+                            uri,
+                            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                            null, null, null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        } ?: "imported.py"
+                        require(displayName.endsWith(".py", ignoreCase = true)) {
+                            "請選擇副檔名為 .py 的 Python 檔案"
+                        }
+                        val content = appContext.contentResolver.openInputStream(uri)?.use { input ->
+                            String(input.readBytes(), Charsets.UTF_8).removePrefix("\uFEFF")
+                        } ?: error("無法讀取所選檔案")
+                        displayName to content
+                    }
+                    val currentDraft = autosaveDraft ?: error("編輯工作區尚未就緒")
+                    val currentState = workspaceState ?: error("編輯工作區尚未就緒")
+                    val stem = imported.first.removeSuffix(".py")
+                    var candidate = imported.first
+                    var suffix = 1
+                    while (currentState.snapshot.files.any { it.name.equals(candidate, ignoreCase = true) }) {
+                        candidate = "${stem}_${suffix++}.py"
+                    }
+                    when (val created = withContext(Dispatchers.IO) {
+                        workspaceSession.createFile(candidate, currentDraft, System.currentTimeMillis())
+                    }) {
+                        is NativeWorkspaceSession.OpenResult.Ready -> {
+                            when (val saved = withContext(Dispatchers.IO) {
+                                workspaceSession.saveDraft(
+                                    created.state.draft.withContent(imported.second),
+                                    System.currentTimeMillis()
+                                )
+                            }) {
+                                is NativeWorkspaceSession.SaveResult.Saved -> {
+                                    workspaceState = saved.state
+                                    source = saved.state.draft.content
+                                    editorStatus = "已載入 ${candidate}（原始檔案未修改）"
+                                    showEditor = true
+                                    showSettings = false
+                                    showProjectFiles = false
+                                }
+                                NativeWorkspaceSession.SaveResult.Conflict -> editorStatus = "匯入保存衝突，原始檔案未修改"
+                                is NativeWorkspaceSession.SaveResult.Failed -> editorStatus = "匯入保存失敗：${saved.reason}"
+                            }
+                        }
+                        is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = "匯入失敗：${created.reason}"
+                    }
+                } catch (error: Exception) {
+                    editorStatus = "開啟 Python 檔案失敗：${error.message ?: error.javaClass.simpleName}"
+                }
+            }
+        }
+    }
 
     LaunchedEffect(autosaveDraft) {
         val draft = autosaveDraft ?: return@LaunchedEffect
@@ -863,7 +938,6 @@ private fun WorkspaceFoundation(
     var isRunning by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
-    var showEditor by remember { mutableStateOf(true) }
     var tabletSplitEnabled by remember { mutableStateOf(true) }
     var splitRatio by remember { mutableStateOf(0.58f) }
 
@@ -886,7 +960,7 @@ private fun WorkspaceFoundation(
                 isRunning = true
                 isPaused = false
                 showEditor = false
-                terminal += "\n[DroidPy] 正在執行 ${draft.fileName}…\n"
+                terminal += "\n[DroidPy] ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} 正在執行 ${draft.fileName}…\n"
                 saveScope.launch {
                     try {
                         val saved = withContext(Dispatchers.IO) {
@@ -907,7 +981,7 @@ private fun WorkspaceFoundation(
                             termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
                             committed.draft.fileName, staged
                         ) { output -> terminal = (terminal + output).takeLast(120000) }
-                        terminal += "\n[DroidPy] 程式結束，Exit code: $exitCode\n"
+                        terminal += "\n[DroidPy] ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} 程式結束\n"
                     } catch (error: Exception) {
                         terminal += "\n[DroidPy] 執行失敗：${error.message ?: error.javaClass.simpleName}\n"
                     } finally {
@@ -934,23 +1008,96 @@ private fun WorkspaceFoundation(
             }
         }
     }
-    val onSaveDraft: () -> Unit = {
-        val draft = autosaveDraft
-        if (draft == null) {
-            editorStatus = "工作區尚未就緒"
-        } else {
-            saveScope.launch {
-                when (val result = withContext(Dispatchers.IO) {
-                    workspaceSession.saveDraft(draft, System.currentTimeMillis())
-                }) {
-                    is NativeWorkspaceSession.SaveResult.Saved -> {
-                        workspaceState = result.state
-                        source = result.state.draft.content
-                        editorStatus = "已儲存"
-                    }
-                    NativeWorkspaceSession.SaveResult.Conflict -> editorStatus = "檔案版本衝突，草稿已保留"
-                    is NativeWorkspaceSession.SaveResult.Failed -> editorStatus = result.reason
+    val openSaveDialog: () -> Unit = {
+        saveFileName = workspaceState?.draft?.fileName?.takeIf { it.isNotBlank() } ?: "main.py"
+        saveDialogMessage = ""
+        showSaveDialog = true
+    }
+    val writeEditorCode: suspend (String) -> Unit = { requestedPath ->
+            try {
+                // Save only the editor source to shared internal storage /DroidPy.
+                // The workspace snapshot and terminal transcript are deliberately untouched.
+                val rootListing = storageRequest(
+                    termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                    "/sdcard/list?path="
+                )
+                val rootEntries = rootListing.optJSONArray("entries")
+                val projectFolderExists = (0 until (rootEntries?.length() ?: 0)).any { index ->
+                    rootEntries?.optJSONObject(index)?.let {
+                        it.optBoolean("isDir") && it.optString("name") == "DroidPy"
+                    } == true
                 }
+                if (!projectFolderExists) {
+                    storageRequest(
+                        termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                        "/sdcard/mkdir", "POST", JSONObject().put("path", "DroidPy")
+                    )
+                }
+                storageRequest(
+                    termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                    "/sdcard/write", "POST",
+                    JSONObject().put("path", requestedPath).put("content", source)
+                )
+                editorStatus = "已儲存至 $requestedPath"
+                showSaveDialog = false
+                showOverwriteSaveDialog = false
+                pendingSavePath = ""
+            } catch (error: Exception) {
+                saveDialogMessage = "儲存失敗：${error.message ?: error.javaClass.simpleName}"
+                editorStatus = saveDialogMessage
+            }
+    }
+    val confirmSaveDialog: () -> Unit = confirmSaveDialog@{
+        val rawName = saveFileName.trim()
+        if (rawName.isBlank()) {
+            saveDialogMessage = "請輸入檔案名稱"
+            return@confirmSaveDialog
+        }
+        if (rawName.contains('/') || rawName.contains('\\') || rawName.contains("..") ||
+            rawName.any { it.isISOControl() }) {
+            saveDialogMessage = "檔名不可包含路徑或特殊控制字元"
+            return@confirmSaveDialog
+        }
+        val safeName = if (rawName.endsWith(".py", ignoreCase = true)) rawName else "$rawName.py"
+        val targetPath = "DroidPy/$safeName"
+        saveScope.launch {
+            saveDialogBusy = true
+            saveDialogMessage = ""
+            try {
+                val rootListing = storageRequest(
+                    termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                    "/sdcard/list?path="
+                )
+                val rootEntries = rootListing.optJSONArray("entries")
+                val projectFolderExists = (0 until (rootEntries?.length() ?: 0)).any { index ->
+                    rootEntries?.optJSONObject(index)?.let {
+                        it.optBoolean("isDir") && it.optString("name") == "DroidPy"
+                    } == true
+                }
+                if (!projectFolderExists) {
+                    storageRequest(
+                        termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                        "/sdcard/mkdir", "POST", JSONObject().put("path", "DroidPy")
+                    )
+                }
+                val listing = storageRequest(
+                    termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
+                    "/sdcard/list?path=DroidPy"
+                )
+                val entries = listing.optJSONArray("entries")
+                val exists = (0 until (entries?.length() ?: 0)).any { index ->
+                    entries?.optJSONObject(index)?.optString("name") == safeName
+                }
+                if (exists) {
+                    pendingSavePath = targetPath
+                    showOverwriteSaveDialog = true
+                } else {
+                    writeEditorCode(targetPath)
+                }
+            } catch (error: Exception) {
+                saveDialogMessage = "無法檢查儲存位置：${error.message ?: error.javaClass.simpleName}"
+            } finally {
+                saveDialogBusy = false
             }
         }
     }
@@ -979,7 +1126,7 @@ private fun WorkspaceFoundation(
         val rootExitGate = remember { DoubleBackExitGate() }
         val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         val useLandscapeSplit = shouldUseLandscapeSplit(isWide, tabletSplitEnabled, isLandscape)
-        LaunchedEffect(showNewFileDialog, showExamples, showCrawlerBrowser, settingsTool, showSettings, showEditor) {
+        LaunchedEffect(showNewFileDialog, showExamples, showCrawlerBrowser, showProjectFiles, settingsTool, showSettings, showEditor) {
             rootExitGate.reset()
         }
         // Back first closes the active surface / returns from terminal to editor.
@@ -988,6 +1135,7 @@ private fun WorkspaceFoundation(
             when {
                 showNewFileDialog -> { showNewFileDialog = false; rootExitGate.reset() }
                 showExamples -> { showExamples = false; rootExitGate.reset() }
+                showProjectFiles -> { showProjectFiles = false; rootExitGate.reset() }
                 showCrawlerBrowser -> { showCrawlerBrowser = false; rootExitGate.reset() }
                 settingsTool != null -> { settingsTool = null; rootExitGate.reset() }
                 showSettings -> { showSettings = false; rootExitGate.reset() }
@@ -1061,7 +1209,7 @@ private fun WorkspaceFoundation(
             NativeAtmosphereSurface(
                 scenePreset.rendererIndex,
                 Modifier.fillMaxSize(),
-                isVisible = !showSettings && !showCrawlerBrowser && !showExamples
+                isVisible = !showSettings && !showCrawlerBrowser && !showExamples && !showProjectFiles
             )
             // One adjustable translucent paper sheet spans the entire workspace.
             Box(Modifier.fillMaxSize().background(preset.surface.copy(alpha = (paneOpacity / 100f).coerceIn(0f, 1f))))
@@ -1111,55 +1259,74 @@ private fun WorkspaceFoundation(
                             }
                         }
                     }
-                    listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
-                        val selected = when (index) {
-                            0 -> showEditor
-                            1 -> !showEditor
-                            else -> false
-                        }
-                        DroidPyActionButton(
-                            onClick = {
-                                when (index) {
-                                    0 -> showEditor = true
-                                    1 -> showEditor = false
-                                    2 -> {
-                                        settingsInitialCategory = "專案檔案"
-                                        showSettings = true
+                    // Tablets keep the compact top navigation; phones use the
+                    // dedicated bottom navigation bar to preserve thumb reach.
+                    if (isWide) {
+                        listOf("編輯器", "終端機", "檔案", "瀏覽器").forEachIndexed { index, label ->
+                            val selected = when (index) {
+                                0 -> showEditor
+                                1 -> !showEditor
+                                else -> false
+                            }
+                            DroidPyActionButton(
+                                onClick = {
+                                    when (index) {
+                                        0 -> showEditor = true
+                                        1 -> showEditor = false
+                                        2 -> {
+                                            val draft = autosaveDraft
+                                            if (draft != null) {
+                                                saveScope.launch {
+                                                    val saved = withContext(Dispatchers.IO) {
+                                                        workspaceSession.persistDraft(draft)
+                                                    }
+                                                    if (saved) {
+                                                        showSettings = false
+                                                        openPythonDocumentLauncher.launch(arrayOf("*/*"))
+                                                    } else {
+                                                        editorStatus = "目前程式尚未成功暫存，請稍後再開啟檔案"
+                                                    }
+                                                }
+                                            } else {
+                                                showSettings = false
+                                                openPythonDocumentLauncher.launch(arrayOf("*/*"))
+                                            }
+                                        }
+                                        3 -> showCrawlerBrowser = true
                                     }
-                                    3 -> showCrawlerBrowser = true
-                                }
-                            },
-                            modifier = Modifier,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                },
+                                modifier = Modifier,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Icon(when (index) { 0 -> Icons.Outlined.Code; 1 -> Icons.Outlined.Terminal; 2 -> Icons.Outlined.FolderOpen; else -> Icons.Outlined.Language }, contentDescription = null, tint = if (selected) topNavigationAccent else topNavigationUnselected, modifier = Modifier.size(17.dp))
-                                Text(label,
-                                    color = if (selected) topNavigationAccent else topNavigationUnselected,
-                                    style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(when (index) { 0 -> Icons.Outlined.Code; 1 -> Icons.Outlined.Terminal; 2 -> Icons.Outlined.FolderOpen; else -> Icons.Outlined.Language }, contentDescription = null, tint = if (selected) topNavigationAccent else topNavigationUnselected, modifier = Modifier.size(17.dp))
+                                    Text(label,
+                                        color = if (selected) topNavigationAccent else topNavigationUnselected,
+                                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
                             }
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    if (isWide) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            if (isRunning) {
-                                TextButton(onClick = onPauseOrResumeScript,
-                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isPaused) "繼續" else "暫停", color = topNavigationUnselected, maxLines = 1) }
-                                }
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (isRunning) {
+                            TextButton(onClick = onPauseOrResumeScript,
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                                colors = ButtonDefaults.textButtonColors(containerColor = Color.Transparent, contentColor = topNavigationUnselected, disabledContainerColor = Color.Transparent)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isPaused) "繼續" else "暫停", color = topNavigationUnselected, maxLines = 1) }
                             }
-                            TextButton(
-                                enabled = isRunning || source.isNotBlank(),
-                                onClick = onRunOrStopScript,
-                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else "執行", color = topNavigationUnselected, fontWeight = FontWeight.SemiBold, maxLines = 1) }
-                            }
+                        }
+                        TextButton(
+                            enabled = isRunning || source.isNotBlank(),
+                            onClick = onRunOrStopScript,
+                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                            colors = ButtonDefaults.textButtonColors(containerColor = Color.Transparent, contentColor = topNavigationUnselected, disabledContainerColor = Color.Transparent)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else "執行", color = topNavigationUnselected, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                         }
                     }
                 }
@@ -1167,7 +1334,7 @@ private fun WorkspaceFoundation(
                 DroidPyAdaptiveWorkspace(
                     activePane = if (showEditor) DroidPyWorkspacePane.EDITOR else DroidPyWorkspacePane.TERMINAL,
                     editorContent = {
-                        MaterialTheme(colorScheme = editorColors) {
+                        MaterialTheme(colorScheme = editorColors, typography = DroidPyTypography.ui) {
                         EditorPane(
                             source = source,
                             fileName = workspaceState?.draft?.fileName ?: "main.py",
@@ -1182,17 +1349,17 @@ private fun WorkspaceFoundation(
                             toolbarIconTint = terminalColors.onSurfaceVariant,
                             isScriptRunning = isRunning,
                             isScriptPaused = isPaused,
-                            showExecutionControls = !isWide,
+                            showExecutionControls = false,
                             onRunOrStopScript = onRunOrStopScript,
                             onPauseOrResumeScript = onPauseOrResumeScript,
-                            onSave = onSaveDraft,
+                            onSave = { openSaveDialog() },
                             onOpenExamples = { showExamples = true },
                             onNewFile = { newFileName = ""; showNewFileDialog = true }
                         )
                         }
                     },
                     terminalContent = {
-                        MaterialTheme(colorScheme = terminalColors) {
+                        MaterialTheme(colorScheme = terminalColors, typography = DroidPyTypography.ui) {
                         RuntimeTerminalPane(
                             bridge = termuxBridge,
                             runtimeManager = termuxRuntimeManager,
@@ -1203,7 +1370,7 @@ private fun WorkspaceFoundation(
                             isScriptPaused = isPaused,
                             onRunOrStopScript = onRunOrStopScript,
                             onPauseOrResumeScript = onPauseOrResumeScript,
-                            showExecutionControls = !isWide,
+                            showExecutionControls = false,
                             modifier = Modifier.fillMaxSize()
                         )
                         }
@@ -1216,6 +1383,90 @@ private fun WorkspaceFoundation(
                         .padding(top = 0.dp)
                 )
 
+                if (!isWide && !showSettings && !showCrawlerBrowser && !showExamples && !showProjectFiles) {
+                    val bottomNavigationAccent = ensureReadableAccentAcross(
+                        preset.primary,
+                        workspaceBackgroundSamples(preset, listOf(sceneColors.firstOrNull() ?: preset.background), paneOpacity),
+                        preset.onBackground
+                    )
+                    val bottomNavigationUnselected = readableThemeForegroundAcross(
+                        preset.onSurface,
+                        workspaceBackgroundSamples(preset, listOf(sceneColors.firstOrNull() ?: preset.background), paneOpacity)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val destinations = listOf("編輯器", "終端機", "檔案", "瀏覽器")
+                        destinations.forEachIndexed { index, label ->
+                            val selected = when (index) {
+                                0 -> showEditor
+                                1 -> !showEditor
+                                else -> false
+                            }
+                            TextButton(
+                                onClick = {
+                                    when (index) {
+                                        0 -> showEditor = true
+                                        1 -> showEditor = false
+                                        2 -> {
+                                            val draft = autosaveDraft
+                                            if (draft != null) {
+                                                saveScope.launch {
+                                                    val saved = withContext(Dispatchers.IO) {
+                                                        workspaceSession.persistDraft(draft)
+                                                    }
+                                                    if (saved) {
+                                                        showSettings = false
+                                                        openPythonDocumentLauncher.launch(arrayOf("*/*"))
+                                                    } else {
+                                                        editorStatus = "目前程式尚未成功暫存，請稍後再開啟檔案"
+                                                    }
+                                                }
+                                            } else {
+                                                showSettings = false
+                                                openPythonDocumentLauncher.launch(arrayOf("*/*"))
+                                            }
+                                        }
+                                        3 -> showCrawlerBrowser = true
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).height(56.dp),
+                                contentPadding = PaddingValues(0.dp),
+                                colors = ButtonDefaults.textButtonColors(
+                                    containerColor = Color.Transparent,
+                                    contentColor = if (selected) bottomNavigationAccent else bottomNavigationUnselected,
+                                    disabledContainerColor = Color.Transparent
+                                )
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        when (index) {
+                                            0 -> Icons.Outlined.Code
+                                            1 -> Icons.Outlined.Terminal
+                                            2 -> Icons.Outlined.FolderOpen
+                                            else -> Icons.Outlined.Language
+                                        },
+                                        contentDescription = null,
+                                        tint = if (selected) bottomNavigationAccent else bottomNavigationUnselected,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Text(
+                                        label,
+                                        color = if (selected) bottomNavigationAccent else bottomNavigationUnselected,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
             }
         }
@@ -1289,6 +1540,61 @@ private fun WorkspaceFoundation(
                             }
                             is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
                         }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+
+    if (showProjectFiles) {
+        NativeWorkspaceFilesScreen(
+            snapshotFile = File(appContext.filesDir, LegacyWorkspaceStorageKeys.IDE_SNAPSHOT_FILE),
+            liveSnapshotJson = null,
+            liveSnapshotRevision = workspaceState?.snapshot?.files?.maxOfOrNull { it.updatedAt } ?: 0L,
+            selectionStatus = null,
+            onSelectFile = { fileId ->
+                val draft = autosaveDraft
+                if (draft != null) {
+                    saveScope.launch {
+                        editorStatus = "切換檔案中"
+                        when (val opened = withContext(Dispatchers.IO) {
+                            workspaceSession.activateFile(fileId, draft, System.currentTimeMillis())
+                        }) {
+                            is NativeWorkspaceSession.OpenResult.Ready -> {
+                                workspaceState = opened.state
+                                source = opened.state.draft.content
+                                editorStatus = "已載入"
+                                showProjectFiles = false
+                                showEditor = true
+                            }
+                            is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
+                        }
+                    }
+                }
+            },
+            onSnapshotChanged = {
+                saveScope.launch {
+                    when (val opened = withContext(Dispatchers.IO) {
+                        workspaceSession.open(source)
+                    }) {
+                        is NativeWorkspaceSession.OpenResult.Ready -> workspaceState = opened.state
+                        is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
+                    }
+                }
+            },
+            locale = "zh-TW",
+            onClose = {
+                showProjectFiles = false
+                saveScope.launch {
+                    when (val opened = withContext(Dispatchers.IO) { workspaceSession.open(source) }) {
+                        is NativeWorkspaceSession.OpenResult.Ready -> {
+                            workspaceState = opened.state
+                            if (opened.state.draft.fileId == workspaceState?.draft?.fileId) {
+                                source = opened.state.draft.content
+                            }
+                        }
+                        is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = opened.reason
                     }
                 }
             },
@@ -1524,7 +1830,6 @@ private fun WorkspaceFoundation(
             },
             onOpenPackageManager = { settingsTool = "packages" },
             onOpenPythonEnvironment = { settingsTool = "python" },
-            onOpenStorageManager = { settingsTool = "storage"; storageRefreshKey++ },
             storageCleanupBusy = storageCleanupBusy,
             storageCleanupMessage = storageCleanupMessage,
             onCleanupStorage = {
@@ -1563,6 +1868,95 @@ private fun WorkspaceFoundation(
         )
         }
         }
+    }
+
+    if (showSaveDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!saveDialogBusy) showSaveDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+            tonalElevation = 6.dp,
+            title = {
+                Text("儲存 Python 程式", color = MaterialTheme.colorScheme.onSurface)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = saveFileName,
+                        onValueChange = { saveFileName = it; saveDialogMessage = "" },
+                        singleLine = true,
+                        label = { Text("檔案名稱", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        placeholder = { Text("例如：main.py") },
+                        enabled = !saveDialogBusy,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            focusedLabelColor = MaterialTheme.colorScheme.primary,
+                            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            cursorColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                    Text(
+                        "儲存至：內部儲存空間 / DroidPy/",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (saveDialogMessage.isNotBlank()) {
+                        Text(saveDialogMessage, color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                DroidPyActionButton(onClick = { if (!saveDialogBusy) confirmSaveDialog() },
+                    enabled = !saveDialogBusy) {
+                    Text(if (saveDialogBusy) "處理中…" else "儲存")
+                }
+            },
+            dismissButton = {
+                DroidPyActionButton(onClick = { if (!saveDialogBusy) showSaveDialog = false },
+                    enabled = !saveDialogBusy) { Text("取消") }
+            }
+        )
+    }
+
+    if (showOverwriteSaveDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!saveDialogBusy) showOverwriteSaveDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+            tonalElevation = 6.dp,
+            title = {
+                Text("檔案已存在", color = MaterialTheme.colorScheme.onSurface)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "「${pendingSavePath.substringAfterLast('/')}」已存在。要用目前編輯器中的程式碼覆蓋它嗎？",
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (saveDialogMessage.isNotBlank()) {
+                        Text(saveDialogMessage, color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                DroidPyActionButton(onClick = {
+                    if (!saveDialogBusy) {
+                        saveScope.launch {
+                            saveDialogBusy = true
+                            try { writeEditorCode(pendingSavePath) }
+                            finally { saveDialogBusy = false }
+                        }
+                    }
+                }, enabled = !saveDialogBusy) { Text("確認覆蓋") }
+            },
+            dismissButton = {
+                DroidPyActionButton(onClick = { if (!saveDialogBusy) showOverwriteSaveDialog = false },
+                    enabled = !saveDialogBusy) { Text("取消") }
+            }
+        )
     }
 
     if (showNewFileDialog) {
@@ -1754,8 +2148,9 @@ private fun EditorPane(
     onNewFile: () -> Unit = {}
 ) {
     val focusRequester = remember { FocusRequester() }
-    val editorCodeFontFamily = remember { FontFamily(Font(R.font.droidpy_jetbrains_mono_regular)) }
+    val editorCodeFontFamily = DroidPyTypography.codeFamily
     val keyboardController = LocalSoftwareKeyboardController.current
+    var showSymbolPanel by remember { mutableStateOf(false) }
     var editorValue by remember {
         mutableStateOf(
             androidx.compose.ui.text.input.TextFieldValue(
@@ -1841,18 +2236,18 @@ private fun EditorPane(
                         tint = toolbarIconTint, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onOpenExamples, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Outlined.FolderOpen, contentDescription = "範例", tint = toolbarIconTint, modifier = Modifier.size(16.dp))
+                    BookOpenMark(Modifier.size(16.dp))
                 }
                 IconButton(onClick = onNewFile, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Add, contentDescription = "新增 Python 檔案",
                         tint = toolbarIconTint, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
-                    focusRequester.requestFocus()
-                    keyboardController?.show()
+                    showSymbolPanel = !showSymbolPanel
                 }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Outlined.Keyboard, contentDescription = "鍵盤",
-                        tint = toolbarIconTint, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Keyboard, contentDescription = if (showSymbolPanel) "收起程式符號" else "程式符號",
+                        tint = if (showSymbolPanel) MaterialTheme.colorScheme.primary else toolbarIconTint,
+                        modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onSave, enabled = true, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Icon(Icons.Outlined.Save, contentDescription = "儲存",
@@ -1902,7 +2297,7 @@ private fun EditorPane(
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth().focusRequester(focusRequester),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    fontFamily = editorCodeFontFamily,
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = editorFontSize.sp,
                     lineHeight = (editorFontSize * 1.65f).sp
@@ -1920,21 +2315,89 @@ private fun EditorPane(
                     disabledContainerColor = Color.Transparent
                 )
             )
-            if (symbolsAtBottom && editorSymbolBar) {
+            if (editorSymbolBar && showSymbolPanel) {
+                val pythonSymbols = listOf(
+                    "()", "[]", "{}", ":", "=", "==", "!=", "<", "<=", ">", ">=",
+                    "+", "-", "*", "**", "/", "//", "%", "+=", "-=", "*=", "/=",
+                    "->", ":=", "<<", ">>", "...", ",", ";", ".", "_", "'", "\"",
+                    "@", "#", "|", "&", "^", "~", "\\", "⇥"
+                )
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    listOf("()", "[]", "{}", ":", "=", "==", "->", "#", "⇥").forEach { symbol ->
+                    // Match the legacy Android symbol panel: history and cursor controls
+                    // live inside the keyboard panel, not in the editor toolbar.
+                    DroidPyActionButton(
+                        onClick = {
+                            if (historyIndex > 0) {
+                                val nextIndex = historyIndex - 1
+                                historyIndex = nextIndex
+                                val restored = editHistory[nextIndex]
+                                editorValue = androidx.compose.ui.text.input.TextFieldValue(
+                                    text = restored,
+                                    selection = androidx.compose.ui.text.TextRange(
+                                        editorValue.selection.start.coerceIn(0, restored.length)
+                                    )
+                                )
+                                onSourceChange(restored)
+                            }
+                        },
+                        enabled = historyIndex > 0,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Filled.Undo, contentDescription = "復原", modifier = Modifier.size(18.dp))
+                    }
+                    DroidPyActionButton(
+                        onClick = {
+                            if (historyIndex < editHistory.lastIndex) {
+                                val nextIndex = historyIndex + 1
+                                historyIndex = nextIndex
+                                val restored = editHistory[nextIndex]
+                                editorValue = androidx.compose.ui.text.input.TextFieldValue(
+                                    text = restored,
+                                    selection = androidx.compose.ui.text.TextRange(
+                                        editorValue.selection.start.coerceIn(0, restored.length)
+                                    )
+                                )
+                                onSourceChange(restored)
+                            }
+                        },
+                        enabled = historyIndex < editHistory.lastIndex,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Filled.Redo, contentDescription = "重做", modifier = Modifier.size(18.dp))
+                    }
+                    DroidPyActionButton(
+                        onClick = {
+                            val cursor = (editorValue.selection.start - 1).coerceAtLeast(0)
+                            editorValue = editorValue.copy(selection = androidx.compose.ui.text.TextRange(cursor))
+                            focusRequester.requestFocus()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) { Text("‹", fontSize = 20.sp) }
+                    DroidPyActionButton(
+                        onClick = {
+                            val cursor = (editorValue.selection.start + 1).coerceAtMost(editorValue.text.length)
+                            editorValue = editorValue.copy(selection = androidx.compose.ui.text.TextRange(cursor))
+                            focusRequester.requestFocus()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) { Text("›", fontSize = 20.sp) }
+                    pythonSymbols.forEach { symbol ->
                         DroidPyActionButton(
                             onClick = {
-                                val insertion = if (symbol == "⇥") " ".repeat(editorTabSize) else symbol
+                                val paired = symbol in setOf("()", "[]", "{}", "'", "\"")
+                                val insertion = when (symbol) {
+                                    "⇥" -> " ".repeat(editorTabSize)
+                                    else -> symbol
+                                }
                                 val current = editorValue
                                 val start = current.selection.min.coerceIn(0, current.text.length)
                                 val end = current.selection.max.coerceIn(start, current.text.length)
                                 val updatedText = current.text.replaceRange(start, end, insertion)
-                                val cursor = start + insertion.length
+                                val cursor = start + if (paired) 1 else insertion.length
                                 editorValue = androidx.compose.ui.text.input.TextFieldValue(
                                     text = updatedText,
                                     selection = androidx.compose.ui.text.TextRange(cursor)
@@ -2108,7 +2571,11 @@ private fun WorkspacePane(
 
 @Composable
 private fun BoxWithAdaptiveLayout(content: @Composable (Boolean) -> Unit) {
+    val configuration = LocalConfiguration.current
+    // Classify the device by its smallest width, not the current orientation.
+    // A phone in landscape can exceed 700dp temporarily but must retain phone navigation.
+    val isTablet = configuration.smallestScreenWidthDp >= 600
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        content(maxWidth >= 700.dp)
+        content(isTablet)
     }
 }

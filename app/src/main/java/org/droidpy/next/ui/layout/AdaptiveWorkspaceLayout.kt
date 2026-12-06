@@ -70,7 +70,7 @@ fun DroidPyAdaptiveWorkspace(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val useSplit = shouldUseLandscapeSplit(maxWidth >= 700.dp, splitEnabled, isLandscape)
+        val useSplit = shouldUseLandscapeSplit(configuration.smallestScreenWidthDp >= 600, splitEnabled, isLandscape)
         val workspaceHeight = maxHeight
         var localSplitRatio by rememberSaveable { mutableFloatStateOf(splitRatio.coerceIn(0.25f, 0.75f)) }
         val latestOnSplitRatioChange by rememberUpdatedState(onSplitRatioChange)

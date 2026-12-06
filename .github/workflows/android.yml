@@ -49,6 +49,18 @@ jobs:
           curl -fL --retry 3 --retry-delay 2 "https://github.com/termux/termux-packages/releases/latest/download/bootstrap-aarch64.zip" -o app/src/main/assets/bootstrap-aarch64.zip
           test -s app/src/main/assets/bootstrap-aarch64.zip
 
+      - name: Strip bootstrap test-only binaries
+        run: |
+          set -euo pipefail
+          BOOTSTRAP=app/src/main/assets/bootstrap-aarch64.zip
+          # Unit-test executables are not part of the end-user Termux runtime.
+          zip -q -d "$BOOTSTRAP" 'libexec/installed-tests/*'
+          if unzip -Z1 "$BOOTSTRAP" | grep -q '^libexec/installed-tests/'; then
+            echo "::error::Bootstrap test binaries were not fully removed"
+            exit 1
+          fi
+          ls -lh "$BOOTSTRAP"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -59,6 +71,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
+
 
       - name: Run legacy native regression tests
         run: |

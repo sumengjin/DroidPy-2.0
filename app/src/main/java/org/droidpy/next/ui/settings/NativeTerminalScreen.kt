@@ -4,6 +4,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.text.style.UnderlineSpan
+import android.widget.TextView
 import android.os.SystemClock
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
@@ -11,6 +20,8 @@ import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +36,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -47,12 +60,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.res.ResourcesCompat
-import org.droidpy.next.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
@@ -70,6 +90,7 @@ import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.terminal.TextStyle
+import com.termux.terminal.WcWidth
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +107,7 @@ import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.droidpy.next.EmbeddedTermuxBridge
+import org.droidpy.next.ui.DroidPyTypography
 import org.droidpy.next.ui.theme.DroidPySpace
 
 
@@ -93,14 +115,17 @@ import org.droidpy.next.ui.theme.DroidPySpace
 
 
 private fun formatElapsedDuration(durationMs: Long): String {
+    // Match the established DroidPy terminal format:
+    // under one hour = MM:SS; one hour and above = HH:MM:SS.
+    // Always show minutes and seconds, including runs shorter than one minute.
     val totalSeconds = durationMs.coerceAtLeast(0L) / 1000L
     val seconds = totalSeconds % 60L
-    val minutes = totalSeconds / 60L
+    val totalMinutes = totalSeconds / 60L
     val hours = totalSeconds / 3600L
-    return when {
-        hours > 0L -> String.format(Locale.US, "%02d:%02d:%02d", hours, minutes % 60L, seconds)
-        totalSeconds >= 60L -> String.format(Locale.US, "%02d:%02d", minutes, seconds)
-        else -> String.format(Locale.US, "%02d", seconds)
+    return if (hours > 0L) {
+        String.format(Locale.US, "%02d:%02d:%02d", hours, totalMinutes % 60L, seconds)
+    } else {
+        String.format(Locale.US, "%02d:%02d", totalMinutes, seconds)
     }
 }
 
@@ -243,6 +268,154 @@ private suspend fun terminalControl(endpoint: String, token: String, path: Strin
     }
 }
 
+
+/**
+ * Snapshot Termux's already-parsed VT buffer into proportional Compose text.
+ * Per-cell ANSI colors and emphasis are retained; cursor/erase/scroll processing
+ * remains owned by the mature Termux emulator.
+ */
+private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): AnnotatedString {
+    val buffer = emulator.screen
+    val rows = emulator.mRows
+    val columns = emulator.mColumns
+    // Bound snapshot work so a long-running shell cannot make each output update quadratic.
+    // Keep the most recent 1,000 rows; the emulator itself retains its full scrollback.
+    val firstVisibleRow = maxOf(-buffer.activeTranscriptRows, rows - 1_000)
+    val rowTexts = (firstVisibleRow until rows).map { row ->
+        row to runCatching { buffer.getSelectedText(0, row, columns - 1, row, false, false) }.getOrDefault("")
+    }.dropWhile { it.second.isBlank() }.dropLastWhile { it.second.isBlank() }
+
+    fun resolveColor(encoded: Int): Int =
+        if (encoded in 0 until TextStyle.NUM_INDEXED_COLORS) emulator.mColors.mCurrentColors[encoded] else encoded
+
+    // Use the exact Unicode 15 wcwidth implementation used by the Termux
+    // emulator itself. A hand-maintained range list misses common CJK Unified
+    // Ideographs (U+4E00..U+9FFF), shifting ANSI style lookups by one cell per
+    // Chinese character and fragmenting otherwise continuous text into spans.
+    fun cellWidth(cp: Int): Int = WcWidth.width(cp)
+
+    fun spanFor(encodedStyle: Long, structuredRow: Boolean): SpanStyle {
+        var foreground = resolveColor(TextStyle.decodeForeColor(encodedStyle))
+        var background = resolveColor(TextStyle.decodeBackColor(encodedStyle))
+        val effects = TextStyle.decodeEffect(encodedStyle)
+        if (effects and TextStyle.CHARACTER_ATTRIBUTE_INVERSE != 0) {
+            val swap = foreground
+            foreground = background
+            background = swap
+        }
+        var fg = Color(foreground)
+        if (effects and TextStyle.CHARACTER_ATTRIBUTE_DIM != 0) fg = fg.copy(alpha = fg.alpha * 0.62f)
+        if (effects and TextStyle.CHARACTER_ATTRIBUTE_INVISIBLE != 0) fg = fg.copy(alpha = 0f)
+        val decorations = buildList {
+            if (effects and TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE != 0) add(TextDecoration.Underline)
+            if (effects and TextStyle.CHARACTER_ATTRIBUTE_STRIKETHROUGH != 0) add(TextDecoration.LineThrough)
+        }
+        return SpanStyle(
+            color = fg,
+            background = Color(background),
+            // Keep ordinary prose in the Android system UI font. Rows that contain
+            // multiple aligned columns use Android's system monospace face so
+            // terminal padding remains geometrically stable.
+            fontFamily = if (structuredRow) FontFamily.Monospace else FontFamily.Default,
+            fontWeight = if (effects and TextStyle.CHARACTER_ATTRIBUTE_BOLD != 0) FontWeight.Bold else FontWeight.Normal,
+            fontStyle = if (effects and TextStyle.CHARACTER_ATTRIBUTE_ITALIC != 0) FontStyle.Italic else FontStyle.Normal,
+            textDecoration = decorations.takeIf { it.isNotEmpty() }?.let { TextDecoration.combine(it) }
+        )
+    }
+
+    return buildAnnotatedString {
+        rowTexts.forEachIndexed { rowIndex, (row, line) ->
+            // Some PTY snapshots can expose unused terminal cells as a large leading
+            // blank run before a Chinese status sentence. That is buffer padding, not
+            // intentional text indentation. Normalize only this narrow prose case;
+            // ordinary Python/code indentation and aligned output remain untouched.
+            val leadingSpaces = line.takeWhile { it == ' ' }.length
+            val hasCjk = line.any { it.code in 0x2E80..0x9FFF || it.code in 0xF900..0xFAFF }
+            val isSentence = Regex("[。！？；：]").containsMatchIn(line)
+            val removeLeadingPadding = leadingSpaces >= 9 && hasCjk && isSentence && !line.contains('\t')
+            val prefixStart = if (removeLeadingPadding) leadingSpaces else 0
+            val prefixLength = if (line.startsWith("[DroidPy]", prefixStart)) {
+                "[DroidPy]".length + if (line.getOrNull(prefixStart + "[DroidPy]".length) == ' ') 1 else 0
+            } else 0
+            val displayStart = prefixStart + prefixLength
+            val displayLine = line.drop(displayStart)
+            // Hide the internal [DroidPy] marker from terminal presentation while
+            // preserving the original VT column offset for ANSI style lookup.
+            // Tabs or two-or-more separated columns indicate terminal tables / aligned output.
+            // Chinese prose must remain proportional even if a previous bad
+            // cell-width mapping made its spacing look column-aligned.
+            val proseRow = hasCjk && isSentence
+            val structuredRow = !proseRow && (displayLine.contains('\t') || Regex(" {2,}\\S").findAll(displayLine).count() >= 2)
+            var column = displayStart
+            var activeStyle: Long? = null
+            val run = StringBuilder()
+            fun flushRun() {
+                val style = activeStyle
+                if (run.isNotEmpty() && style != null) {
+                    withStyle(spanFor(style, structuredRow)) { append(run.toString()) }
+                    run.clear()
+                }
+            }
+            var offset = displayStart
+            while (offset < line.length) {
+                val cp = line.codePointAt(offset)
+                val glyph = String(Character.toChars(cp))
+                val style = runCatching { buffer.getStyleAt(row, column) }.getOrDefault(0L)
+                if (activeStyle != style) {
+                    flushRun()
+                    activeStyle = style
+                }
+                run.append(glyph)
+                column += cellWidth(cp)
+                offset += Character.charCount(cp)
+            }
+            flushRun()
+            if (rowIndex < rowTexts.lastIndex) append('\n')
+        }
+    }
+}
+
+/**
+ * Convert the styled VT transcript to a native selectable TextView buffer.
+ * Android's own text-selection implementation confines its handles/highlight to
+ * the actual glyph range and provides the familiar Copy / Select all toolbar.
+ */
+private fun AnnotatedString.toNativeSelectableText(): SpannableString {
+    val result = SpannableString(text)
+    spanStyles.forEach { range ->
+        val style = range.item
+        val start = range.start.coerceIn(0, text.length)
+        val end = range.end.coerceIn(start, text.length)
+        if (start == end) return@forEach
+        val flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        if (style.color != Color.Unspecified) {
+            result.setSpan(ForegroundColorSpan(style.color.toArgb()), start, end, flags)
+        }
+        if (style.background != Color.Unspecified) {
+            result.setSpan(BackgroundColorSpan(style.background.toArgb()), start, end, flags)
+        }
+        val typefaceStyle = when {
+            style.fontWeight?.weight?.let { it >= 600 } == true && style.fontStyle == FontStyle.Italic -> Typeface.BOLD_ITALIC
+            style.fontWeight?.weight?.let { it >= 600 } == true -> Typeface.BOLD
+            style.fontStyle == FontStyle.Italic -> Typeface.ITALIC
+            else -> Typeface.NORMAL
+        }
+        if (typefaceStyle != Typeface.NORMAL) {
+            result.setSpan(StyleSpan(typefaceStyle), start, end, flags)
+        }
+        style.fontFamily?.let { family ->
+            val name = if (family == FontFamily.Monospace) "monospace" else "sans-serif"
+            result.setSpan(TypefaceSpan(name), start, end, flags)
+        }
+        if (style.textDecoration == TextDecoration.Underline) {
+            result.setSpan(UnderlineSpan(), start, end, flags)
+        } else if (style.textDecoration == TextDecoration.LineThrough) {
+            result.setSpan(StrikethroughSpan(), start, end, flags)
+        }
+    }
+    return result
+}
+
 private fun cleanTerminalDisplayText(value: String): String {
     // Strip ANSI CSI/OSC controls before Compose Text sees them. Some Android
     // fonts render ESC as a tofu square, leaving fragments such as □[31m.
@@ -254,17 +427,80 @@ private fun cleanTerminalDisplayText(value: String): String {
         .replace('\r', '\n')
 }
 
+/**
+ * Normalize only presentation padding in the streamed Python-output section.
+ * The app's own run/finish markers delimit that section, so shell/code indentation
+ * outside it is untouched. Large left offsets are terminal alignment padding,
+ * not ordinary Python indentation.
+ */
+private fun normalizeStreamedTerminalOutput(value: String): String {
+    val lines = cleanTerminalDisplayText(value).split('\n')
+    val result = ArrayList<String>(lines.size)
+    val scriptOutput = ArrayList<String>()
+    var insideScriptOutput = false
+
+    fun stripInternalTag(line: String): String =
+        line.replaceFirst(Regex("^([ ]*)\\[DroidPy(?: [^]]+)?\\] ?"), "$1")
+
+    fun flushScriptOutput() {
+        scriptOutput.forEach { originalLine ->
+            val line = stripInternalTag(originalLine)
+            if (line.isBlank()) {
+                result.add(line)
+            } else {
+                val leading = line.takeWhile { it == ' ' }.length
+                // Remove conspicuous terminal-column padding, but retain normal
+                // 4/8-space indentation and relative indentation in printed code.
+                result.add(if (leading >= 16) line.drop(leading) else line)
+            }
+        }
+        scriptOutput.clear()
+    }
+
+    for (line in lines) {
+        val marker = line.trimStart()
+        val isRunMarker = marker.startsWith("[DroidPy] 正在執行") ||
+            Regex("^\\[DroidPy\\] \\d{2}:\\d{2}:\\d{2} 正在執行").containsMatchIn(marker)
+        val isFinishMarker = marker.startsWith("[DroidPy] 程式結束") ||
+            Regex("^\\[DroidPy\\] \\d{2}:\\d{2}:\\d{2} 程式結束").containsMatchIn(marker) ||
+            marker.startsWith("[DroidPy] 執行失敗") ||
+            marker.startsWith("[DroidPy] 已送出停止")
+
+        when {
+            isRunMarker -> {
+                if (insideScriptOutput) flushScriptOutput()
+                insideScriptOutput = true
+                result.add(stripInternalTag(line))
+            }
+            isFinishMarker -> {
+                flushScriptOutput()
+                insideScriptOutput = false
+                result.add(stripInternalTag(line))
+            }
+            insideScriptOutput -> scriptOutput.add(line)
+            else -> result.add(stripInternalTag(line))
+        }
+    }
+    flushScriptOutput()
+    return result.joinToString("\n")
+}
+
 @Composable
 private fun LegacyTerminalOutputFeed(
     externalOutput: String,
     packageOutput: String,
     modifier: Modifier = Modifier
 ) {
+    // Match the native PTY: use the device's system UI font, not the generic
+    // DroidSansMono alias. The terminal grid remains aligned by TerminalRenderer.
+    val terminalOutputFont = DroidPyTypography.terminalFamily
     val content = buildString {
-        if (externalOutput.isNotBlank()) append(cleanTerminalDisplayText(externalOutput).trimEnd())
+        if (externalOutput.isNotBlank()) append(normalizeStreamedTerminalOutput(externalOutput).trimEnd())
         if (packageOutput.isNotBlank()) {
             if (isNotEmpty()) append("\n\n")
-            append("[DroidPy 套件管理]\n").append(cleanTerminalDisplayText(packageOutput).trimEnd())
+            val cleanPackages = cleanTerminalDisplayText(packageOutput)
+                .replace(Regex("(?m)^\\[DroidPy(?: [^]]+)?\\] ?"), "")
+            append("[套件管理]\n").append(cleanPackages.trimEnd())
         }
     }
     val scrollState = rememberScrollState()
@@ -302,15 +538,14 @@ private fun LegacyTerminalOutputFeed(
                                 Text("錯誤訊息", color = MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.labelSmall)
                                 Text(block, color = MaterialTheme.colorScheme.error,
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    fontFamily = terminalOutputFont,
                                     fontSize = 13.sp, lineHeight = 19.5.sp, softWrap = true)
                             }
                         }
                     } else {
                         Text(block,
                             color = if (isSystem) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f) else color,
-                            fontFamily = if (isSystem) androidx.compose.ui.text.font.FontFamily.SansSerif
-                                else androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontFamily = terminalOutputFont,
                             fontSize = if (isSystem) 12.sp else 13.sp,
                             lineHeight = if (isSystem) 18.sp else 19.5.sp,
                             softWrap = true)
@@ -342,23 +577,74 @@ fun NativeTerminalScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scriptRunningState = rememberUpdatedState(isScriptRunning)
-    // Use Android's explicit sans-serif monospace family instead of the generic
-    // "monospace" alias, which can resolve to an older-looking fallback on some devices.
-    // Keep fixed-width terminal columns and the editor's configured size. Reapply after
-    // session attachment because TerminalView may rebuild its renderer for a new PTY.
+    // Use the device's system UI typeface for PTY output. Termux's renderer compensates
+    // for proportional glyph widths when drawing into fixed-width terminal cells.
+    // Reapply after session attachment because TerminalView may rebuild its renderer.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
         .getInt("font_size", 13).coerceIn(12, 14)
-    val terminalTypeface = remember(context) {
-        ResourcesCompat.getFont(context, R.font.droidpy_jetbrains_mono_regular)
-            ?: Typeface.create("sans-serif-monospace", Typeface.NORMAL)
-    }
+    // Resolve the system family at composition time so the PTY never relies on a
+    // stale Typeface.DEFAULT instance cached before an OEM font-setting change.
+    val terminalTypeface = DroidPyTypography.resolveTerminalTypeface(context)
+    val terminalCodeFontFamily = remember(terminalTypeface) { androidx.compose.ui.text.font.FontFamily(terminalTypeface) }
     val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
-    fun applyEditorTypography(view: TerminalView?) {
+    fun applyTerminalTypography(view: TerminalView?) {
         view ?: return
-        view.setTypeface(terminalTypeface)
-        view.setTextSize(terminalTextSizePx)
-        view.invalidate()
+        // Inspect both the renderer's configured typeface and the Paint that actually
+        // reaches Canvas.drawText(). A matching mTypeface alone is not proof that the
+        // active Paint uses it.
+        fun rendererFields(): Pair<android.graphics.Typeface?, android.graphics.Paint?> =
+            runCatching {
+                val renderer = view.mRenderer ?: return@runCatching null to null
+                val typefaceField = renderer.javaClass.getDeclaredField("mTypeface").apply {
+                    isAccessible = true
+                }
+                val paintField = renderer.javaClass.getDeclaredField("mTextPaint").apply {
+                    isAccessible = true
+                }
+                (typefaceField.get(renderer) as? android.graphics.Typeface) to
+                    (paintField.get(renderer) as? android.graphics.Paint)
+            }.getOrElse { null to null }
+
+        if (rendererFields().first != terminalTypeface) {
+            view.setTypeface(terminalTypeface)
+        }
+        val (rendererTypeface, textPaint) = rendererFields()
+        val paintTypeface = textPaint?.typeface
+        val paintLatinWidth = textPaint?.measureText("ABCabc0123")
+        val paintCjkWidth = textPaint?.measureText("中文測試")
+        val cjkGlyphChecks = listOf('中', '文', '測', '試').joinToString(",") { character ->
+            "$character:${runCatching { textPaint?.hasGlyph(character.toString()) }.getOrNull()}"
+        }
+        val candidateWidths = listOf(
+            "themeTextView" to terminalTypeface,
+            "default" to android.graphics.Typeface.DEFAULT,
+            "sans-serif" to android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL),
+            "system-ui" to android.graphics.Typeface.create("system-ui", android.graphics.Typeface.NORMAL),
+            "monospace" to android.graphics.Typeface.MONOSPACE
+        ).joinToString(";") { (name, typeface) ->
+            val candidatePaint = android.graphics.Paint(textPaint ?: android.graphics.Paint()).apply {
+                this.typeface = typeface
+            }
+            // Narrow/wide pairs reveal whether a supposedly system font is being
+            // resolved as a true proportional face; the old ABC-only probe could
+            // accidentally report nearly identical totals for different families.
+            "$name=i:${candidatePaint.measureText("iiiiiiiiii")},W:${candidatePaint.measureText("WWWWWWWWWW")},CJK:${candidatePaint.measureText("中文測試")}"
+        }
+        android.util.Log.i(
+            "DroidPyFont",
+            "renderer=${rendererTypeface}; paint=${paintTypeface}; requested=${terminalTypeface}; " +
+                "rendererMatch=${rendererTypeface == terminalTypeface}; " +
+                "paintMatch=${paintTypeface == terminalTypeface}; " +
+                "latinWidth=${paintLatinWidth}; cjkWidth=${paintCjkWidth}; " +
+                "cjkGlyphs=[${cjkGlyphChecks}]; candidates=[${candidateWidths}]"
+        )
+        if (rendererTypeface != terminalTypeface || paintTypeface != terminalTypeface) {
+            android.util.Log.e(
+                "DroidPyFont",
+                "PTY Canvas Paint does not hold the requested Android system typeface"
+            )
+        }
     }
     val terminalForeground = MaterialTheme.colorScheme.onBackground
     val zh = locale == "zh-TW" || locale == "zh-CN"
@@ -371,6 +657,14 @@ fun NativeTerminalScreen(
     val unavailableLabel = when { zh -> "無法啟動原生 PTY"; ja -> "ネイティブ PTY を起動できません"; else -> "Unable to start native PTY" }
 
     var session by remember(bridge) { mutableStateOf<TerminalSession?>(null) }
+    // Keep VT protocol/input in Termux; render its transcript with Android's proportional system font.
+    var terminalTranscript by remember(bridge) { mutableStateOf("") }
+    var terminalStyledTranscript by remember(bridge) { mutableStateOf(AnnotatedString("")) }
+    val transcriptScrollState = rememberScrollState()
+    val transcriptHorizontalScrollState = rememberScrollState()
+    LaunchedEffect(terminalTranscript) {
+        if (terminalTranscript.isNotEmpty()) transcriptScrollState.animateScrollTo(transcriptScrollState.maxValue)
+    }
     var status by remember(bridge) { mutableStateOf(readyLabel) }
     var scriptStartedAtMs by remember { mutableStateOf<Long?>(null) }
     var displayedScriptDurationMs by remember { mutableStateOf<Long?>(null) }
@@ -411,7 +705,6 @@ fun NativeTerminalScreen(
     var packageTarget by remember { mutableStateOf("") }
     var packageMode by remember { mutableStateOf("pip") }
     var packageOutput by remember { mutableStateOf("") }
-    var isTerminalSelectingText by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var logContent by remember { mutableStateOf("尚未載入日誌") }
     var loadingLogs by remember { mutableStateOf(false) }
@@ -457,6 +750,10 @@ fun NativeTerminalScreen(
             override fun onTextChanged(changedSession: TerminalSession) {
                 // Termux updates scroll position, cursor and transcript state here, not just pixels.
                 enforceTransparentTerminalBackground(changedSession)
+                changedSession.getEmulator()?.let { emulator ->
+                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
+                }
                 terminalViewRef.value?.onScreenUpdated()
             }
             override fun onTitleChanged(changedSession: TerminalSession) {
@@ -517,7 +814,8 @@ fun NativeTerminalScreen(
             override fun shouldEnforceCharBasedInput(): Boolean = true
             override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
             override fun isTerminalViewSelected(): Boolean = true
-            override fun copyModeChanged(copyMode: Boolean) { isTerminalSelectingText = copyMode }
+            // Visible transcript owns selection; suppress the hidden Termux copy-mode overlay.
+            override fun copyModeChanged(copyMode: Boolean) { }
             override fun onKeyDown(keyCode: Int, e: AndroidKeyEvent, session: TerminalSession): Boolean = false
             override fun onKeyUp(keyCode: Int, e: AndroidKeyEvent): Boolean = false
             override fun onLongPress(event: MotionEvent): Boolean = false
@@ -610,11 +908,6 @@ fun NativeTerminalScreen(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            Box(modifier = Modifier.weight(1f)) {
-                Column(
-                    Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(0.dp)
-                ) {
             // One transparent legacy-style toolbar: status and the three original actions.
             Row(
                 Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 4.dp),
@@ -631,7 +924,7 @@ fun NativeTerminalScreen(
                     Text(
                         formatElapsedDuration(duration),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontFamily = terminalCodeFontFamily,
                             fontFeatureSettings = "tnum"
                         ),
                         color = MaterialTheme.colorScheme.primary,
@@ -639,30 +932,6 @@ fun NativeTerminalScreen(
                         maxLines = 1,
                         modifier = Modifier.padding(end = 6.dp)
                     )
-                }
-                if (isTerminalSelectingText) {
-                    Text(
-                        "長按選取文字後，使用系統選單的「複製／貼上」",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                    TextButton(onClick = {
-                        val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                            .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                        if (clip.isNotEmpty()) session?.getEmulator()?.paste(clip)
-                        terminalViewRef.value?.stopTextSelectionMode()
-                    }) { Text("貼上") }
-                    TextButton(onClick = { terminalViewRef.value?.stopTextSelectionMode() }) { Text("完成") }
-                }
-                IconButton(onClick = {
-                    val output = session?.getEmulator()?.screen?.transcriptText.orEmpty()
-                    if (output.isNotBlank()) {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal", output))
-                    }
-                }, enabled = session != null, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = "複製全部輸出",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
                     showLogsDialog = true
@@ -773,20 +1042,21 @@ fun NativeTerminalScreen(
                 }
             }
             Box(
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 3.dp, vertical = 0.dp),
-                contentAlignment = Alignment.Center
+                modifier = Modifier.fillMaxWidth().weight(1f)
+                    .heightIn(min = 0.dp)
+                    .padding(horizontal = 3.dp, vertical = 0.dp)
+                    .clipToBounds()
             ) {
+                // Keep the native VT host measured for PTY sizing and keyboard input, but hide
+                // its fixed-cell Canvas. Compose renders the transcript with proportional text.
                 AndroidView(
-                    modifier = Modifier.fillMaxSize()
-                        // TerminalView paints an opaque empty canvas before its PTY is attached.
-                        // Keep that transient canvas out of the first-frame composition.
-                        .alpha(if (terminalViewReady && session?.getPid()?.let { it > 0 } == true) 1f else 0f),
+                    modifier = Modifier.fillMaxSize(),
                     factory = { viewContext ->
                         val terminalView = TerminalView(viewContext, null).apply {
                             setTerminalViewClient(viewClient)
                             setTextSize(terminalTextSizePx)
-                            setTypeface(terminalTypeface)
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            alpha = 0f
                             isClickable = true
                         }
                         val host = DroidPyTerminalInputHost(
@@ -806,13 +1076,108 @@ fun NativeTerminalScreen(
                         terminalInputHostRef.value = host
                         host.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         host.terminalView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        host.terminalView.alpha = 0f
                         session?.let { active ->
                             if (host.terminalView.mTermSession !== active) host.terminalView.attachSession(active)
                         }
-                        applyEditorTypography(host.terminalView)
                     }
                 )
-            }
+                // Blank-area taps still open the keyboard; selectable text receives long presses directly.
+                Box(
+                    Modifier.fillMaxSize().clickable {
+                        val host = terminalInputHostRef.value
+                        host?.post {
+                            host.requestFocus()
+                            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                            imm.restartInput(host)
+                            imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
+                        }
+                    }
+                )
+                Column(
+                    modifier = Modifier.fillMaxSize()
+                        .clipToBounds()
+                        .verticalScroll(transcriptScrollState)
+                        .padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 48.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (terminalTranscript.isBlank() && packageOutput.isBlank()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "執行 Python 程式後，輸出也會顯示在這裡。",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    } else {
+                        val transcriptTextColor = MaterialTheme.colorScheme.onBackground.toArgb()
+                        Box(
+                            modifier = Modifier.fillMaxWidth()
+                                .horizontalScroll(transcriptHorizontalScrollState)
+                                .clipToBounds()
+                        ) {
+                        AndroidView(
+                            // Measure the full transcript height inside the vertical scroll container.
+                            // AndroidView's default view sizing can otherwise stop at the viewport
+                            // height and let the final lines draw beyond the visible bottom edge.
+                            modifier = Modifier.wrapContentWidth(unbounded = true)
+                                // Keep the native transcript's vertical measurement bounded by
+                                // the scroll container; only horizontal measurement is unbounded
+                                // so long terminal lines remain horizontally scrollable.
+                                .wrapContentHeight(unbounded = true)
+                                .clipToBounds(),
+                            factory = { viewContext ->
+                                TextView(viewContext).apply {
+                                    setTextIsSelectable(true)
+                                    isLongClickable = true
+                                    // A normal tap on transcript text must still return focus to
+                                    // the PTY IME host. Long-press remains owned by TextView's
+                                    // native selection/action-mode implementation.
+                                    setOnClickListener {
+                                        val host = terminalInputHostRef.value ?: return@setOnClickListener
+                                        host.post {
+                                            host.requestFocus()
+                                            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                                            imm.restartInput(host)
+                                            imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
+                                        }
+                                    }
+                                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                    setTextColor(transcriptTextColor)
+                                    textSize = 13f
+                                    typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                                    includeFontPadding = false
+                                    setLineSpacing(6.5f * resources.displayMetrics.scaledDensity, 1f)
+                                    // Preserve terminal-style long lines; the two-axis transcript
+                                    // viewport provides independent horizontal and vertical scrolling.
+                                    setHorizontallyScrolling(true)
+                                    setPadding(0, 0, 0, 0)
+                                }
+                            },
+                            update = { textView ->
+                                textView.setTextColor(transcriptTextColor)
+                                val nextText = terminalStyledTranscript.toNativeSelectableText()
+                                if (textView.text.toString() != nextText.toString() && !textView.hasSelection()) {
+                                    // Do not replace the buffer during an active selection:
+                                    // streaming output would otherwise cancel the long-press range.
+                                    textView.text = nextText
+                                }
+                            }
+                        )
+                        }
+                    }
+                    if (packageOutput.isNotBlank()) {
+                        Text("[套件管理]\\n${cleanTerminalDisplayText(packageOutput).replace(Regex("(?m)^\\s*\\[DroidPy] ?"), "")}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = terminalCodeFontFamily,
+                            fontSize = 12.sp, lineHeight = 18.sp, softWrap = true)
+                    }
+                }
+
+            // Session creation stays attached to the native host even though its Canvas is hidden.
             LaunchedEffect(bridge, terminalViewRef.value) {
                 val terminalView = terminalViewRef.value ?: return@LaunchedEffect
                 val active = session
@@ -829,16 +1194,20 @@ fun NativeTerminalScreen(
                         session = created
                         terminalView.attachSession(created)
                         enforceTransparentTerminalBackground(created)
+                        created.getEmulator()?.let { emulator ->
+                            terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                            terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
+                        }
                         terminalView.onScreenUpdated()
-                        // Reveal the Android terminal surface only after its PTY is attached
-                        // and the transparent palette has been applied; avoid a one-frame
-                        // empty native canvas flashing above the workspace.
                         terminalViewReady = created.getPid() > 0
                     }
                 } catch (error: Exception) {
                     errorText = error.message ?: unavailableLabel
                 }
             }
+
+            // Bridge-produced Python output is still injected into the same VT session,
+            // so its line endings and terminal control handling remain consistent.
             LaunchedEffect(externalOutput, session, terminalViewReady, terminalViewRef.value) {
                 val activeSession = session ?: return@LaunchedEffect
                 val emulator = activeSession.getEmulator() ?: return@LaunchedEffect
@@ -851,9 +1220,25 @@ fun NativeTerminalScreen(
                     externalOutput
                 }
                 if (appended.isNotEmpty()) {
-                    val bytes = appended.toByteArray(Charsets.UTF_8)
+                    // LF advances the VT cursor vertically but does not necessarily return
+                    // it to column zero. DroidPy's run/finish markers are composed with
+                    // '\n'; without CRLF, the following Python output starts at the
+                    // marker's final column and long frames wrap at the right edge.
+                    // Normalize LF only, preserving intentional standalone CR progress updates
+                    // and avoiding duplicate CR when a streamed chunk already contains CRLF.
+                    val terminalSafeOutput = buildString(appended.length + 8) {
+                        appended.forEachIndexed { index, character ->
+                            val precededByCarriageReturn = if (index == 0) previous.endsWith('\r')
+                                else appended[index - 1] == '\r'
+                            if (character == '\n' && !precededByCarriageReturn) append('\r')
+                            append(character)
+                        }
+                    }
+                    val bytes = terminalSafeOutput.toByteArray(Charsets.UTF_8)
                     emulator.append(bytes, bytes.size)
                     lastExternalOutput = externalOutput
+                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
                     terminalViewRef.value?.onScreenUpdated()
                 }
             }
@@ -862,8 +1247,6 @@ fun NativeTerminalScreen(
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
 
-                }
-            }
         }
     }
 
@@ -879,7 +1262,7 @@ fun NativeTerminalScreen(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 420.dp)
                                 .verticalScroll(rememberScrollState()),
                             style = MaterialTheme.typography.bodySmall,
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                            fontFamily = terminalCodeFontFamily
                         )
                     }
                     Text(
@@ -1007,4 +1390,5 @@ fun NativeTerminalScreen(
         )
     }
 
+}
 }
