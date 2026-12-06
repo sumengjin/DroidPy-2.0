@@ -1185,19 +1185,6 @@ fun NativeTerminalScreen(
                 if (isTerminalSelectingText) {
                     TextButton(
                         onClick = {
-                            val selected = terminalViewRef.value?.getSelectedText().orEmpty()
-                            if (selected.isNotBlank()) {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("DroidPy terminal selection", selected))
-                                android.widget.Toast.makeText(context, "已複製選取文字", android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                            terminalViewRef.value?.stopTextSelectionMode()
-                            isTerminalSelectingText = false
-                        },
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 2.dp)
-                    ) { Text("複製", style = MaterialTheme.typography.labelSmall) }
-                    TextButton(
-                        onClick = {
                             val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                                 .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
                             if (clip.isNotEmpty()) session?.getEmulator()?.paste(clip)
