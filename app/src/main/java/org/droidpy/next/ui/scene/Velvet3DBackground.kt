@@ -37,7 +37,7 @@ open class Velvet3DGLSurfaceView @JvmOverloads constructor(
         // 開啟多重採樣抗鋸齒 (MSAA) 與完整色彩緩衝，確保花瓣與冰晶邊緣銳利寫實
         setEGLConfigChooser(8, 8, 8, 8, 16, 0)
         renderer = Velvet3DRenderer(context)
-        setRenderer(renderer)
+        setRenderer(SafeVelvetRenderer(renderer))
         renderMode = RENDERMODE_CONTINUOUSLY
     }
 
