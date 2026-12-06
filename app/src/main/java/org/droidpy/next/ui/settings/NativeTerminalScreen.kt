@@ -1511,7 +1511,7 @@ fun NativeTerminalScreen(
                         scope.launch {
                             try {
                                 val emulator = active.getEmulator()
-                                val commandLine = "\n\\$ pkg update -y && pkg install -y python python-pip\n"
+                                val commandLine = "\n$ pkg update -y && pkg install -y python python-pip\n"
                                 emulator?.let {
                                     val bytes = commandLine.toByteArray(Charsets.UTF_8)
                                     it.append(bytes, bytes.size)
