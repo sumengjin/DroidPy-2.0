@@ -5,7 +5,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.cos
-import kotlin.math.pow
 import kotlin.math.sin
 
 /**
@@ -14,7 +13,7 @@ import kotlin.math.sin
  */
 internal class NativeMapleLeafLayer {
     private val leafCount = 22
-    private val segments = 32
+    private val segments = 18
     private val stride = 5
     private val vertexCount = leafCount * (segments * 3 + 6)
     private val frameData = FloatArray(vertexCount * stride)
@@ -68,36 +67,33 @@ internal class NativeMapleLeafLayer {
         var offset = 0
         for (i in 0 until leafCount) {
             val seed = seeds[i]
+            // Ported from the original DroidPy leaf geometry and fall motion.
             val phase = timeSeconds * (0.20f + seed[2] * 0.43f) + seed[3] * 6.28318f
             val progress = fract(seed[1] + timeSeconds * (0.014f + seed[2] * 0.038f))
             val gust = sin(timeSeconds * 0.13f + seed[0] * 6.28318f) * (0.045f + seed[3] * 0.09f)
             val flutter = sin(timeSeconds * (0.37f + seed[1] * 0.19f) + seed[2] * 8.7f) * 0.026f
             val cx = seed[0] * 2.45f - 1.22f + gust + flutter + sin(phase * 0.8f) * 0.12f
             val cy = 1.18f - progress * 2.42f + sin(timeSeconds * 0.16f + seed[3] * 6.28318f) * 0.02f
-            val size = 0.55f + seed[2] * 0.52f
-            val angle = phase * (0.48f + seed[0] * 0.42f)
-            val tilt = sin(phase * 0.71f) * 0.38f
-            val c = cos(angle)
-            val s = sin(angle)
+            val size = 0.78f + seed[2] * 0.42f
+            val rotX = phase * (0.48f + seed[0] * 0.42f) + sin(phase * 0.71f) * 0.38f
+            val rotY = timeSeconds * (0.52f + seed[1] * 0.58f) * (if (seed[0] > 0.5f) 1f else -1f)
+            val rotZ = phase * 0.31f + sin(timeSeconds + seed[3] * 6.28318f) * 0.24f
             val tone = seed[3]
             for (segment in 0 until segments) {
-                val a0 = (segment.toFloat() / segments) * 6.2831853f
-                val a1 = ((segment + 1).toFloat() / segments) * 6.2831853f
-                offset = putVertex(offset, cx, cy, 0f, 0f, size, c, s, tilt, aspect, tone)
-                val r0 = radius(a0)
-                val r1 = radius(a1)
-                offset = putVertex(offset, cx, cy, cos(a0) * r0, sin(a0) * r0, size, c, s, tilt, aspect, tone)
-                offset = putVertex(offset, cx, cy, cos(a1) * r1, sin(a1) * r1, size, c, s, tilt, aspect, tone)
+                val p0 = MAPLE_OUTLINE[segment]
+                val p1 = MAPLE_OUTLINE[(segment + 1) % segments]
+                offset = putVertex(offset, cx, cy, 0f, 0f, size, rotX, rotY, rotZ, aspect, tone)
+                offset = putVertex(offset, cx, cy, p0[0], p0[1], size, rotX, rotY, rotZ, aspect, tone)
+                offset = putVertex(offset, cx, cy, p1[0], p1[1], size, rotX, rotY, rotZ, aspect, tone)
             }
             // Short tapered petiole, aligned with the leaf's lower axis.
-            val stemHalfWidth = 0.008f * size
-            val stemLength = 0.30f * size
-            offset = putStemVertex(offset, cx, cy, -stemHalfWidth, -stemLength, c, s, aspect)
-            offset = putStemVertex(offset, cx, cy, stemHalfWidth, -stemLength, c, s, aspect)
-            offset = putStemVertex(offset, cx, cy, -stemHalfWidth * 0.55f, 0.015f * size, c, s, aspect)
-            offset = putStemVertex(offset, cx, cy, stemHalfWidth, -stemLength, c, s, aspect)
-            offset = putStemVertex(offset, cx, cy, stemHalfWidth * 0.55f, 0.015f * size, c, s, aspect)
-            offset = putStemVertex(offset, cx, cy, -stemHalfWidth * 0.55f, 0.015f * size, c, s, aspect)
+            val stemHalfWidth = 0.006f * size
+            offset = putStemVertex(offset, cx, cy, -stemHalfWidth, -0.26f * size, rotZ, aspect)
+            offset = putStemVertex(offset, cx, cy, stemHalfWidth, -0.26f * size, rotZ, aspect)
+            offset = putStemVertex(offset, cx, cy, -stemHalfWidth, -0.12f * size, rotZ, aspect)
+            offset = putStemVertex(offset, cx, cy, stemHalfWidth, -0.26f * size, rotZ, aspect)
+            offset = putStemVertex(offset, cx, cy, stemHalfWidth, -0.12f * size, rotZ, aspect)
+            offset = putStemVertex(offset, cx, cy, -stemHalfWidth, -0.12f * size, rotZ, aspect)
         }
         buffer.clear()
         buffer.put(frameData, 0, offset)
@@ -122,58 +118,38 @@ internal class NativeMapleLeafLayer {
         GLES20.glDisableVertexAttribArray(toneHandle)
     }
 
-    /**
-     * Five-lobed maple outline based on the older native leaf mesh.
-     * The five tips are deliberately unequal: a taller terminal lobe,
-     * broad upper side lobes and smaller lower lobes. Fine serrations keep
-     * the edge from reading as a smooth geometric star.
-     */
-    private fun radius(angle: Float): Float {
-        fun lobe(center: Float, sharpness: Float): Float =
-            kotlin.math.exp((cos(angle - center) - 1f) * sharpness)
-
-        val central = lobe(1.5708f, 8.5f)
-        val upperRight = lobe(0.62f, 9.5f)
-        val lowerRight = lobe(-0.62f, 9.0f)
-        val upperLeft = lobe(2.5216f, 9.5f)
-        val lowerLeft = lobe(3.7616f, 9.0f)
-        val serration = maxOf(0f, cos(angle * 18f + 0.55f)).pow(8f)
-        val naturalAsymmetry = 0.006f * sin(angle * 3f + 0.8f)
-        return 0.075f +
-            0.137f * central +
-            0.112f * upperRight +
-            0.092f * lowerRight +
-            0.105f * upperLeft +
-            0.088f * lowerLeft +
-            0.010f * serration +
-            naturalAsymmetry
-    }
-
     private fun putVertex(
         start: Int, cx: Float, cy: Float, x: Float, y: Float,
-        size: Float, c: Float, s: Float, tilt: Float, aspect: Float, tone: Float
+        size: Float, rotX: Float, rotY: Float, rotZ: Float, aspect: Float, tone: Float
     ): Int {
-        val rx = (x * c - y * s) * size
-        val ry = (x * s + y * c) * size
-        val perspective = 1f / (1f + tilt * (x + y) * 0.16f)
-        val px = cx + rx * perspective / maxOf(aspect, 0.5f)
-        val py = cy + ry * perspective
-        frameData[start] = px
-        frameData[start + 1] = py
-        frameData[start + 2] = 0.5f + x / 0.46f
-        frameData[start + 3] = 0.5f + y / 0.46f
+        // Match the old ShapeGeometry's gentle cupped/curling surface.
+        val z = 0.04f * sin(x * 7.5f) + 0.03f * (y * y * 5f)
+        val cyX = cos(rotX); val syX = sin(rotX)
+        val cyY = cos(rotY); val syY = sin(rotY)
+        val cyZ = cos(rotZ); val syZ = sin(rotZ)
+        val y1 = y * cyX - z * syX
+        val z1 = y * syX + z * cyX
+        val x2 = x * cyY + z1 * syY
+        val z2 = -x * syY + z1 * cyY
+        val x3 = x2 * cyZ - y1 * syZ
+        val y3 = x2 * syZ + y1 * cyZ
+        val perspective = 1f / (1f + z2 * 0.72f)
+        frameData[start] = cx + x3 * size * perspective / maxOf(aspect, 0.5f)
+        frameData[start + 1] = cy + y3 * size * perspective
+        // Exact UV mapping from the legacy maple ShapeGeometry.
+        frameData[start + 2] = (x + 0.28f) / 0.56f
+        frameData[start + 3] = (y + 0.27f) / 0.55f
         frameData[start + 4] = tone
         return start + stride
     }
 
     private fun putStemVertex(
         start: Int, cx: Float, cy: Float, x: Float, y: Float,
-        c: Float, s: Float, aspect: Float
+        rotZ: Float, aspect: Float
     ): Int {
-        val px = cx + (x * c - y * s) / maxOf(aspect, 0.5f)
-        val py = cy + x * s + y * c
-        frameData[start] = px
-        frameData[start + 1] = py
+        val c = cos(rotZ); val s = sin(rotZ)
+        frameData[start] = cx + (x * c - y * s) / maxOf(aspect, 0.5f)
+        frameData[start + 1] = cy + x * s + y * c
         frameData[start + 2] = 0f
         frameData[start + 3] = 0f
         frameData[start + 4] = -1f
@@ -200,6 +176,27 @@ internal class NativeMapleLeafLayer {
     private fun fract(value: Float): Float = value - kotlin.math.floor(value)
 
     private companion object {
+        // Coordinates copied from DroidPy's original createMapleLeafGeometry().
+        private val MAPLE_OUTLINE = arrayOf(
+            floatArrayOf(0f, -0.26f),
+            floatArrayOf(-0.02f, -0.16f),
+            floatArrayOf(-0.16f, -0.19f),
+            floatArrayOf(-0.12f, -0.10f),
+            floatArrayOf(-0.27f, -0.02f),
+            floatArrayOf(-0.16f, 0.04f),
+            floatArrayOf(-0.22f, 0.16f),
+            floatArrayOf(-0.09f, 0.11f),
+            floatArrayOf(-0.05f, 0.27f),
+            floatArrayOf(0f, 0.19f),
+            floatArrayOf(0.05f, 0.27f),
+            floatArrayOf(0.09f, 0.11f),
+            floatArrayOf(0.22f, 0.16f),
+            floatArrayOf(0.16f, 0.04f),
+            floatArrayOf(0.27f, -0.02f),
+            floatArrayOf(0.12f, -0.10f),
+            floatArrayOf(0.16f, -0.19f),
+            floatArrayOf(0.02f, -0.16f)
+        )
         const val VERTEX_SHADER = """
             attribute vec2 aPosition;
             attribute vec2 aUv;
