@@ -13,6 +13,7 @@ interface NativeTerminalHost {
     fun registerPid(session: TerminalSession, pid: Int)
     fun writeActivePythonInput(text: String): Boolean
     fun logDiagnostic(tag: String, message: String)
+    fun finishSession(session: TerminalSession)
 }
 
 internal class BridgeNativeTerminalHost(
@@ -29,4 +30,7 @@ internal class BridgeNativeTerminalHost(
 
     override fun logDiagnostic(tag: String, message: String) =
         bridge.logDiagnostic(tag, message)
+
+    override fun finishSession(session: TerminalSession) =
+        bridge.finishNativeTerminalSession(session)
 }
