@@ -111,7 +111,7 @@ internal class NativeDreamWorldLayer {
 
     private fun buildWorld() {
         // Water plane and shoreline use real depth and perspective, not screen-space art.
-        quad(-8f, 8f, -3.2f, 4.5f, 0.12f, 0.13f, 0.17f, 0.31f, 0f)
+        waterSurface(-8f, 8f, -3.2f, 4.5f, 0.12f)
         quad(-8f, 8f, -3.5f, -3.0f, 0.18f, 0.24f, 0.20f, 0.34f, 0f)
         // Two depth-separated, irregular terrain meshes replace the repeated cones.
         // Each ridge is a triangulated height field with several offset peaks,
@@ -134,6 +134,39 @@ internal class NativeDreamWorldLayer {
         // Sparse garden shrubs add depth; wind is applied only to foliage vertices.
         shrub(-3.7f, -0.2f, 1.1f, 0.48f)
         shrub(3.6f, -0.1f, 1.3f, 0.52f)
+    }
+
+    private fun waterSurface(x0: Float, x1: Float, z0: Float, z1: Float, baseY: Float) {
+        // Static low-poly water facets: depth bands and broken highlights give
+        // the lake a late-90s textured-polygon feel without a costly shader.
+        val columns = 32
+        val rows = 14
+        val dx = (x1 - x0) / columns
+        val dz = (z1 - z0) / rows
+        fun point(ix: Int, iz: Int): FloatArray {
+            val x = x0 + ix * dx
+            val z = z0 + iz * dz
+            val wave = sin(ix * 0.73f + iz * 0.41f) * 0.012f +
+                cos(ix * 0.19f - iz * 0.67f) * 0.008f
+            return floatArrayOf(x, baseY + wave, z)
+        }
+        for (ix in 0 until columns) {
+            for (iz in 0 until rows) {
+                val a = point(ix, iz)
+                val b = point(ix + 1, iz)
+                val d = point(ix, iz + 1)
+                val e = point(ix + 1, iz + 1)
+                val band = iz.toFloat() / rows
+                val glint = (0.5f + 0.5f * sin(ix * 1.37f + iz * 0.83f)).coerceIn(0f, 1f)
+                val r = 0.075f + band * 0.045f + glint * 0.025f
+                val g = 0.095f + band * 0.055f + glint * 0.045f
+                val blue = 0.19f + band * 0.10f + glint * 0.075f
+                tri(a[0],a[1],a[2], b[0],b[1],b[2], e[0],e[1],e[2],
+                    r, g, blue, 0f)
+                tri(a[0],a[1],a[2], e[0],e[1],e[2], d[0],d[1],d[2],
+                    r * 0.90f, g * 0.94f, blue * 1.04f, 0f)
+            }
+        }
     }
 
     private fun tree(x: Float, y: Float, z: Float, h: Float, radius: Float) {
