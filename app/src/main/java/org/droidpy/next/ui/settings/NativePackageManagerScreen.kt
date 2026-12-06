@@ -15,6 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -173,6 +175,7 @@ fun NativePackageManagerScreen(
 ) {
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val scope = rememberCoroutineScope()
+    val clipboardManager = LocalClipboardManager.current
     var source by remember { mutableStateOf("apt") }
     var category by remember { mutableStateOf("all") }
     var packageName by remember { mutableStateOf("") }
@@ -871,10 +874,16 @@ fun NativePackageManagerScreen(
                 }
             },
             confirmButton = {
-                TextButton(
-                    enabled = !busy,
-                    onClick = { showOperationDialog = false }
-                ) { Text(if (zh) "關閉" else "Close") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        enabled = output.isNotBlank(),
+                        onClick = { clipboardManager.setText(AnnotatedString(output)) }
+                    ) { Text(if (zh) "複製" else "Copy") }
+                    TextButton(
+                        enabled = !busy,
+                        onClick = { showOperationDialog = false }
+                    ) { Text(if (zh) "關閉" else "Close") }
+                }
             }
         )
     }
