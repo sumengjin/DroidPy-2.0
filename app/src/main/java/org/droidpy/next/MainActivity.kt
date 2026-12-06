@@ -425,7 +425,9 @@ private fun DroidPyActionButton(
         enabled = enabled,
         contentPadding = contentPadding,
         colors = colors ?: ButtonDefaults.textButtonColors(
+            containerColor = Color.Transparent,
             contentColor = scheme.primary,
+            disabledContainerColor = Color.Transparent,
             disabledContentColor = scheme.onSurfaceVariant.copy(alpha = 0.55f)
         ),
         content = content
@@ -1313,14 +1315,16 @@ private fun WorkspaceFoundation(
                         verticalAlignment = Alignment.CenterVertically) {
                         if (isRunning) {
                             TextButton(onClick = onPauseOrResumeScript,
-                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                                colors = ButtonDefaults.textButtonColors(containerColor = Color.Transparent, contentColor = topNavigationUnselected, disabledContainerColor = Color.Transparent)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isPaused) "繼續" else "暫停", color = topNavigationUnselected, maxLines = 1) }
                             }
                         }
                         TextButton(
                             enabled = isRunning || source.isNotBlank(),
                             onClick = onRunOrStopScript,
-                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
+                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                            colors = ButtonDefaults.textButtonColors(containerColor = Color.Transparent, contentColor = topNavigationUnselected, disabledContainerColor = Color.Transparent)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else "執行", color = topNavigationUnselected, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                         }
@@ -1431,7 +1435,9 @@ private fun WorkspaceFoundation(
                                 modifier = Modifier.weight(1f).height(56.dp),
                                 contentPadding = PaddingValues(0.dp),
                                 colors = ButtonDefaults.textButtonColors(
-                                    contentColor = if (selected) bottomNavigationAccent else bottomNavigationUnselected
+                                    containerColor = Color.Transparent,
+                                    contentColor = if (selected) bottomNavigationAccent else bottomNavigationUnselected,
+                                    disabledContainerColor = Color.Transparent
                                 )
                             ) {
                                 Column(
