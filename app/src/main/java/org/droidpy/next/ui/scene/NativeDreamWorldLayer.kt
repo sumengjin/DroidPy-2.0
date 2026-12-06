@@ -98,8 +98,8 @@ internal class NativeDreamWorldLayer {
 
     private fun buildWorld() {
         // Water plane and shoreline use real depth and perspective, not screen-space art.
-        quad(-8f, 0.12f, -3.2f, 8f, 0.12f, 4.5f, 0.13f, 0.17f, 0.31f, 0f)
-        quad(-8f, 0.18f, -3.5f, 8f, 0.18f, -3.0f, 0.24f, 0.20f, 0.34f, 0f)
+        quad(-8f, 8f, -3.2f, 4.5f, 0.12f, 0.13f, 0.17f, 0.31f, 0f)
+        quad(-8f, 8f, -3.5f, -3.0f, 0.18f, 0.24f, 0.20f, 0.34f, 0f)
         // Distant mountain cones create a layered horizon behind the garden.
         cone(-6.0f, 0.2f, -5.8f, 2.8f, 2.7f, 0.22f, 0.20f, 0.39f)
         cone(-2.4f, 0.2f, -6.8f, 3.8f, 3.2f, 0.29f, 0.25f, 0.46f)
@@ -175,10 +175,10 @@ internal class NativeDreamWorldLayer {
         }
     }
 
-    private fun quad(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float,
-                     y2: Float, r: Float, g: Float, b: Float, w: Float) {
-        tri(x0,y0,z0,x1,y1,z1,x1,y2,z1,r,g,b,w)
-        tri(x0,y0,z0,x1,y2,z1,x0,y2,z0,r*1.08f,g*1.08f,b*1.08f,w)
+    private fun quad(x0: Float, x1: Float, z0: Float, z1: Float, y: Float,
+                     r: Float, g: Float, b: Float, w: Float) {
+        tri(x0,y,z0,x1,y,z0,x1,y,z1,r,g,b,w)
+        tri(x0,y,z0,x1,y,z1,x0,y,z1,r*1.08f,g*1.08f,b*1.08f,w)
     }
 
     private fun tri(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float,
