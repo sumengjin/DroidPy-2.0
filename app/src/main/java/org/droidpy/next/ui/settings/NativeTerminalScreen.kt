@@ -734,6 +734,7 @@ fun NativeTerminalScreen(
     var backupRestoreDescription by remember { mutableStateOf("") }
     var backupRestoreBusy by remember { mutableStateOf(false) }
     var backupRestoreResult by remember { mutableStateOf("") }
+    var packageOutput by remember { mutableStateOf("") }
     var logContent by remember { mutableStateOf("尚未載入日誌") }
     var loadingLogs by remember { mutableStateOf(false) }
     val exportLogsLauncher = rememberLauncherForActivityResult(
@@ -1023,6 +1024,7 @@ fun NativeTerminalScreen(
                         elapsedClockMs = 0L
                     }
                     if (terminalCommandStartedAtMs == null) terminalCommandDurationMs = null
+                    packageOutput = ""
                     lastExternalOutput = externalOutput
                     terminalClearGeneration++
                     onClearOutput()
