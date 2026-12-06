@@ -1240,6 +1240,12 @@ private fun WorkspaceFoundation(
                 Modifier.fillMaxSize(),
                 isVisible = !showSettings && !showCrawlerBrowser && !showExamples && !showProjectFiles
             )
+            // Lightweight tone layer: sits above the 3D scene but below the
+            // adjustable paper and all workspace content. It never tints text/UI.
+            Box(
+                Modifier.fillMaxSize()
+                    .background(Color(0x38120518))
+            )
             // One adjustable translucent paper sheet spans the entire workspace.
             Box(Modifier.fillMaxSize().background(preset.surface.copy(alpha = (paneOpacity / 100f).coerceIn(0f, 1f))))
             Column(
