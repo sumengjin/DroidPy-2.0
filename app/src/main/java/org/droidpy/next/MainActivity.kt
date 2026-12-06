@@ -2478,7 +2478,7 @@ private fun RuntimeTerminalPane(
         }
     } else {
         NativeTerminalScreen(
-            bridge = bridge,
+            terminalHost = runtimeManager.terminalHost,
             runtimeGateway = runtimeManager.gateway,
             externalOutput = externalOutput,
             locale = "zh-TW",
