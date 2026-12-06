@@ -887,7 +887,7 @@ private fun WorkspaceFoundation(
     // After Android's Clear storage action, the only surviving package snapshot is
     // the shared-storage backup. Open the native terminal once so its recovery
     // dialog can offer restoration before the user has to run a Python script.
-    LaunchedEffect(termuxBridge) {
+    LaunchedEffect(termuxBridge, storageRefreshKey) {
         if (termuxBridge == null) return@LaunchedEffect
         try {
             val backup = fetchNativePackageBackupStatus(termuxRuntimeManager.endpoint, termuxRuntimeManager.token)
