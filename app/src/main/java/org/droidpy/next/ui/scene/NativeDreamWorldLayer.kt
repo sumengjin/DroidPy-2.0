@@ -7,6 +7,8 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.exp
+import kotlin.math.max
 
 /**
  * Small, genuine perspective 3D foreground for the dreamy seasonal backdrop.
@@ -108,11 +110,11 @@ internal class NativeDreamWorldLayer {
         // Water plane and shoreline use real depth and perspective, not screen-space art.
         quad(-8f, 8f, -3.2f, 4.5f, 0.12f, 0.13f, 0.17f, 0.31f, 0f)
         quad(-8f, 8f, -3.5f, -3.0f, 0.18f, 0.24f, 0.20f, 0.34f, 0f)
-        // Distant mountain cones create a layered horizon behind the garden.
-        cone(-6.0f, 0.2f, -5.8f, 2.8f, 2.7f, 0.22f, 0.20f, 0.39f)
-        cone(-2.4f, 0.2f, -6.8f, 3.8f, 3.2f, 0.29f, 0.25f, 0.46f)
-        cone(2.0f, 0.2f, -6.2f, 3.1f, 2.9f, 0.24f, 0.22f, 0.42f)
-        cone(5.3f, 0.2f, -5.7f, 2.5f, 2.5f, 0.19f, 0.18f, 0.36f)
+        // Two depth-separated, irregular terrain meshes replace the repeated cones.
+        // Each ridge is a triangulated height field with several offset peaks,
+        // erosion-like cuts and baked slope lighting.
+        mountainRange(0f, 0.12f, -7.0f, 15.5f, 3.45f, 2.5f, 1.7f, 0.22f, 0.19f, 0.39f)
+        mountainRange(-0.3f, 0.10f, -4.6f, 12.8f, 2.25f, 1.8f, 4.1f, 0.16f, 0.15f, 0.31f)
         // Low rolling banks.
         hill(-7f, -1.5f, -1.8f, 4.4f, 1.8f, 0.19f, 0.24f, 0.29f)
         hill(6.4f, -1.3f, -1.2f, 4.0f, 1.6f, 0.22f, 0.25f, 0.31f)
@@ -150,6 +152,47 @@ internal class NativeDreamWorldLayer {
                 cx + cos(n) * radius, baseY, cz + sin(n) * radius, r * 0.72f, g * 0.72f, b * 0.78f, 0f)
             tri(cx, baseY, cz, cx + cos(n) * radius, baseY, cz + sin(n) * radius,
                 cx, baseY + height, cz, r * (0.78f + 0.20f * cos(a)), g * (0.78f + 0.20f * cos(a)), b, 0f)
+        }
+    }
+
+    private fun mountainRange(
+        centerX: Float, baseY: Float, baseZ: Float,
+        width: Float, height: Float, depth: Float, seed: Float,
+        red: Float, green: Float, blue: Float
+    ) {
+        val xSteps = 72
+        val zSteps = 14
+        val dx = width / xSteps
+        val dz = depth / zSteps
+        fun point(ix: Int, iz: Int): FloatArray {
+            val x = centerX - width * 0.5f + ix * dx
+            val z = baseZ - depth * 0.5f + iz * dz
+            val u = ix.toFloat() / xSteps
+            val envelope = (0.22f + 0.78f * sin(Math.PI.toFloat() * u).coerceAtLeast(0f))
+            val p1 = exp(-((u - (0.19f + 0.035f * sin(seed))) / 0.105f).let { it * it } * 0.5f)
+            val p2 = exp(-((u - (0.48f + 0.045f * cos(seed * 1.7f))) / 0.16f).let { it * it } * 0.5f)
+            val p3 = exp(-((u - (0.79f + 0.03f * sin(seed * 2.1f))) / 0.12f).let { it * it } * 0.5f)
+            val ridge = max(p1, max(p2 * 0.92f, p3 * 0.84f))
+            val rough = 0.78f +
+                0.10f * sin(x * 2.7f + seed) +
+                0.065f * sin(x * 6.1f - z * 1.9f + seed * 2f) +
+                0.035f * cos(x * 12.7f + z * 4.3f)
+            val backFade = 0.88f + 0.12f * sin((iz.toFloat() / zSteps) * Math.PI.toFloat())
+            return floatArrayOf(x, baseY + height * envelope * ridge * rough * backFade, z)
+        }
+        for (ix in 0 until xSteps) {
+            for (iz in 0 until zSteps) {
+                val a = point(ix, iz)
+                val b = point(ix + 1, iz)
+                val d = point(ix, iz + 1)
+                val e = point(ix + 1, iz + 1)
+                val shade = (0.80f + 0.18f * sin((ix * 0.21f + iz * 0.13f) + seed)).coerceIn(0.58f, 1.0f)
+                val cool = 0.94f + 0.06f * sin(iz * 0.31f + seed)
+                tri(a[0],a[1],a[2], b[0],b[1],b[2], e[0],e[1],e[2],
+                    red*shade,green*shade,blue*cool,0f)
+                tri(a[0],a[1],a[2], e[0],e[1],e[2], d[0],d[1],d[2],
+                    red*shade*0.96f,green*shade*0.98f,blue*cool,0f)
+            }
         }
     }
 
