@@ -9,6 +9,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.exp
 import kotlin.math.max
+import kotlin.math.floor
 
 /**
  * Small, genuine perspective 3D foreground for the dreamy seasonal backdrop.
@@ -219,8 +220,10 @@ internal class NativeDreamWorldLayer {
         }
     }
 
-    private fun leafRandom(index: Int, salt: Float): Float =
-        fract(sin(index * 127.1f + salt * 311.7f) * 43758.5453f)
+    private fun leafRandom(index: Int, salt: Float): Float {
+        val value = sin(index * 127.1f + salt * 311.7f) * 43758.5453f
+        return value - floor(value.toDouble()).toFloat()
+    }
 
     private fun leafBlade(
         cx: Float, cy: Float, cz: Float,
