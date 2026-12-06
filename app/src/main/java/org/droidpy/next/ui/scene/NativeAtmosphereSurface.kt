@@ -99,7 +99,7 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier, isVisibl
     }
 }
 
-private class SafeVelvetRenderer(
+internal class SafeVelvetRenderer(
     private val delegate: GLSurfaceView.Renderer
 ) : GLSurfaceView.Renderer {
     @Volatile private var disabled = false
