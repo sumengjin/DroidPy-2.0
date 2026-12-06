@@ -581,7 +581,7 @@ fun NativeTerminalScreen(
         .getInt("font_size", 13).coerceIn(12, 14)
     // Resolve the terminal's fixed-cell system monospace face. Proportional UI
     // fonts make terminal output look uneven even when CJK glyphs are available.
-    val terminalTypeface = remember(context) { DroidPyTypography.resolveTerminalTypeface(context) }
+    val terminalTypeface = DroidPyTypography.resolveTerminalTypeface()
     val terminalCodeFontFamily = remember(terminalTypeface) { androidx.compose.ui.text.font.FontFamily(terminalTypeface) }
     val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
