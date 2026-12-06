@@ -124,6 +124,13 @@ internal class NativeDreamWorldLayer {
         // Two asymmetric foreground trees frame the view without covering its centre.
         tree(-5.1f, -0.3f, 0.2f, 2.7f, 0.68f)
         tree(5.0f, -0.4f, -0.2f, 2.4f, 0.54f)
+        // Layered shoreline grove: small silhouettes recede into the scene.
+        tree(-6.4f, -0.55f, -1.7f, 1.45f, 0.34f)
+        tree(-4.0f, -0.48f, -2.2f, 1.20f, 0.29f)
+        tree(-2.2f, -0.58f, -1.9f, 1.05f, 0.25f)
+        tree(1.9f, -0.56f, -2.1f, 1.12f, 0.27f)
+        tree(4.0f, -0.50f, -2.3f, 1.28f, 0.30f)
+        tree(6.3f, -0.54f, -1.6f, 1.50f, 0.35f)
         // Sparse garden shrubs add depth; wind is applied only to foliage vertices.
         shrub(-3.7f, -0.2f, 1.1f, 0.48f)
         shrub(3.6f, -0.1f, 1.3f, 0.52f)
@@ -139,11 +146,11 @@ internal class NativeDreamWorldLayer {
             radius * 0.57f, h * 0.38f, 0.31f, 0.46f, 0.34f, 0.9f)
         cone(x + radius * 0.40f, crownY + h * 0.08f, z - radius * 0.14f,
             radius * 0.60f, h * 0.40f, 0.27f, 0.42f, 0.33f, 0.9f)
-        // A few angular outer clusters break the silhouette without excess draw calls.
-        sphere(x - radius * 0.53f, crownY + h * 0.20f, z + radius * 0.08f,
-            radius * 0.34f, h * 0.19f, radius * 0.35f, 0.35f, 0.49f, 0.37f, 0.9f)
-        sphere(x + radius * 0.51f, crownY + h * 0.17f, z - radius * 0.09f,
-            radius * 0.32f, h * 0.18f, radius * 0.34f, 0.32f, 0.45f, 0.34f, 0.9f)
+        // Small faceted side boughs keep the silhouette irregular.
+        cone(x - radius * 0.62f, crownY + h * 0.03f, z + radius * 0.10f,
+            radius * 0.30f, h * 0.25f, 0.34f, 0.47f, 0.35f, 0.9f)
+        cone(x + radius * 0.61f, crownY + h * 0.02f, z - radius * 0.12f,
+            radius * 0.31f, h * 0.27f, 0.30f, 0.44f, 0.33f, 0.9f)
     }
 
     private fun shrub(x: Float, y: Float, z: Float, r: Float) {
