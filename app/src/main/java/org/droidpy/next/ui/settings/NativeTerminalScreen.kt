@@ -956,13 +956,17 @@ fun NativeTerminalScreen(
             }
             override fun onEmulatorSet() {
                 terminalViewRef.value?.post {
+                    val activeView = terminalViewRef.value
                     enforceTransparentTerminalBackground(session)
-                    terminalViewRef.value?.mEmulator?.let { emulator ->
+                    // Termux may rebuild its renderer when the emulator is attached.
+                    // Reapply and verify the Android system typeface only after that rebuild.
+                    applyTerminalTypography(activeView)
+                    activeView?.mEmulator?.let { emulator ->
                         val columns = emulator.mColumns
                         val rows = emulator.mRows
                         if (columns > 0 && rows > 0) terminalSizeCallback.value(columns, rows)
                     }
-                    terminalViewRef.value?.onScreenUpdated()
+                    activeView?.onScreenUpdated()
                     // Rebind the IME after Termux attaches its emulator/session.
                     // Otherwise Android can retain a stale/empty InputConnection.
                     terminalInputHostRef.value?.let { host ->
@@ -1251,6 +1255,8 @@ fun NativeTerminalScreen(
                         session?.let { active ->
                             if (host.terminalView.mTermSession !== active) host.terminalView.attachSession(active)
                         }
+                        // The input host can replace the AndroidView's renderer instance.
+                        applyTerminalTypography(host.terminalView)
                     }
                 )
             }
