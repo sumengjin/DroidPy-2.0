@@ -957,6 +957,15 @@ fun NativeTerminalScreen(
                     setupWaitSeconds++
                 }
                 pythonConnected = setupCheck.isFile && pythonMarker.isFile && activeSession.getPid() > 0
+                // The short echo-suppression command itself is echoed once before stty
+                // takes effect. Clear that bootstrap-only transcript from the fresh session.
+                activeSession.getEmulator()?.let { emulator ->
+                    val clearBootstrap = "\u001b[3J\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
+                    emulator.append(clearBootstrap, clearBootstrap.size)
+                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
+                    terminalViewRef.value?.onScreenUpdated()
+                }
                 if (pythonConnected) {
                     try {
                         val backup = fetchPackageBackupStatus(endpoint, token)
