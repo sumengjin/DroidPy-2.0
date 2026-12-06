@@ -1097,23 +1097,51 @@ fun NativeTerminalScreen(
                     val health = fetchPythonHealth(endpoint, token)
                     pythonConnected = health.optBoolean("hasPython") && activeSession.getPid() > 0
                     Log.i("DroidPyInit", "Terminal health check hasPython=${health.optBoolean("hasPython")} connected=$pythonConnected requested=$initializePythonOnDemand pid=${activeSession.getPid()}")
-                    if (pythonConnected) {
-                        val backup = fetchPackageBackupStatus(endpoint, token)
+                    suspend fun inspectBackupAndPrompt(): Boolean {
+                        val backup = try {
+                            fetchPackageBackupStatus(endpoint, token)
+                        } catch (backupError: Exception) {
+                            errorText = "讀取套件備份狀態失敗：" + (backupError.message ?: backupError.javaClass.simpleName)
+                            return false
+                        }
                         val missingPip = backup.optJSONArray("missingPipPackages")?.length() ?: 0
                         val missingPkg = backup.optJSONArray("missingPkgPackages")?.length() ?: 0
-                        val complete = backup.optBoolean("pipInventoryComplete") && backup.optBoolean("pkgInventoryComplete")
-                        if (!backup.optBoolean("hasStoragePermission")) errorText = "尚未授予共用儲存空間存取權限，自動備份目前無法在清除 App 資料後保留。"
-                        else if (!backup.optBoolean("durableBackupAvailable")) errorText = "尚未確認共用儲存空間中的套件備份；請保持儲存空間權限開啟。"
-                        if (backup.optBoolean("hasBackup") && complete && missingPip + missingPkg > 0) {
+                        val pipComplete = backup.optBoolean("pipInventoryComplete")
+                        val pkgComplete = backup.optBoolean("pkgInventoryComplete")
+                        val backedPip = backup.optJSONArray("pipPackages")?.length() ?: 0
+                        val backedPkg = backup.optJSONArray("pkgPackages")?.length() ?: 0
+                        if (!backup.optBoolean("hasStoragePermission")) {
+                            errorText = "尚未授予共用儲存空間存取權限，自動備份目前無法在清除 App 資料後保留。"
+                        } else if (!backup.optBoolean("durableBackupAvailable")) {
+                            errorText = "尚未確認共用儲存空間中的套件備份；請保持儲存空間權限開啟。"
+                        }
+                        val shouldPrompt = backup.optBoolean("hasBackup") && (
+                            (pipComplete && missingPip > 0) ||
+                            (pkgComplete && missingPkg > 0) ||
+                            (!pythonConnected && (backedPip > 0 || backedPkg > 0))
+                        )
+                        if (shouldPrompt) {
                             backupRestoreDescription = buildString {
                                 append("偵測到先前自動備份的套件。")
-                                if (missingPip > 0) append("\n缺少 Python／pip 套件：").append(missingPip).append(" 項")
-                                if (missingPkg > 0) append("\n缺少 Termux 系統套件：").append(missingPkg).append(" 項")
-                                append("\n\n是否立即恢復？現有套件和使用者檔案不會被清除。")
+                                if (missingPip > 0) append("\\n缺少 Python／pip 套件：").append(missingPip).append(" 項")
+                                else if (!pipComplete && backedPip > 0) append("\\n已備份 Python／pip 套件：").append(backedPip).append(" 項（將在 Python 基礎環境安裝後恢復）")
+                                if (missingPkg > 0) append("\\n缺少 Termux 系統套件：").append(missingPkg).append(" 項")
+                                else if (!pkgComplete && backedPkg > 0) append("\\n已備份 Termux 系統套件：").append(backedPkg).append(" 項（目前清單不完整，恢復時會先安裝 Python 基礎套件）")
+                                if (!pythonConnected) append("\\n\\nPython 尚未初始化；恢復程序會先安裝 Python 和 pip，再恢復備份套件。")
+                                append("\\n\\n是否立即恢復？現有套件和使用者檔案不會被清除。")
                             }
+                            backupRestoreResult = ""
                             showBackupRestoreDialog = true
-                        } else if (complete) runCatching { savePackageBackupSnapshot(endpoint, token) }
-                        onPythonInitialized()
+                            return true
+                        }
+                        if (pythonConnected && pipComplete && pkgComplete) {
+                            runCatching { savePackageBackupSnapshot(endpoint, token) }
+                        }
+                        return false
+                    }
+
+                    if (pythonConnected) {
+                        if (!inspectBackupAndPrompt()) onPythonInitialized()
                     } else if (initializePythonOnDemand && !pythonInitializeBusy) {
                         Log.i("DroidPyInit", "Starting Python initialization in attached native PTY")
                         pythonInitializeBusy = true
@@ -1131,17 +1159,19 @@ fun NativeTerminalScreen(
                             )
                             val initializationCommand = "printf '\\n[DroidPy init] runtime diagnostics\\n'; printf 'PREFIX=%s\\nHOME=%s\\nPATH=%s\\n' \"\$PREFIX\" \"\$HOME\" \"\$PATH\"; printf 'ARCH='; uname -m; printf 'SHELL=%s\\n' \"\$0\"; " +
                                 "droidpy_run_stage() { printf '\\n[DroidPy init] START'; printf ' %s' \"\$@\"; printf '\\n'; \"\$@\"; droidpy_stage_status=\$?; printf '[DroidPy init] EXIT=%s COMMAND=' \"\$droidpy_stage_status\"; printf '%s ' \"\$@\"; printf '\\n'; return \"\$droidpy_stage_status\"; }; " +
-                                "droidpy_run_stage pkg update -y && droidpy_run_stage pkg install -y --no-install-recommends python python-pip && droidpy_run_stage python --version && droidpy_run_stage python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; " +
+                                "droidpy_run_stage pkg update -y && droidpy_run_stage pkg install -y python python-pip && droidpy_run_stage python --version && droidpy_run_stage python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; " +
                                 "droidpy_init_status=\$?; printf '\\n[DroidPy init] FINAL_EXIT=%s\\n' \"\$droidpy_init_status\"; " +
                                 "if [ \"\$droidpy_init_status\" -ne 0 ]; then " +
                                 "printf '\\n--- DroidPy environment ---\\n'; id 2>&1; printf 'PREFIX=%s\\n' \"\$PREFIX\"; " +
                                 "printf '\\n--- APT diagnostics ---\\n'; apt-get check 2>&1; " +
-                                "printf '\\n--- dpkg audit (DroidPy database) ---\\n'; dpkg --admindir=\"\$PREFIX/var/lib/dpkg\" --audit 2>&1; " +
-                                "printf '\\n--- APT candidate versions ---\\n'; apt-cache policy python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo libsqlite ncurses-ui-libs 2>&1; " +
-                                "printf '\\n--- Installed package records (DroidPy database) ---\\n'; dpkg-query --admindir=\"\$PREFIX/var/lib/dpkg\" -W -f='\${Package} \${Version} \${Status}\\n' python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo libsqlite ncurses-ui-libs 2>&1; " +
+                                "printf '\\n--- APT dependency resolver simulation ---\\n'; apt-get -o Debug::pkgProblemResolver=yes --simulate --fix-broken install 2>&1; " +
+                                "printf '\\n--- Held packages ---\\n'; apt-mark showhold 2>&1; " +
+                                "printf '\\n--- dpkg audit (DroidPy database) ---\\n'; dpkg --root=\"\$PREFIX\" --admindir=\"\$PREFIX/var/lib/dpkg\" --audit 2>&1; " +
+                                "printf '\\n--- APT candidate versions ---\\n'; apt-cache policy python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo liblzo libpixman libx11 libxcb libxext libxrender libsqlite ncurses-ui-libs 2>&1; " +
+                                "printf '\\n--- Installed package records (DroidPy database) ---\\n'; dpkg-query --admindir=\"\$PREFIX/var/lib/dpkg\" -W -f='${Package} ${Version} ${Status}\\n' python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo liblzo libpixman libx11 libxcb libxext libxrender libsqlite ncurses-ui-libs 2>&1; " +
                                 "printf '\\n--- Python dependency tree ---\\n'; apt-cache depends python 2>&1; " +
                                 "printf '\\n--- Configured repositories ---\\n'; for droidpy_repo_file in \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list; do if [ -f \"\$droidpy_repo_file\" ]; then printf '\\n### %s\\n' \"\$droidpy_repo_file\"; cat \"\$droidpy_repo_file\"; fi; done; " +
-                                "fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\n"
+                                "fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\\n"
                             val commandBytes = initializationCommand.toByteArray(Charsets.UTF_8)
                             val activeEmulator = activeSession.getEmulator()
                             bridge.logDiagnostic(
@@ -1198,12 +1228,14 @@ fun NativeTerminalScreen(
                             pythonConnected = exitCode == 0 && initialized.optBoolean("hasPython") && activeSession.getPid() > 0
                             if (!pythonConnected) error("初始化未完成（exit code $exitCode）")
                             bridge.logDiagnostic("Init", "Python initialization succeeded")
-                            onPythonInitialized()
+                            if (!inspectBackupAndPrompt()) onPythonInitialized()
                         } catch (error: Exception) {
                             Log.e("DroidPyInit", "Python initialization failed", error)
                             pythonConnected = false
                             errorText = "Python 初始化失敗：" + (error.message ?: error.javaClass.simpleName)
                         } finally { pythonInitializeBusy = false }
+                    } else {
+                        inspectBackupAndPrompt()
                     }
                 } catch (error: Exception) {
                     pythonConnected = false
