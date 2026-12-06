@@ -234,6 +234,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     private val waterLayer = NativeWaterLayer()
     private val mistLayer = NativeMistLayer()
     private val nightSkyLayer = NativeNightSkyLayer()
+    private val dreamWorldLayer = NativeDreamWorldLayer()
     private val viewport = IntArray(4)
     private lateinit var vertices: FloatBuffer
 
@@ -283,6 +284,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         safeLayerInit("water") { waterLayer.onSurfaceCreated() }
         safeLayerInit("mist") { mistLayer.onSurfaceCreated() }
         safeLayerInit("night sky") { nightSkyLayer.onSurfaceCreated() }
+        safeLayerInit("dream world 3D") { dreamWorldLayer.onSurfaceCreated() }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -319,6 +321,8 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         // At the low ambient frame rate these add depth without a second renderer.
         val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000f
         val aspect = viewport[2].toFloat() / maxOf(viewport[3], 1).toFloat()
+        // A real perspective-mesh layer adds depth geometry over the atmospheric base.
+        safeLayerDraw("dream world 3D") { dreamWorldLayer.draw(viewport[2], viewport[3], elapsed, cachedActiveSeason) }
         safeLayerDraw("water") { waterLayer.draw(elapsed, aspect, cachedActiveSeason) }
         safeLayerDraw("mist") { mistLayer.draw(elapsed, aspect, cachedActiveSeason) }
         safeLayerDraw("sakura") { sakuraLayer.draw(elapsed, cachedActiveSeason, aspect) }
