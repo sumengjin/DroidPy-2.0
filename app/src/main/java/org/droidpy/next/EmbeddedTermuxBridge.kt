@@ -2217,7 +2217,9 @@ def clipboard_set(text):
             // and other non-installed states; counting those makes restore skip them.
             val statusText = statusFile.readText(Charsets.UTF_8)
             var parsedStanzas = 0
+            var malformedStanzas = 0
             statusText.split(Regex("\\n\\s*\\n")).forEach { stanza ->
+                if (stanza.isBlank()) return@forEach
                 var packageName: String? = null
                 var packageStatus: String? = null
                 stanza.lineSequence().forEach { line ->
@@ -2230,9 +2232,13 @@ def clipboard_set(text):
                 if (!packageName.isNullOrBlank() && !packageStatus.isNullOrBlank()) {
                     parsedStanzas++
                     if (packageStatus == "install ok installed") pkgSet.add(packageName!!)
+                } else {
+                    malformedStanzas++
                 }
             }
-            PkgInventory(pkgSet.sorted(), parsedStanzas > 0)
+            // A partial status file must never be treated as a complete inventory:
+            // doing so would make restore skip packages whose stanzas were truncated.
+            PkgInventory(pkgSet.sorted(), parsedStanzas > 0 && malformedStanzas == 0)
         } catch (_: Exception) {
             PkgInventory(pkgSet.sorted(), false)
         }
