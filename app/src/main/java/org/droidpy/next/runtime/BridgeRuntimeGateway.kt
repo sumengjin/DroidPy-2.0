@@ -102,8 +102,8 @@ class BridgeRuntimeGateway(
         if (!result.optBoolean("ok")) error("套件清單尚未完整，保留既有備份")
     }
 
-    override suspend fun restorePackageBackup(): Pair<String, Int> =
-        streamPost("/backup/restore", JSONObject(), "套件備份恢復失敗")
+    override suspend fun restorePackageBackup(onOutput: (String) -> Unit): Pair<String, Int> =
+        streamPost("/backup/restore", JSONObject(), "套件備份恢復失敗", onOutput)
 
     override suspend fun initializePython(onOutput: (String) -> Unit): Int =
         streamPost(
