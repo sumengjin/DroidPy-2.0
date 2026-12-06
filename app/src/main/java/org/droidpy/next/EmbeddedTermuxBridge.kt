@@ -789,7 +789,7 @@ class EmbeddedTermuxBridge(
             "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS upgrade -y --download-only \"${d}@\" && relocate_debs",
             "    ;;",
             "  install|reinstall)",
-            "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS install -y --download-only \"${d}@\" && relocate_debs",
+            "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS install -y --download-only --fix-broken --no-remove \"${d}@\" && relocate_debs",
             "    ;;",
             "  uninstall|remove|purge)",
             "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS remove -y \"${d}@\" 2>/dev/null || true",
