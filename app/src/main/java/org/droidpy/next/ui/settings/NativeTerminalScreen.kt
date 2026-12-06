@@ -422,7 +422,7 @@ private fun buildStyledTerminalTranscript(emulator: TerminalEmulator): Annotated
             // Keep ordinary prose in the Android system UI font. Rows that contain
             // multiple aligned columns use Android's system monospace face so
             // terminal padding remains geometrically stable.
-            fontFamily = if (structuredRow) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = FontFamily.Monospace,
             fontWeight = if (effects and TextStyle.CHARACTER_ATTRIBUTE_BOLD != 0) FontWeight.Bold else FontWeight.Normal,
             fontStyle = if (effects and TextStyle.CHARACTER_ATTRIBUTE_ITALIC != 0) FontStyle.Italic else FontStyle.Normal,
             textDecoration = decorations.takeIf { it.isNotEmpty() }?.let { TextDecoration.combine(it) }
@@ -681,6 +681,7 @@ fun NativeTerminalScreen(
     onPauseOrResumeScript: () -> Unit = {},
     onClearOutput: () -> Unit = {},
     onRequestTerminal: () -> Unit = {},
+    initializePythonOnDemand: Boolean = false,
     onPythonInitialized: () -> Unit = {},
     onPythonInitializationCancelled: () -> Unit = {}
 ) {
@@ -812,9 +813,7 @@ fun NativeTerminalScreen(
         else terminalCommandStartedAtMs?.let { terminalCommandElapsedMs } ?: terminalCommandDurationMs
     var errorText by remember(bridge) { mutableStateOf<String?>(null) }
     var showLogsDialog by remember { mutableStateOf(false) }
-    var showPythonInitializeDialog by remember { mutableStateOf(false) }
-    var pythonInitializeBusy by remember { mutableStateOf(false) }
-    var pythonInitializeResult by remember { mutableStateOf("") }
+    var pythonInitializeBusy by remember(session) { mutableStateOf(false) }
     var showBackupRestoreDialog by remember { mutableStateOf(false) }
     var backupRestoreDescription by remember { mutableStateOf("") }
     var backupRestoreBusy by remember { mutableStateOf(false) }
@@ -990,7 +989,7 @@ fun NativeTerminalScreen(
         enforceTransparentTerminalBackground(session)
     }
 
-    LaunchedEffect(session) {
+    LaunchedEffect(session, initializePythonOnDemand) {
         val activeSession = session ?: return@LaunchedEffect
         while (true) {
             val pid = activeSession.getPid()
@@ -999,10 +998,6 @@ fun NativeTerminalScreen(
                 enforceTransparentTerminalBackground(activeSession)
                 terminalViewReady = true
                 status = runningLabel
-
-                // Do not silently install Python during app startup. Ask once the user
-                // reaches the terminal; this avoids surprise network use and lets them defer setup.
-                pythonConnected = false
                 try {
                     val health = fetchPythonHealth(endpoint, token)
                     pythonConnected = health.optBoolean("hasPython") && activeSession.getPid() > 0
@@ -1010,14 +1005,10 @@ fun NativeTerminalScreen(
                         val backup = fetchPackageBackupStatus(endpoint, token)
                         val missingPip = backup.optJSONArray("missingPipPackages")?.length() ?: 0
                         val missingPkg = backup.optJSONArray("missingPkgPackages")?.length() ?: 0
-                        val inventoriesComplete = backup.optBoolean("pipInventoryComplete") &&
-                            backup.optBoolean("pkgInventoryComplete")
-                        if (!backup.optBoolean("hasStoragePermission")) {
-                            errorText = "尚未授予共用儲存空間存取權限，自動備份目前無法在清除 App 資料後保留。"
-                        } else if (!backup.optBoolean("durableBackupAvailable")) {
-                            errorText = "尚未確認共用儲存空間中的套件備份；請保持儲存空間權限開啟，備份成功後才可防止清除資料造成遺失。"
-                        }
-                        if (backup.optBoolean("hasBackup") && inventoriesComplete && missingPip + missingPkg > 0) {
+                        val complete = backup.optBoolean("pipInventoryComplete") && backup.optBoolean("pkgInventoryComplete")
+                        if (!backup.optBoolean("hasStoragePermission")) errorText = "尚未授予共用儲存空間存取權限，自動備份目前無法在清除 App 資料後保留。"
+                        else if (!backup.optBoolean("durableBackupAvailable")) errorText = "尚未確認共用儲存空間中的套件備份；請保持儲存空間權限開啟。"
+                        if (backup.optBoolean("hasBackup") && complete && missingPip + missingPkg > 0) {
                             backupRestoreDescription = buildString {
                                 append("偵測到先前自動備份的套件。")
                                 if (missingPip > 0) append("\n缺少 Python／pip 套件：").append(missingPip).append(" 項")
@@ -1025,18 +1016,41 @@ fun NativeTerminalScreen(
                                 append("\n\n是否立即恢復？現有套件和使用者檔案不會被清除。")
                             }
                             showBackupRestoreDialog = true
-                        }
-                        if (inventoriesComplete && !(backup.optBoolean("hasBackup") && missingPip + missingPkg > 0)) {
-                            runCatching { savePackageBackupSnapshot(endpoint, token) }
-                        }
+                        } else if (complete) runCatching { savePackageBackupSnapshot(endpoint, token) }
                         onPythonInitialized()
-                    } else {
-                        showPythonInitializeDialog = true
+                    } else if (initializePythonOnDemand && !pythonInitializeBusy) {
+                        pythonInitializeBusy = true
+                        onRequestTerminal()
+                        try {
+                            val commandLine = "\n$ pkg update -y && pkg install -y python python-pip\n"
+                            activeSession.getEmulator()?.let { emulator ->
+                                val bytes = commandLine.toByteArray(Charsets.UTF_8)
+                                emulator.append(bytes, bytes.size)
+                                terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                                terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
+                                terminalViewRef.value?.onScreenUpdated()
+                            }
+                            val exitCode = streamTerminalInitialization(endpoint, token) { chunk ->
+                                activeSession.getEmulator()?.let { emulator ->
+                                    val bytes = chunk.toByteArray(Charsets.UTF_8)
+                                    emulator.append(bytes, bytes.size)
+                                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
+                                    terminalViewRef.value?.onScreenUpdated()
+                                }
+                            }
+                            val initialized = fetchPythonHealth(endpoint, token)
+                            pythonConnected = exitCode == 0 && initialized.optBoolean("hasPython") && activeSession.getPid() > 0
+                            if (!pythonConnected) error("初始化未完成（exit code $exitCode）")
+                            onPythonInitialized()
+                        } catch (error: Exception) {
+                            pythonConnected = false
+                            errorText = "Python 初始化失敗：" + (error.message ?: error.javaClass.simpleName)
+                        } finally { pythonInitializeBusy = false }
                     }
                 } catch (error: Exception) {
                     pythonConnected = false
-                    pythonInitializeResult = error.message ?: "無法檢查 Python 環境"
-                    showPythonInitializeDialog = true
+                    errorText = "Python 環境檢查失敗：" + (error.message ?: error.javaClass.simpleName)
                 }
                 break
             }
@@ -1475,106 +1489,6 @@ fun NativeTerminalScreen(
                     }) { Text("清除") }
                     TextButton(onClick = { showLogsDialog = false }) { Text("關閉") }
                 }
-            }
-        )
-    }
-
-    if (showPythonInitializeDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                if (!pythonInitializeBusy) {
-                    showPythonInitializeDialog = false
-                    onPythonInitializationCancelled()
-                }
-            },
-            title = { Text("初始化 Python 環境") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("DroidPy 尚未完成 Python 與 pip 初始化。首次執行 Python 程式前需要下載並安裝執行環境。")
-                    if (pythonInitializeResult.isNotBlank()) {
-                        Text(pythonInitializeResult, color = MaterialTheme.colorScheme.error)
-                    }
-                    if (pythonInitializeBusy) Text("正在初始化 Python 與 pip，請稍候…")
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !pythonInitializeBusy,
-                    onClick = {
-                        val active = session
-                        if (active == null || active.getPid() <= 0) {
-                            pythonInitializeResult = "終端機尚未就緒，請稍後再試。"
-                            return@TextButton
-                        }
-                        pythonInitializeBusy = true
-                        pythonInitializeResult = ""
-                        onRequestTerminal()
-                        scope.launch {
-                            try {
-                                val emulator = active.getEmulator()
-                                val commandLine = "\n$ pkg update -y && pkg install -y python python-pip\n"
-                                emulator?.let {
-                                    val bytes = commandLine.toByteArray(Charsets.UTF_8)
-                                    it.append(bytes, bytes.size)
-                                    terminalTranscript = it.screen.transcriptText.orEmpty()
-                                    terminalStyledTranscript = buildStyledTerminalTranscript(it)
-                                    terminalViewRef.value?.onScreenUpdated()
-                                }
-                                val exitCode = streamTerminalInitialization(endpoint, token) { chunk ->
-                                    active.getEmulator()?.let { current ->
-                                        val bytes = chunk.toByteArray(Charsets.UTF_8)
-                                        current.append(bytes, bytes.size)
-                                        terminalTranscript = current.screen.transcriptText.orEmpty()
-                                        terminalStyledTranscript = buildStyledTerminalTranscript(current)
-                                        terminalViewRef.value?.onScreenUpdated()
-                                    }
-                                }
-                                val health = fetchPythonHealth(endpoint, token)
-                                pythonConnected = exitCode == 0 && health.optBoolean("hasPython") && active.getPid() > 0
-                                if (!pythonConnected) {
-                                    error("初始化未完成（exit code $exitCode）。請檢查網路連線後重新嘗試。")
-                                }
-                                showPythonInitializeDialog = false
-                                val backup = fetchPackageBackupStatus(endpoint, token)
-                                val missingPip = backup.optJSONArray("missingPipPackages")?.length() ?: 0
-                                val missingPkg = backup.optJSONArray("missingPkgPackages")?.length() ?: 0
-                                val inventoriesComplete = backup.optBoolean("pipInventoryComplete") &&
-                                    backup.optBoolean("pkgInventoryComplete")
-                                if (!backup.optBoolean("hasStoragePermission")) {
-                                    errorText = "尚未授予共用儲存空間存取權限，自動備份目前無法在清除 App 資料後保留。"
-                                } else if (!backup.optBoolean("durableBackupAvailable")) {
-                                    errorText = "尚未確認共用儲存空間中的套件備份；請保持儲存空間權限開啟，備份成功後才可防止清除資料造成遺失。"
-                                }
-                                if (backup.optBoolean("hasBackup") && inventoriesComplete && missingPip + missingPkg > 0) {
-                                    backupRestoreDescription = buildString {
-                                        append("偵測到先前自動備份的套件。")
-                                        if (missingPip > 0) append("\n缺少 Python／pip 套件：").append(missingPip).append(" 項")
-                                        if (missingPkg > 0) append("\n缺少 Termux 系統套件：").append(missingPkg).append(" 項")
-                                        append("\n\n是否立即恢復？現有套件和使用者檔案不會被清除。")
-                                    }
-                                    showBackupRestoreDialog = true
-                                } else if (inventoriesComplete) {
-                                    savePackageBackupSnapshot(endpoint, token)
-                                }
-                                onPythonInitialized()
-                            } catch (error: Exception) {
-                                pythonInitializeResult = error.message ?: "初始化失敗"
-                                pythonConnected = false
-                            } finally {
-                                pythonInitializeBusy = false
-                            }
-                        }
-                    }
-                ) { Text("開始初始化") }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !pythonInitializeBusy,
-                    onClick = {
-                        showPythonInitializeDialog = false
-                        onPythonInitializationCancelled()
-                    }
-                ) { Text("稍後") }
             }
         )
     }
