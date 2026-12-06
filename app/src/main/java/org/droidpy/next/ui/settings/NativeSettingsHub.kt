@@ -2,7 +2,6 @@ package org.droidpy.next.ui.settings
 
 import android.content.res.Configuration
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,12 +10,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalConfiguration
-import org.droidpy.next.ui.interaction.GestureCoordinator
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-
-data class NativeSettingsFileItem(val id: String, val name: String, val updatedAt: Long)
 
 private data class SettingsCategory(val title: String, val summary: String)
 
@@ -46,7 +41,6 @@ fun NativeSettingsHub(
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
     onCleanupStorage: () -> Unit,
     onOpenAbout: () -> Unit, onClose: () -> Unit,
-    gestureCoordinator: GestureCoordinator,
     modifier: Modifier = Modifier
 ) {
     var category by remember(initialCategory) {
