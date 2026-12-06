@@ -587,6 +587,10 @@ fun NativeTerminalScreen(
         .toInt().coerceAtLeast(1)
     fun applyTerminalTypography(view: TerminalView?) {
         view ?: return
+        // Termux calculates its fixed-cell metrics from the renderer Paint.
+        // A zero-sized AndroidView has not completed measurement yet, so defer
+        // diagnostics/reapplication until the real layout size is available.
+        if (view.width <= 0 || view.height <= 0) return
         fun rendererFields(): Pair<android.graphics.Typeface?, android.graphics.Paint?> =
             runCatching {
                 val renderer = view.mRenderer ?: return@runCatching null to null
@@ -1366,10 +1370,18 @@ fun NativeTerminalScreen(
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             isClickable = true
                             addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-                                val emulator = (view as? TerminalView)?.mEmulator
+                                val measuredTerminalView = view as? TerminalView
+                                val emulator = measuredTerminalView?.mEmulator
                                 val columns = emulator?.mColumns ?: 0
                                 val rows = emulator?.mRows ?: 0
                                 if (columns > 0 && rows > 0) terminalSizeCallback.value(columns, rows)
+                                // First apply after Android has assigned the actual
+                                // view bounds; the initial 0x0 pass is intentionally skipped.
+                                if (measuredTerminalView != null &&
+                                    measuredTerminalView.width > 0 && measuredTerminalView.height > 0
+                                ) {
+                                    applyTerminalTypography(measuredTerminalView)
+                                }
                             }
                         }
                         val host = DroidPyTerminalInputHost(
