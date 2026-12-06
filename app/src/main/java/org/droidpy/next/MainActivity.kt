@@ -162,6 +162,21 @@ import kotlinx.coroutines.delay
 
 
 
+private fun hasDroidPySharedStorageAccess(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+        context.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.R
+    ) {
+        Environment.isExternalStorageManager()
+    } else {
+        androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.READ_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+    }
+}
+
 private suspend fun postNativeBridge(endpoint: String, token: String, path: String) =
     withContext(Dispatchers.IO) {
         val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
@@ -832,11 +847,17 @@ private fun WorkspaceFoundation(
     var showProjectFiles by remember { mutableStateOf(false) }
     var settingsInitialCategory by remember { mutableStateOf("外觀與背景") }
     var storageRefreshKey by remember { mutableStateOf(0) }
+    var lastSharedStorageAccess by remember(appContext) {
+        mutableStateOf(hasDroidPySharedStorageAccess(appContext))
+    }
     var storageCleanupBusy by remember { mutableStateOf(false) }
     var storageCleanupMessage by remember { mutableStateOf("") }
     val storagePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { storageRefreshKey++ }
+    ) {
+        lastSharedStorageAccess = hasDroidPySharedStorageAccess(appContext)
+        storageRefreshKey++
+    }
 
     // Ask for shared-storage access on first launch instead of silently leaving
     // the file manager without the permission it needs.
@@ -1006,8 +1027,13 @@ private fun WorkspaceFoundation(
                         workspaceSession.persistDraft(draft)
                     }
                 }
-            } else if (event == Lifecycle.Event.ON_RESUME && latestSettingsTool.value == "storage") {
-                storageRefreshKey++
+            } else if (event == Lifecycle.Event.ON_RESUME) {
+                val currentStorageAccess = hasDroidPySharedStorageAccess(appContext)
+                if (currentStorageAccess != lastSharedStorageAccess) {
+                    lastSharedStorageAccess = currentStorageAccess
+                    storageRefreshKey++
+                }
+                if (latestSettingsTool.value == "storage") storageRefreshKey++
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
