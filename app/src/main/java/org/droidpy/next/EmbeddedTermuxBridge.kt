@@ -3229,7 +3229,10 @@ def clipboard_set(text):
                     } else null
                     if (path == "/run-stream") {
                         val entry = File(bodyJson.optString("entry", "main.py")).name.ifBlank { "main.py" }
-                        streamPythonPtyCommand(out, entry, runFiles ?: JSONArray())
+                        val columns = bodyJson.optInt("columns", 80).coerceIn(20, 300)
+                        val rows = bodyJson.optInt("rows", 24).coerceIn(5, 200)
+                        appendNativeLog("Exec", "Python PTY size columns=$columns rows=$rows")
+                        streamPythonPtyCommand(out, entry, runFiles ?: JSONArray(), columns, rows)
                     } else {
                         streamShellCommand(out, shellCmd, stageWorkspaceFiles)
                     }
@@ -3832,7 +3835,7 @@ def clipboard_set(text):
     }
 
 
-    private fun streamPythonPtyCommand(out: OutputStream, entry: String, files: JSONArray) {
+    private fun streamPythonPtyCommand(out: OutputStream, entry: String, files: JSONArray, columns: Int, rows: Int) {
         val startedAt = System.currentTimeMillis()
         val reserved = synchronized(activeProcessLock) {
             if (activeProcess != null || activeProcessStarting) {
@@ -3957,7 +3960,7 @@ def clipboard_set(text):
                     try:
                         child_pid, master_fd = pty.fork()
                         if child_pid > 0:
-                            fcntl.ioctl(master_fd, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
+                            fcntl.ioctl(master_fd, termios.TIOCSWINSZ, struct.pack('HHHH', ${rows.coerceIn(5, 200)}, ${columns.coerceIn(20, 300)}, 0, 0))
                         if child_pid == 0:
                             try:
                                 os.chdir(work_dir)
