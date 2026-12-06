@@ -200,6 +200,24 @@ private suspend fun fetchNativePythonHealth(endpoint: String, token: String): JS
     }
 }
 
+private suspend fun fetchNativePackageBackupStatus(endpoint: String, token: String): JSONObject = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/backup/status").openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 8000
+        readTimeout = 15000
+        setRequestProperty("X-DroidPy-Token", token)
+    }
+    try {
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) error("套件備份檢查失敗（HTTP $code）：$raw")
+        JSONObject(raw)
+    } finally {
+        connection.disconnect()
+    }
+}
+
 private suspend fun streamNativePython(
     endpoint: String, token: String, entry: String, files: JSONArray,
     path: String = "/run-stream", columns: Int = 80, rows: Int = 24, onOutput: (String) -> Unit
@@ -865,6 +883,32 @@ private fun WorkspaceFoundation(
     var downloadedApkName by remember { mutableStateOf<String?>(null) }
     var newFileName by remember { mutableStateOf("") }
     var showEditor by remember { mutableStateOf(true) }
+
+    // After Android's Clear storage action, the only surviving package snapshot is
+    // the shared-storage backup. Open the native terminal once so its recovery
+    // dialog can offer restoration before the user has to run a Python script.
+    LaunchedEffect(termuxBridge) {
+        if (termuxBridge == null) return@LaunchedEffect
+        try {
+            val backup = fetchNativePackageBackupStatus(termuxRuntimeManager.endpoint, termuxRuntimeManager.token)
+            val missingPip = backup.optJSONArray("missingPipPackages")?.length() ?: 0
+            val missingPkg = backup.optJSONArray("missingPkgPackages")?.length() ?: 0
+            val backedPip = backup.optJSONArray("pipPackages")?.length() ?: 0
+            val backedPkg = backup.optJSONArray("pkgPackages")?.length() ?: 0
+            val pipComplete = backup.optBoolean("pipInventoryComplete")
+            val pkgComplete = backup.optBoolean("pkgInventoryComplete")
+            val hasRestoreCandidate = backup.optBoolean("hasBackup") &&
+                backup.optBoolean("durableBackupAvailable") && (
+                    (pipComplete && missingPip > 0) ||
+                    (pkgComplete && missingPkg > 0) ||
+                    (!pipComplete && backedPip > 0) ||
+                    (!pkgComplete && backedPkg > 0)
+                )
+            if (hasRestoreCandidate) showEditor = false
+        } catch (error: Exception) {
+            Log.w("DroidPyInit", "Startup package-backup check skipped: ${error.message}")
+        }
+    }
     val openPythonDocumentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
