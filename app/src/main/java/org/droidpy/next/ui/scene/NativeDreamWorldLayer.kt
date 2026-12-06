@@ -134,11 +134,11 @@ internal class NativeDreamWorldLayer {
         // smooth toy-like spheres. Separate overlapping facets create depth.
         cylinder(x, y, z, radius * 0.13f, h * 0.62f, 0.29f, 0.18f, 0.16f)
         val crownY = y + h * 0.38f
-        cone(x, crownY, z, radius * 0.86f, h * 0.48f, 0.22f, 0.39f, 0.29f)
+        cone(x, crownY, z, radius * 0.86f, h * 0.48f, 0.22f, 0.39f, 0.29f, 0.9f)
         cone(x - radius * 0.42f, crownY + h * 0.10f, z + radius * 0.12f,
-            radius * 0.57f, h * 0.38f, 0.31f, 0.46f, 0.34f)
+            radius * 0.57f, h * 0.38f, 0.31f, 0.46f, 0.34f, 0.9f)
         cone(x + radius * 0.40f, crownY + h * 0.08f, z - radius * 0.14f,
-            radius * 0.60f, h * 0.40f, 0.27f, 0.42f, 0.33f)
+            radius * 0.60f, h * 0.40f, 0.27f, 0.42f, 0.33f, 0.9f)
         // A few angular outer clusters break the silhouette without excess draw calls.
         sphere(x - radius * 0.53f, crownY + h * 0.20f, z + radius * 0.08f,
             radius * 0.34f, h * 0.19f, radius * 0.35f, 0.35f, 0.49f, 0.37f, 0.9f)
@@ -155,15 +155,15 @@ internal class NativeDreamWorldLayer {
         sphere(x, y + h * 0.35f, z, w * 0.5f, h * 0.65f, 1.6f, r, g, b, 0f)
     }
 
-    private fun cone(cx: Float, baseY: Float, cz: Float, radius: Float, height: Float, r: Float, g: Float, b: Float) {
+    private fun cone(cx: Float, baseY: Float, cz: Float, radius: Float, height: Float, r: Float, g: Float, b: Float, windAmount: Float = 0f) {
         val sides = 8
         for (i in 0 until sides) {
             val a = i * 6.2831853f / sides
             val n = (i + 1) * 6.2831853f / sides
             tri(cx, baseY, cz, cx + cos(a) * radius, baseY, cz + sin(a) * radius,
-                cx + cos(n) * radius, baseY, cz + sin(n) * radius, r * 0.72f, g * 0.72f, b * 0.78f, 0f)
+                cx + cos(n) * radius, baseY, cz + sin(n) * radius, r * 0.72f, g * 0.72f, b * 0.78f, windAmount)
             tri(cx, baseY, cz, cx + cos(n) * radius, baseY, cz + sin(n) * radius,
-                cx, baseY + height, cz, r * (0.78f + 0.20f * cos(a)), g * (0.78f + 0.20f * cos(a)), b, 0f)
+                cx, baseY + height, cz, r * (0.78f + 0.20f * cos(a)), g * (0.78f + 0.20f * cos(a)), b, windAmount)
         }
     }
 
