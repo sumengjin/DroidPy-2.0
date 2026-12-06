@@ -889,8 +889,25 @@ private fun WorkspaceFoundation(
     // dialog can offer restoration before the user has to run a Python script.
     LaunchedEffect(termuxBridge, storageRefreshKey) {
         if (termuxBridge == null) return@LaunchedEffect
+        var backup: JSONObject? = null
+        var lastFailure: Exception? = null
+        repeat(5) { attempt ->
+            if (backup == null) {
+                try {
+                    backup = fetchNativePackageBackupStatus(termuxRuntimeManager.endpoint, termuxRuntimeManager.token)
+                } catch (error: Exception) {
+                    lastFailure = error
+                    if (attempt < 4) delay(500L)
+                }
+            }
+        }
+        val status = backup
+        if (status == null) {
+            Log.w("DroidPyInit", "Startup package-backup check skipped: ${lastFailure?.message}")
+            return@LaunchedEffect
+        }
         try {
-            val backup = fetchNativePackageBackupStatus(termuxRuntimeManager.endpoint, termuxRuntimeManager.token)
+            val backup = status
             val missingPip = backup.optJSONArray("missingPipPackages")?.length() ?: 0
             val missingPkg = backup.optJSONArray("missingPkgPackages")?.length() ?: 0
             val backedPip = backup.optJSONArray("pipPackages")?.length() ?: 0
