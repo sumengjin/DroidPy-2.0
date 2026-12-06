@@ -1770,6 +1770,7 @@ private fun WorkspaceFoundation(
             },
             onOpenAbout = { settingsTool = "about" },
             onClose = { settingsTool = null; showSettings = false },
+            onCategoryChange = { settingsInitialCategory = it },
             modifier = Modifier.fillMaxSize()
         )
         }
