@@ -425,13 +425,15 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 float golden = max(dawn, dusk);
                 float night = 1.0 - day;
 
-                vec3 zenith = uSeason == 3.0 ? vec3(0.20,0.24,0.43) :
-                              uSeason == 4.0 ? vec3(0.31,0.47,0.66) :
-                              uSeason == 1.0 ? vec3(0.25,0.56,0.78) : vec3(0.13,0.43,0.72);
-                vec3 horizon = uSeason == 3.0 ? vec3(1.0,0.57,0.30) :
-                               uSeason == 1.0 ? vec3(1.0,0.72,0.78) :
-                               uSeason == 4.0 ? vec3(0.82,0.89,0.96) : vec3(0.72,0.88,0.94);
-                vec3 skyNight = vec3(0.025,0.035,0.105);
+                // Dreamy-violet identity: seasonal accents change, but the purple
+                // twilight palette remains recognizably the same world year-round.
+                vec3 zenith = uSeason == 3.0 ? vec3(0.16,0.13,0.34) :
+                              uSeason == 4.0 ? vec3(0.25,0.29,0.48) :
+                              uSeason == 1.0 ? vec3(0.36,0.27,0.58) : vec3(0.22,0.23,0.49);
+                vec3 horizon = uSeason == 3.0 ? vec3(0.91,0.48,0.43) :
+                               uSeason == 1.0 ? vec3(0.91,0.61,0.77) :
+                               uSeason == 4.0 ? vec3(0.62,0.67,0.83) : vec3(0.65,0.53,0.79);
+                vec3 skyNight = vec3(0.035,0.018,0.095);
                 vec3 sky = mix(skyNight, mix(horizon, zenith, pow(uv.y,0.78)), day);
                 sky = mix(sky, vec3(1.0,0.48,0.36), golden * (1.0-smoothstep(0.22,0.95,uv.y)) * 0.50);
 
@@ -440,7 +442,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
                 float cloud = fbm(cloudUv);
                 float cloudMask = smoothstep(0.54,0.77,cloud) *
                     smoothstep(0.25,0.43,uv.y) * (1.0-smoothstep(0.78,0.96,uv.y));
-                vec3 cloudColor = mix(vec3(0.30,0.32,0.48), vec3(1.0,0.91,0.83), day);
+                vec3 cloudColor = mix(vec3(0.22,0.18,0.39), vec3(0.91,0.83,0.96), day);
                 sky = mix(sky, cloudColor, cloudMask * 0.34);
 
                 // A luminous sun/moon through the glass roof.
