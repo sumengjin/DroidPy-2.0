@@ -1118,7 +1118,8 @@ fun NativeTerminalScreen(
                         val shouldPrompt = backup.optBoolean("hasBackup") && (
                             (pipComplete && missingPip > 0) ||
                             (pkgComplete && missingPkg > 0) ||
-                            (!pythonConnected && (backedPip > 0 || backedPkg > 0))
+                            (!pipComplete && backedPip > 0) ||
+                            (!pkgComplete && backedPkg > 0)
                         )
                         if (shouldPrompt) {
                             backupRestoreDescription = buildString {
