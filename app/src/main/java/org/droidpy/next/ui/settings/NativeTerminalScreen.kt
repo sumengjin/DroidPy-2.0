@@ -966,6 +966,11 @@ fun NativeTerminalScreen(
                         val missingPkg = backup.optJSONArray("missingPkgPackages")?.length() ?: 0
                         val inventoriesComplete = backup.optBoolean("pipInventoryComplete") &&
                             backup.optBoolean("pkgInventoryComplete")
+                        if (!backup.optBoolean("hasStoragePermission")) {
+                            errorText = "尚未授予共用儲存空間存取權限，自動備份目前無法在清除 App 資料後保留。"
+                        } else if (!backup.optBoolean("durableBackupAvailable")) {
+                            errorText = "尚未確認共用儲存空間中的套件備份；請保持儲存空間權限開啟，備份成功後才可防止清除資料造成遺失。"
+                        }
                         if (backup.optBoolean("hasBackup") && inventoriesComplete && missingPip + missingPkg > 0) {
                             backupRestoreDescription = buildString {
                                 append("偵測到先前自動備份的套件。")
@@ -1484,6 +1489,11 @@ fun NativeTerminalScreen(
                                 val missingPkg = backup.optJSONArray("missingPkgPackages")?.length() ?: 0
                                 val inventoriesComplete = backup.optBoolean("pipInventoryComplete") &&
                                     backup.optBoolean("pkgInventoryComplete")
+                                if (!backup.optBoolean("hasStoragePermission")) {
+                                    errorText = "尚未授予共用儲存空間存取權限，自動備份目前無法在清除 App 資料後保留。"
+                                } else if (!backup.optBoolean("durableBackupAvailable")) {
+                                    errorText = "尚未確認共用儲存空間中的套件備份；請保持儲存空間權限開啟，備份成功後才可防止清除資料造成遺失。"
+                                }
                                 if (backup.optBoolean("hasBackup") && inventoriesComplete && missingPip + missingPkg > 0) {
                                     backupRestoreDescription = buildString {
                                         append("偵測到先前自動備份的套件。")
