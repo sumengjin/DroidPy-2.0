@@ -962,6 +962,11 @@ fun NativeTerminalScreen(
                         terminalStyledTranscript = AnnotatedString("")
                     }
                     packageOutput = ""
+                    if (!isScriptRunning) {
+                        displayedScriptDurationMs = null
+                        elapsedClockMs = 0L
+                    }
+                    if (terminalCommandStartedAtMs == null) terminalCommandDurationMs = null
                     lastExternalOutput = externalOutput
                     terminalClearGeneration++
                     onClearOutput()
