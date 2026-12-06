@@ -170,6 +170,11 @@ internal val visibleNativePackageCatalog: List<NativeCatalogPackage> =
     if (BuildConfig.FLAVOR == "beta") nativePackageCatalog
     else nativePackageCatalog.filter { it.tier == "popular" }
 
+internal val visibleNativePackageCategories: List<String> =
+    listOf("all") + nativePackageCategories.filter { category ->
+        category != "all" && visibleNativePackageCatalog.any { it.category == category }
+    }
+
 internal fun searchNativePackageCatalog(query: String, category: String, limit: Int = 200): List<NativeCatalogPackage> {
     val q = normalizePackageSearchText(query)
     val queryTokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
