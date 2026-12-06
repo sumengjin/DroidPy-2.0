@@ -858,9 +858,11 @@ private class Velvet3DRenderer(private val context: Context) : GLSurfaceView.Ren
 
                 vec3 ambient = albedo * 0.34;
                 vec3 lighting = albedo * (diff * 0.72 + backLight * 0.65) * uLightColor;
-                vec3 rim = uLightColor * fresnel * (uSeasonMode == 3 ? 0.55 : 0.28);
+                // Keep Fresnel and specular highlights tinted by the material.
+                // This preserves the original ice-blue edge instead of painting it white.
+                vec3 rim = albedo * uLightColor * fresnel * (uSeasonMode == 3 ? 0.55 : 0.28);
 
-                vec3 finalRgb = ambient + lighting + rim + uLightColor * spec;
+                vec3 finalRgb = ambient + lighting + rim + albedo * uLightColor * spec;
                 float finalAlpha = mix(uBaseColor.a, uTipColor.a, vDetail.x);
 
                 fragColor = vec4(finalRgb, finalAlpha);
