@@ -214,33 +214,53 @@ internal class NativeMapleLeafLayer {
             varying vec2 vUv;
             varying float vTone;
             uniform float uTime;
+
+            float veinLine(vec2 p, vec2 a, vec2 b, float width) {
+                vec2 ab = b - a;
+                float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 0.0001), 0.0, 1.0);
+                return 1.0 - smoothstep(width, width * 2.2, length(p - (a + ab * t)));
+            }
+
             void main() {
                 if (vTone < -0.5) {
-                    gl_FragColor = vec4(0.24, 0.095, 0.035, 0.96);
+                    gl_FragColor = vec4(0.30, 0.105, 0.025, 0.98);
                     return;
                 }
-                float edge = smoothstep(0.0, 0.08, vUv.x) *
-                             (1.0 - smoothstep(0.92, 1.0, vUv.x)) *
-                             smoothstep(0.0, 0.08, vUv.y) *
-                             (1.0 - smoothstep(0.92, 1.0, vUv.y));
-                float vein = 1.0 - smoothstep(0.012, 0.032, abs(vUv.x - 0.5));
-                float sideVeins = 0.0;
-                for (int i = 1; i <= 3; i++) {
-                    float yy = float(i) * 0.17;
-                    sideVeins += 1.0 - smoothstep(0.008, 0.021,
-                        abs(vUv.y - yy - abs(vUv.x - 0.5) * 0.58));
-                    sideVeins += 1.0 - smoothstep(0.008, 0.021,
-                        abs(vUv.y - yy - (1.0 - abs(vUv.x - 0.5)) * 0.12));
-                }
-                vec3 green = vec3(0.48, 0.27, 0.075);
-                vec3 gold = vec3(0.95, 0.57, 0.12);
-                vec3 red = vec3(0.62, 0.12, 0.055);
-                vec3 base = mix(green, gold, smoothstep(0.0, 0.55, vTone));
-                base = mix(base, red, smoothstep(0.48, 1.0, vTone) * 0.72);
-                base *= 0.82 + 0.18 * vUv.y;
-                base += vec3(0.16, 0.09, 0.025) * (vein * 0.22 + sideVeins * 0.035);
-                float alpha = edge * (0.88 + vein * 0.08);
-                gl_FragColor = vec4(base, alpha);
+
+                // Recreate the radial amber-to-crimson botanical texture
+                // used by the original DroidPy Three.js maple leaf.
+                float radial = clamp(length(vUv - vec2(0.5, 0.45)) / 0.65, 0.0, 1.0);
+                vec3 amber = vec3(0.984, 0.749, 0.141);
+                vec3 orange = vec3(0.918, 0.345, 0.047);
+                vec3 crimson = vec3(0.745, 0.071, 0.235);
+                vec3 darkRed = vec3(0.533, 0.075, 0.216);
+                vec3 base = mix(amber, orange, smoothstep(0.05, 0.42, radial));
+                base = mix(base, crimson, smoothstep(0.42, 0.82, radial));
+                base = mix(base, darkRed, smoothstep(0.82, 1.0, radial));
+
+                // Original five main veins, radiating from the petiole.
+                vec2 root = vec2(0.5, 0.85);
+                float veins = 0.0;
+                veins += veinLine(vUv, root, vec2(0.50, 0.08), 0.009);
+                veins += veinLine(vUv, root, vec2(0.20, 0.25), 0.008);
+                veins += veinLine(vUv, root, vec2(0.80, 0.25), 0.008);
+                veins += veinLine(vUv, root, vec2(0.14, 0.58), 0.007);
+                veins += veinLine(vUv, root, vec2(0.86, 0.58), 0.007);
+
+                float fineVeins = 0.0;
+                fineVeins += veinLine(vUv, vec2(0.5, 0.70), vec2(0.28, 0.48), 0.0035);
+                fineVeins += veinLine(vUv, vec2(0.5, 0.70), vec2(0.72, 0.48), 0.0035);
+                fineVeins += veinLine(vUv, vec2(0.5, 0.56), vec2(0.24, 0.36), 0.0030);
+                fineVeins += veinLine(vUv, vec2(0.5, 0.56), vec2(0.76, 0.36), 0.0030);
+                base += vec3(0.18, 0.12, 0.035) * min(veins, 1.0) * 0.34;
+                base += vec3(0.22, 0.13, 0.045) * min(fineVeins, 1.0) * 0.16;
+
+                // Preserve the old per-instance autumn palette variation.
+                vec3 tint = mix(vec3(1.0), vec3(1.0, 0.80, 0.70), smoothstep(0.15, 0.42, vTone));
+                tint = mix(tint, vec3(1.0, 0.91, 0.60), smoothstep(0.62, 0.92, vTone) * 0.45);
+                base *= tint;
+                float edgeLight = 0.96 + 0.04 * sin(vUv.y * 18.0 + vUv.x * 7.0);
+                gl_FragColor = vec4(base * edgeLight, 0.96);
             }
         """
     }
