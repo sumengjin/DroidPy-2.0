@@ -25,7 +25,11 @@ class TermuxRuntimeManager(context: Context) {
         get() {
             val active = synchronized(TermuxRuntimeManager::class.java) { retainedBridge }
                 ?: error("Native runtime is not started")
-            return BridgeNativeTerminalHost(active)
+            return synchronized(TermuxRuntimeManager::class.java) {
+                retainedTerminalHost ?: BridgeNativeTerminalHost(active).also {
+                    retainedTerminalHost = it
+                }
+            }
         }
 
     fun initializeAndStart() {
@@ -44,6 +48,7 @@ class TermuxRuntimeManager(context: Context) {
             )
             created.start()
             retainedBridge = created
+            retainedTerminalHost = BridgeNativeTerminalHost(created)
             return
         }
     }
@@ -169,6 +174,7 @@ class TermuxRuntimeManager(context: Context) {
     companion object {
         private const val TAG = "DroidPyRuntime"
         @Volatile private var retainedBridge: EmbeddedTermuxBridge? = null
+        @Volatile private var retainedTerminalHost: NativeTerminalHost? = null
     }
 
     private fun extractTermuxBootstrap(usrDir: File) {
