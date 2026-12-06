@@ -201,7 +201,7 @@ private suspend fun fetchNativePythonHealth(endpoint: String, token: String): JS
 
 private suspend fun streamNativePython(
     endpoint: String, token: String, entry: String, files: JSONArray,
-    path: String = "/run-stream", onOutput: (String) -> Unit
+    path: String = "/run-stream", columns: Int = 80, rows: Int = 24, onOutput: (String) -> Unit
 ): Int = withContext(Dispatchers.IO) {
     val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
@@ -213,6 +213,7 @@ private suspend fun streamNativePython(
     }
     try {
         val payload = JSONObject().put("entry", entry).put("files", files)
+            .put("columns", columns.coerceIn(20, 300)).put("rows", rows.coerceIn(5, 200))
         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
         if (code !in 200..299) {
@@ -952,6 +953,8 @@ private fun WorkspaceFoundation(
     }
     // Keep startup/version diagnostics out of the user's interactive terminal.
     var terminal by remember { mutableStateOf("") }
+    var terminalColumns by remember { mutableStateOf(80) }
+    var terminalRows by remember { mutableStateOf(24) }
     var isRunning by remember { mutableStateOf(false) }
     var pendingRunAfterInitialization by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
@@ -1009,7 +1012,8 @@ private fun WorkspaceFoundation(
                         }
                         val exitCode = streamNativePython(
                             termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
-                            committed.draft.fileName, staged
+                            committed.draft.fileName, staged,
+                            columns = terminalColumns, rows = terminalRows
                         ) { output -> terminal = (terminal + output).takeLast(120000) }
                         val resultLabel = when (exitCode) {
                             -1 -> "程式已停止"
@@ -1415,7 +1419,11 @@ private fun WorkspaceFoundation(
                                     onRunOrStopScript()
                                 }
                             },
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
+                            onTerminalSizeChanged = { columns, rows ->
+                                terminalColumns = columns.coerceIn(20, 300)
+                                terminalRows = rows.coerceIn(5, 200)
+                            }
                         )
                         }
                     },
@@ -2461,7 +2469,8 @@ private fun RuntimeTerminalPane(
     initializePythonOnDemand: Boolean = false,
     onPythonInitialized: () -> Unit = {},
     onPythonInitializationCancelled: () -> Unit = {},
-    showExecutionControls: Boolean = true
+    showExecutionControls: Boolean = true,
+    onTerminalSizeChanged: (Int, Int) -> Unit = { _, _ -> }
 ) {
     if (bridge == null) {
         Box(
@@ -2495,7 +2504,8 @@ private fun RuntimeTerminalPane(
             initializePythonOnDemand = initializePythonOnDemand,
             onPythonInitialized = onPythonInitialized,
             onPythonInitializationCancelled = onPythonInitializationCancelled,
-            showExecutionControls = showExecutionControls
+            showExecutionControls = showExecutionControls,
+            onTerminalSizeChanged = onTerminalSizeChanged
         )
     }
 }
