@@ -1362,8 +1362,7 @@ private fun WorkspaceFoundation(
                         RuntimeTerminalPane(
                             bridge = termuxBridge,
                             runtimeManager = termuxRuntimeManager,
-                            runtimeStatus = termuxRuntimeStatus,
-                            externalOutput = terminal,
+                                            externalOutput = terminal,
                             transparency = paneOpacity,
                             isScriptRunning = isRunning,
                             isScriptPaused = isPaused,
