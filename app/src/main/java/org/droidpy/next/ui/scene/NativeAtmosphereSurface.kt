@@ -212,7 +212,7 @@ private class CompatibleEglConfigChooser : GLSurfaceView.EGLConfigChooser {
     }
 }
 
-private const val FRAME_INTERVAL_MS = 125L // ~8 FPS: reduce background GPU wakeups while keeping slow ambient motion
+private const val FRAME_INTERVAL_MS = 33L // ~30 FPS: smooth ambient motion without running the backdrop at full refresh rate
 
 private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     @Volatile private var season = initialSeason.coerceIn(0, 4)
@@ -223,6 +223,8 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
     private var solarHourHandle = 0
     private var positionHandle = -1
     private var startedAt = 0L
+    private var lastFrameNanos = 0L
+    private var animationTime = 0f
     private var lastClockSecond = -1L
     private var cachedSolarHour = 12f
     private var cachedActiveSeason = initialSeason.coerceIn(0, 4)
@@ -278,6 +280,8 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         vertices = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().apply { put(data); position(0) }
         startedAt = System.nanoTime()
+        lastFrameNanos = startedAt
+        animationTime = 0f
         safeLayerInit("sakura") { sakuraLayer.onSurfaceCreated() }
         safeLayerInit("maple") { mapleLayer.onSurfaceCreated() }
         safeLayerInit("weather") { weatherLayer.onSurfaceCreated() }
@@ -297,7 +301,14 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
         GLES20.glUseProgram(program)
         GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
         GLES20.glUniform2f(resolutionHandle, viewport[2].toFloat(), viewport[3].toFloat())
-        GLES20.glUniform1f(timeHandle, (System.nanoTime() - startedAt) / 1_000_000_000f)
+        val frameNow = System.nanoTime()
+        val frameDelta = if (lastFrameNanos == 0L) 0f else
+            ((frameNow - lastFrameNanos).coerceAtLeast(0L) / 1_000_000_000f).coerceAtMost(1f / 30f)
+        lastFrameNanos = frameNow
+        // Cap catch-up after a delayed frame: particles continue smoothly
+        // instead of jumping several screen-heights after a scheduling pause.
+        animationTime += frameDelta
+        GLES20.glUniform1f(timeHandle, animationTime)
         val clockSecond = System.currentTimeMillis() / 1_000L
         if (clockSecond != lastClockSecond) {
             val localNow = java.time.LocalDateTime.now()
@@ -319,7 +330,7 @@ private class AtmosphereRenderer(initialSeason: Int) : GLSurfaceView.Renderer {
 
         // Render low-count foreground elements after the atmospheric landscape.
         // At the low ambient frame rate these add depth without a second renderer.
-        val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000f
+        val elapsed = animationTime
         val aspect = viewport[2].toFloat() / maxOf(viewport[3], 1).toFloat()
         // A real perspective-mesh layer adds depth geometry over the atmospheric base.
         safeLayerDraw("dream world 3D") { dreamWorldLayer.draw(viewport[2], viewport[3], elapsed, cachedActiveSeason) }
