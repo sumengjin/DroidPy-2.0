@@ -993,21 +993,15 @@ fun NativeTerminalScreen(
                                 "Python initialization started; transport=RuntimeGateway; shellPid=${activeSession.getPid()}; " +
                                     "dpkgStatus=\$PREFIX/var/lib/dpkg/status; promptGeneration=$promptGenerationBefore"
                             )
-                            val initializationCommand = "printf '\\033]0;DROIDPY_INIT_RUNNING\\007'; printf '\\n[DroidPy init] PTY command received\\n'; printf '\\n[DroidPy init] runtime diagnostics\\n'; printf 'PREFIX=%s\\nHOME=%s\\nPATH=%s\\n' \"\$PREFIX\" \"\$HOME\" \"\$PATH\"; printf 'ARCH='; uname -m; printf 'SHELL=%s\\n' \"\$0\"; " +
-                                "droidpy_run_stage() { printf '\\n[DroidPy init] START'; printf ' %s' \"\$@\"; printf '\\n'; \"\$@\"; droidpy_stage_status=\$?; printf '[DroidPy init] EXIT=%s COMMAND=' \"\$droidpy_stage_status\"; printf '%s ' \"\$@\"; printf '\\n'; return \"\$droidpy_stage_status\"; }; " +
-                                "droidpy_run_stage pkg update -y && droidpy_run_stage pkg install -y python python-pip && droidpy_run_stage python --version && droidpy_run_stage python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; " +
-                                "droidpy_init_status=\$?; printf '\\n[DroidPy init] FINAL_EXIT=%s\\n' \"\$droidpy_init_status\"; " +
-                                "if [ \"\$droidpy_init_status\" -ne 0 ]; then " +
-                                "printf '\\n--- DroidPy environment ---\\n'; id 2>&1; printf 'PREFIX=%s\\n' \"\$PREFIX\"; " +
-                                "printf '\\n--- APT diagnostics ---\\n'; apt-get check 2>&1; " +
-                                "printf '\\n--- APT dependency resolver simulation ---\\n'; apt-get -o Debug::pkgProblemResolver=yes --simulate --fix-broken install 2>&1; " +
-                                "printf '\\n--- Held packages ---\\n'; apt-mark showhold 2>&1; " +
-                                "printf '\\n--- dpkg audit (DroidPy database) ---\\n'; dpkg --root=\"\$PREFIX\" --admindir=\"\$PREFIX/var/lib/dpkg\" --audit 2>&1; " +
-                                "printf '\\n--- APT candidate versions ---\\n'; apt-cache policy python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo liblzo libpixman libx11 libxcb libxext libxrender libsqlite ncurses-ui-libs 2>&1; " +
-                                "printf '\\n--- Installed package records (DroidPy database) ---\\n'; dpkg-query --admindir=\"\$PREFIX/var/lib/dpkg\" -W -f='\${Package} \${Version} \${Status}\\n' python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo liblzo libpixman libx11 libxcb libxext libxrender libsqlite ncurses-ui-libs 2>&1; " +
-                                "printf '\\n--- Python dependency tree ---\\n'; apt-cache depends python 2>&1; " +
-                                "printf '\\n--- Configured repositories ---\\n'; for droidpy_repo_file in \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list; do if [ -f \"\$droidpy_repo_file\" ]; then printf '\\n### %s\\n' \"\$droidpy_repo_file\"; cat \"\$droidpy_repo_file\"; fi; done; " +
-                                "fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\n"
+                            // Show only normal package-manager progress and Python/pip results.
+                            // Detailed failure diagnostics remain in the native diagnostic log.
+                            val initializationCommand =
+                                "pkg update -y && pkg install -y python python-pip && " +
+                                "python --version && python -m pip --version && " +
+                                "mkdir -p \"${'$'}PREFIX/var/lib/droidpy\" && " +
+                                "touch \"${'$'}PREFIX/var/lib/droidpy/python-initialized\"; " +
+                                "droidpy_init_status=${'$'}?; " +
+                                "if [ \"${'$'}droidpy_init_status\" -eq 0 ]; then true; else false; fi\n"
                             val commandBytes = initializationCommand.toByteArray(Charsets.UTF_8)
                             val activeEmulator = activeSession.getEmulator()
                             terminalHost.logDiagnostic(
