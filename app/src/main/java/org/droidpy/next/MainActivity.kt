@@ -181,6 +181,24 @@ private suspend fun postNativeBridge(endpoint: String, token: String, path: Stri
         } finally { connection.disconnect() }
     }
 
+private suspend fun fetchNativePythonHealth(endpoint: String, token: String): JSONObject = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/health").openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 8000
+        readTimeout = 12000
+        setRequestProperty("X-DroidPy-Token", token)
+    }
+    try {
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) error("Python 環境檢查失敗（HTTP $code）：$raw")
+        JSONObject(raw)
+    } finally {
+        connection.disconnect()
+    }
+}
+
 private suspend fun streamNativePython(
     endpoint: String, token: String, entry: String, files: JSONArray,
     path: String = "/run-stream", onOutput: (String) -> Unit
@@ -935,12 +953,15 @@ private fun WorkspaceFoundation(
     // Keep startup/version diagnostics out of the user's interactive terminal.
     var terminal by remember { mutableStateOf("") }
     var isRunning by remember { mutableStateOf(false) }
+    var pendingRunAfterInitialization by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
     var command by remember { mutableStateOf("") }
     var tabletSplitEnabled by remember { mutableStateOf(true) }
     var splitRatio by remember { mutableStateOf(0.58f) }
 
-    // Shared execution state; each pane owns its own visible controls.
+    // Every .py launch verifies the native interpreter first. If it is missing,
+    // move to the terminal and let the user confirm initialization there; a successful
+    // initialization resumes this exact pending run automatically.
     val onRunOrStopScript: () -> Unit = {
         if (isRunning) {
             saveScope.launch {
@@ -956,11 +977,20 @@ private fun WorkspaceFoundation(
             if (draft == null || termuxBridge == null) {
                 terminal += "\n[DroidPy] Termux 尚未就緒，無法執行。\n"
             } else {
-                isRunning = true
-                isPaused = false
-                showEditor = false
-                terminal += "\n[DroidPy] ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} 正在執行 ${draft.fileName}…\n"
                 saveScope.launch {
+                    val health = runCatching {
+                        fetchNativePythonHealth(termuxRuntimeManager.endpoint, termuxRuntimeManager.token)
+                    }.getOrNull()
+                    if (health?.optBoolean("hasPython") != true) {
+                        pendingRunAfterInitialization = true
+                        showEditor = false
+                        if (health == null) terminal += "\n[DroidPy] 無法確認 Python 環境，請在終端機完成初始化後再執行。\n"
+                        return@launch
+                    }
+                    isRunning = true
+                    isPaused = false
+                    showEditor = false
+                    terminal += "\n[DroidPy] ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} 正在執行 ${draft.fileName}…\n"
                     try {
                         val saved = withContext(Dispatchers.IO) {
                             workspaceSession.saveDraft(draft, System.currentTimeMillis())
