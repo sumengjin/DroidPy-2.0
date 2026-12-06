@@ -2458,6 +2458,7 @@ private fun RuntimeTerminalPane(
     onPauseOrResumeScript: () -> Unit = {},
     onClearOutput: () -> Unit = {},
     onRequestTerminal: () -> Unit = {},
+    initializePythonOnDemand: Boolean = false,
     onPythonInitialized: () -> Unit = {},
     onPythonInitializationCancelled: () -> Unit = {},
     showExecutionControls: Boolean = true
@@ -2491,6 +2492,7 @@ private fun RuntimeTerminalPane(
             onPauseOrResumeScript = onPauseOrResumeScript,
             onClearOutput = onClearOutput,
             onRequestTerminal = onRequestTerminal,
+            initializePythonOnDemand = initializePythonOnDemand,
             onPythonInitialized = onPythonInitialized,
             onPythonInitializationCancelled = onPythonInitializationCancelled,
             showExecutionControls = showExecutionControls
