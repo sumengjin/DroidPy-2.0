@@ -31,7 +31,6 @@ class DroidPyTerminalInputHost(
         isFocusable = true
         isFocusableInTouchMode = true
         isClickable = true
-        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         setBackgroundColor(android.graphics.Color.TRANSPARENT)
         // Termux's native long-press selection calls TerminalView.requestFocus()
         // before creating its selection handles and Copy action mode. Disabling focus
