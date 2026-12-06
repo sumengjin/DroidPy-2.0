@@ -2670,13 +2670,13 @@ def clipboard_set(text):
                                 if (pipInventory.complete && normalizePipPkgName(name) in currentPips) continue
                                 val nativeTarget = nativeTermuxPackageForPip(name)
                                 if (nativeTarget != null) {
-                                    if (nativeTarget !in currentPkgs) nativeRestoreTargets.add(nativeTarget)
+                                    if (!pkgInventory.complete || nativeTarget !in currentPkgs) nativeRestoreTargets.add(nativeTarget)
                                 } else {
                                     remainingPips.add(name)
                                 }
                             }
                         }
-                        val missingPkgsOnly = (needPkgs + nativeRestoreTargets).distinct().filter { it !in currentPkgs }
+                        val missingPkgsOnly = (needPkgs + nativeRestoreTargets).distinct().filter { !pkgInventory.complete || it !in currentPkgs }
                         val needsTurPolars = "python-polars" in missingPkgsOnly
                         if (needsTurPolars) {
                             // Refresh the official Termux index before installing tur-repo.
