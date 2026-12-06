@@ -2479,8 +2479,7 @@ private fun RuntimeTerminalPane(
     } else {
         NativeTerminalScreen(
             bridge = bridge,
-            endpoint = runtimeManager.endpoint,
-            token = runtimeManager.token,
+            runtimeGateway = runtimeManager.gateway,
             externalOutput = externalOutput,
             locale = "zh-TW",
             onClose = onClose,
