@@ -839,12 +839,7 @@ fun NativeTerminalScreen(
             override fun onScale(scale: Float): Float = scale.coerceIn(0.65f, 2.5f)
             override fun onSingleTapUp(e: MotionEvent) {
                 val host = terminalInputHostRef.value ?: return
-                host.post {
-                    host.requestFocus()
-                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                    imm.restartInput(host)
-                    imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
-                }
+                host.requestTerminalInput()
             }
             // Android Back is owned by the workspace BackHandler; never inject it into the PTY as ESC.
             override fun shouldBackButtonBeMappedToEscape(): Boolean = false
