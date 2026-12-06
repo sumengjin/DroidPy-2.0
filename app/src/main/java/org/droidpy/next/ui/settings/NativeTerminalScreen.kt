@@ -126,65 +126,40 @@ private fun formatElapsedDuration(durationMs: Long): String {
     }
 }
 
-private suspend fun fetchBridgeLogs(endpoint: String, token: String): String = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + "/logs").openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 8000
-        readTimeout = 15000
-        setRequestProperty("X-DroidPy-Token", token)
-    }
-    try {
-        val code = connection.responseCode
-        if (code !in 200..299) error("讀取日誌失敗（HTTP $code）")
-        val payload = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-        val native = payload.optJSONArray("nativeLines") ?: JSONArray()
-        val logcat = payload.optJSONArray("logcatLines") ?: JSONArray()
-        buildString {
-            append("【DroidPy 原生日誌】\n")
-            for (i in 0 until native.length()) append(native.optString(i)).append('\n')
-            append("\n【Android Logcat】\n")
-            for (i in 0 until logcat.length()) append(logcat.optString(i)).append('\n')
-        }.takeLast(80000)
-    } finally {
-        connection.disconnect()
-    }
+private suspend fun fetchBridgeLogs(runtimeGateway: org.droidpy.next.runtime.RuntimeGateway): String {
+    val payload = runtimeGateway.logs()
+    val native = payload.optJSONArray("nativeLines") ?: JSONArray()
+    val logcat = payload.optJSONArray("logcatLines") ?: JSONArray()
+    return buildString {
+        append("【DroidPy 原生日誌】\n")
+        for (i in 0 until native.length()) append(native.optString(i)).append('\n')
+        append("\n【Android Logcat】\n")
+        for (i in 0 until logcat.length()) append(logcat.optString(i)).append('\n')
+    }.takeLast(80000)
 }
 
 
-private suspend fun fetchInstalledPackageInventory(endpoint: String, token: String): String = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + "/backup/status").openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 10000
-        readTimeout = 30000
-        setRequestProperty("X-DroidPy-Token", token)
-    }
-    try {
-        val code = connection.responseCode
-        if (code !in 200..299) error("讀取套件清單失敗（HTTP $code）")
-        val data = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-        buildString {
-            append("【目前已安裝的 Python / pip 套件】\n")
-            val pip = data.optJSONArray("installedPipPackages") ?: JSONArray()
-            if (pip.length() == 0) append("（沒有可讀取的項目）\n")
-            for (i in 0 until pip.length()) append("- ").append(pip.optString(i)).append('\n')
-            append("\n【目前已安裝的 Termux / pkg 套件】\n")
-            val pkg = data.optJSONArray("installedPkgPackages") ?: JSONArray()
-            if (pkg.length() == 0) append("（沒有可讀取的項目）\n")
-            for (i in 0 until pkg.length()) append("- ").append(pkg.optString(i)).append('\n')
-            append("\n【備份中但目前缺少的 Python 套件】\n")
-            val missingPip = data.optJSONArray("missingPipPackages") ?: JSONArray()
-            for (i in 0 until missingPip.length()) append("- ").append(missingPip.optString(i)).append('\n')
-            append("\n【備份中但目前缺少的 Termux 套件】\n")
-            val missingPkg = data.optJSONArray("missingPkgPackages") ?: JSONArray()
-            for (i in 0 until missingPkg.length()) append("- ").append(missingPkg.optString(i)).append('\n')
-            append("\nInventory complete: pip=").append(data.optBoolean("pipInventoryComplete"))
-                .append(", pkg=").append(data.optBoolean("pkgInventoryComplete")).append('\n')
-        }
-    } finally {
-        connection.disconnect()
+private suspend fun fetchInstalledPackageInventory(runtimeGateway: org.droidpy.next.runtime.RuntimeGateway): String {
+    val data = runtimeGateway.packageBackupStatus()
+    return buildString {
+        append("【目前已安裝的 Python / pip 套件】\n")
+        val pip = data.optJSONArray("installedPipPackages") ?: JSONArray()
+        if (pip.length() == 0) append("（沒有可讀取的項目）\n")
+        for (i in 0 until pip.length()) append("- ").append(pip.optString(i)).append('\n')
+        append("\n【目前已安裝的 Termux / pkg 套件】\n")
+        val pkg = data.optJSONArray("installedPkgPackages") ?: JSONArray()
+        if (pkg.length() == 0) append("（沒有可讀取的項目）\n")
+        for (i in 0 until pkg.length()) append("- ").append(pkg.optString(i)).append('\n')
+        append("\n【備份中但目前缺少的 Python 套件】\n")
+        val missingPip = data.optJSONArray("missingPipPackages") ?: JSONArray()
+        for (i in 0 until missingPip.length()) append("- ").append(missingPip.optString(i)).append('\n')
+        append("\n【備份中但目前缺少的 Termux 套件】\n")
+        val missingPkg = data.optJSONArray("missingPkgPackages") ?: JSONArray()
+        for (i in 0 until missingPkg.length()) append("- ").append(missingPkg.optString(i)).append('\n')
+        append("\nInventory complete: pip=").append(data.optBoolean("pipInventoryComplete"))
+            .append(", pkg=").append(data.optBoolean("pkgInventoryComplete")).append('\n')
     }
 }
-
 
 private fun redactDiagnosticText(value: String): String {
     val sensitive = Regex("(?i)(authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|api[_-]?key|password|passwd|secret)(\\s*[:=]\\s*)([^\\s,;]+)")
@@ -196,11 +171,10 @@ private fun redactDiagnosticText(value: String): String {
 private suspend fun writeDiagnosticArchive(
     context: Context,
     destination: android.net.Uri,
-    endpoint: String,
-    token: String
+    runtimeGateway: org.droidpy.next.runtime.RuntimeGateway
 ) = withContext(Dispatchers.IO) {
-    val liveLogs = fetchBridgeLogs(endpoint, token)
-    val packageInventory = fetchInstalledPackageInventory(endpoint, token)
+    val liveLogs = fetchBridgeLogs(runtimeGateway)
+    val packageInventory = fetchInstalledPackageInventory(runtimeGateway)
     val nativeLog = File(context.filesDir, "droidpy_native.log")
     val crashReport = File(context.filesDir, "crash-reports/latest.txt")
     val resolver = context.contentResolver
@@ -223,92 +197,6 @@ private suspend fun writeDiagnosticArchive(
 }
 
 
-
-private suspend fun fetchPythonHealth(endpoint: String, token: String): JSONObject = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + "/health").openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 10000
-        readTimeout = 30000
-        setRequestProperty("X-DroidPy-Token", token)
-    }
-    try {
-        val code = connection.responseCode
-        if (code !in 200..299) error("檢查 Python 環境失敗（HTTP $code）")
-        JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-    } finally {
-        connection.disconnect()
-    }
-}
-
-private suspend fun fetchPackageBackupStatus(endpoint: String, token: String): JSONObject = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + "/backup/status").openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 10000
-        readTimeout = 30000
-        setRequestProperty("X-DroidPy-Token", token)
-    }
-    try {
-        val code = connection.responseCode
-        if (code !in 200..299) error("讀取套件備份狀態失敗（HTTP $code）")
-        JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-    } finally {
-        connection.disconnect()
-    }
-}
-
-private suspend fun restorePackageBackup(endpoint: String, token: String): Pair<String, Int> = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + "/backup/restore").openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 10000
-        readTimeout = 0
-        setRequestProperty("X-DroidPy-Token", token)
-        setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        doOutput = true
-    }
-    try {
-        connection.outputStream.use { it.write(JSONObject().toString().toByteArray(Charsets.UTF_8)) }
-        val code = connection.responseCode
-        if (code !in 200..299) {
-            val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            error("套件備份恢復失敗（HTTP $code）：$detail")
-        }
-        val output = StringBuilder()
-        var exitCode = -1
-        connection.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
-            lines.forEach { line ->
-                if (line.isBlank()) return@forEach
-                val event = runCatching { JSONObject(line) }.getOrNull() ?: return@forEach
-                when (event.optString("type")) {
-                    "stdout" -> output.append(event.optString("data"))
-                    "done" -> exitCode = event.optInt("exitCode", 1)
-                }
-            }
-        }
-        output.toString() to exitCode
-    } finally {
-        connection.disconnect()
-    }
-}
-
-private suspend fun savePackageBackupSnapshot(endpoint: String, token: String) = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + "/backup/save").openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 10000
-        readTimeout = 90000
-        setRequestProperty("X-DroidPy-Token", token)
-        setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        doOutput = true
-    }
-    try {
-        connection.outputStream.use { it.write(JSONObject().toString().toByteArray(Charsets.UTF_8)) }
-        val code = connection.responseCode
-        if (code !in 200..299) error("套件自動備份失敗（HTTP $code）")
-        val result = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-        if (!result.optBoolean("ok")) error("套件清單尚未完整，保留既有備份")
-    } finally {
-        connection.disconnect()
-    }
-}
 
 /**
  * Convert LF-only output from piped shell processes to terminal-safe CRLF.
@@ -367,72 +255,6 @@ private class TerminalStreamLineEndingNormalizer {
         return "\r"
     }
 }
-
-private suspend fun streamTerminalInitialization(
-    endpoint: String,
-    token: String,
-    onOutput: (String) -> Unit
-): Int = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + "/initialize-python").openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 10000
-        readTimeout = 0
-        setRequestProperty("X-DroidPy-Token", token)
-        setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        doOutput = true
-    }
-    try {
-        connection.outputStream.use {
-            it.write(JSONObject().put("entry", "").put("files", JSONArray()).toString().toByteArray(Charsets.UTF_8))
-        }
-        val code = connection.responseCode
-        if (code !in 200..299) {
-            val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            error("Python 初始化請求失敗（HTTP $code）：$detail")
-        }
-        var exitCode = -1
-        connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-            while (true) {
-                val line = reader.readLine() ?: break
-                if (line.isBlank()) continue
-                val event = runCatching { JSONObject(line) }.getOrNull() ?: continue
-                when (event.optString("type")) {
-                    "stdout" -> {
-                        val chunk = event.optString("data")
-                        if (chunk.isNotEmpty()) withContext(Dispatchers.Main) { onOutput(chunk) }
-                    }
-                    "done" -> exitCode = event.optInt("exitCode", -1)
-                }
-            }
-        }
-        exitCode
-    } finally {
-        connection.disconnect()
-    }
-}
-
-private suspend fun terminalControl(endpoint: String, token: String, path: String) = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 8000
-        readTimeout = 12000
-        setRequestProperty("X-DroidPy-Token", token)
-        setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        doOutput = true
-    }
-    try {
-        connection.outputStream.use { it.write(JSONObject().toString().toByteArray(Charsets.UTF_8)) }
-        val code = connection.responseCode
-        if (code !in 200..299) {
-            val raw = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            val message = try { JSONObject(raw).optString("error") } catch (_: Exception) { raw }
-            error("HTTP " + code + ": " + message.ifBlank { "Terminal control failed" })
-        }
-    } finally {
-        connection.disconnect()
-    }
-}
-
 
 /**
  * Snapshot Termux's already-parsed VT buffer into proportional Compose text.
@@ -725,8 +547,7 @@ private fun LegacyTerminalOutputFeed(
 @Composable
 fun NativeTerminalScreen(
     bridge: EmbeddedTermuxBridge,
-    endpoint: String,
-    token: String,
+    runtimeGateway: org.droidpy.next.runtime.RuntimeGateway,
     externalOutput: String = "",
     locale: String,
     onClose: () -> Unit,
@@ -891,7 +712,7 @@ fun NativeTerminalScreen(
             loadingLogs = true
             scope.launch {
                 try {
-                    writeDiagnosticArchive(context, destination, endpoint, token)
+                    writeDiagnosticArchive(context, destination, runtimeGateway)
                     logContent = "診斷包已成功匯出。"
                     android.widget.Toast.makeText(context, "DroidPy 診斷包已保存", android.widget.Toast.LENGTH_LONG).show()
                 } catch (error: Exception) {
@@ -1094,12 +915,12 @@ fun NativeTerminalScreen(
                 terminalViewReady = true
                 status = runningLabel
                 try {
-                    val health = fetchPythonHealth(endpoint, token)
+                    val health = runtimeGateway.pythonHealth()
                     pythonConnected = health.optBoolean("hasPython") && activeSession.getPid() > 0
                     Log.i("DroidPyInit", "Terminal health check hasPython=${health.optBoolean("hasPython")} connected=$pythonConnected requested=$initializePythonOnDemand pid=${activeSession.getPid()}")
                     suspend fun inspectBackupAndPrompt(): Boolean {
                         val backup = try {
-                            fetchPackageBackupStatus(endpoint, token)
+                            runtimeGateway.packageBackupStatus()
                         } catch (backupError: Exception) {
                             errorText = "讀取套件備份狀態失敗：" + (backupError.message ?: backupError.javaClass.simpleName)
                             return false
@@ -1136,7 +957,7 @@ fun NativeTerminalScreen(
                             return true
                         }
                         if (pythonConnected && pipComplete && pkgComplete) {
-                            runCatching { savePackageBackupSnapshot(endpoint, token) }
+                            runCatching { runtimeGateway.savePackageBackup() }
                         }
                         return false
                     }
@@ -1351,7 +1172,7 @@ fun NativeTerminalScreen(
                     showLogsDialog = true
                     loadingLogs = true
                     scope.launch {
-                        try { logContent = fetchBridgeLogs(endpoint, token) }
+                        try { logContent = fetchBridgeLogs(runtimeGateway) }
                         catch (error: Exception) { logContent = "讀取日誌失敗：${error.message}" }
                         finally { loadingLogs = false }
                     }
@@ -1642,7 +1463,7 @@ fun NativeTerminalScreen(
                     TextButton(onClick = {
                         scope.launch {
                             try {
-                                terminalControl(endpoint, token, "/logs/clear")
+                                runtimeGateway.post("/logs/clear")
                                 logContent = "日誌已清除。"
                             } catch (error: Exception) {
                                 logContent = "清除日誌失敗：${error.message}"
@@ -1681,7 +1502,7 @@ fun NativeTerminalScreen(
                         backupRestoreResult = ""
                         scope.launch {
                             try {
-                                val (output, exitCode) = restorePackageBackup(endpoint, token)
+                                val (output, exitCode) = runtimeGateway.restorePackageBackup()
                                 val visible = output.ifBlank { if (exitCode == 0) "所有套件已經是最新狀態。" else "恢復程序已結束。" }
                                 session?.getEmulator()?.let { emulator ->
                                     val bytes = (visible + "\n").toByteArray(Charsets.UTF_8)
