@@ -1378,8 +1378,7 @@ private fun WorkspaceFoundation(
                     splitEnabled = tabletSplitEnabled,
                     splitRatio = splitRatio,
                     onSplitRatioChange = { splitRatio = it },
-                    gestureCoordinator = gestureCoordinator,
-                    modifier = Modifier.weight(1f).fillMaxWidth()
+                            modifier = Modifier.weight(1f).fillMaxWidth()
                         .padding(top = 0.dp)
                 )
 
