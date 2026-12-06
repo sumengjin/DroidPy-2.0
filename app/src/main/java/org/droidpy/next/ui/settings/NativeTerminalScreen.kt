@@ -1106,9 +1106,29 @@ fun NativeTerminalScreen(
                             // Run initialization inside the exact PTY already attached to TerminalView.
                             // PROMPT_COMMAND reports completion and the real shell exit code through an OSC title.
                             val promptGenerationBefore = nativePromptGeneration
-                            val initializationCommand = "pkg update -y && pkg install -y --no-install-recommends python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; droidpy_init_status=\$?; if [ \"\$droidpy_init_status\" -ne 0 ]; then printf '\\n--- DroidPy APT diagnostics ---\\n'; apt-get check 2>&1; printf '\\n--- APT candidate versions ---\\n'; apt-cache policy python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo; printf '\\n--- Installed package records ---\\n'; dpkg-query -W python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo 2>&1; printf '\\n--- Configured repositories ---\\n'; cat \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list 2>&1; fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\n"
+                            val initStartedAtMs = System.currentTimeMillis()
+                            val transcriptBefore = activeSession.getEmulator()?.screen?.transcriptText.orEmpty()
+                            bridge.logDiagnostic(
+                                "Init",
+                                "Python initialization started; endpoint=$endpoint; shellPid=${activeSession.getPid()}; " +
+                                    "dpkgStatus=\$PREFIX/var/lib/dpkg/status; promptGeneration=$promptGenerationBefore"
+                            )
+                            val initializationCommand = "printf '\\n[DroidPy init] runtime diagnostics\\n'; printf 'PREFIX=%s\\nHOME=%s\\nPATH=%s\\n' \"\$PREFIX\" \"\$HOME\" \"\$PATH\"; printf 'ARCH='; uname -m; printf 'SHELL=%s\\n' \"\$0\"; " +
+                                "droidpy_run_stage() { printf '\\n[DroidPy init] START'; printf ' %s' \"\$@\"; printf '\\n'; \"\$@\"; droidpy_stage_status=\$?; printf '[DroidPy init] EXIT=%s COMMAND=' \"\$droidpy_stage_status\"; printf '%s ' \"\$@\"; printf '\\n'; return \"\$droidpy_stage_status\"; }; " +
+                                "droidpy_run_stage pkg update -y && droidpy_run_stage pkg install -y --no-install-recommends python python-pip && droidpy_run_stage python --version && droidpy_run_stage python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; " +
+                                "droidpy_init_status=\$?; printf '\\n[DroidPy init] FINAL_EXIT=%s\\n' \"\$droidpy_init_status\"; " +
+                                "if [ \"\$droidpy_init_status\" -ne 0 ]; then " +
+                                "printf '\\n--- DroidPy environment ---\\n'; id 2>&1; printf 'PREFIX=%s\\n' \"\$PREFIX\"; " +
+                                "printf '\\n--- APT diagnostics ---\\n'; apt-get check 2>&1; " +
+                                "printf '\\n--- dpkg audit (DroidPy database) ---\\n'; dpkg --admindir=\"\$PREFIX/var/lib/dpkg\" --audit 2>&1; " +
+                                "printf '\\n--- APT candidate versions ---\\n'; apt-cache policy python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo libsqlite ncurses-ui-libs 2>&1; " +
+                                "printf '\\n--- Installed package records (DroidPy database) ---\\n'; dpkg-query --admindir=\"\$PREFIX/var/lib/dpkg\" -W -f='\${Package} \${Version} \${Status}\\n' python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo libsqlite ncurses-ui-libs 2>&1; " +
+                                "printf '\\n--- Python dependency tree ---\\n'; apt-cache depends python 2>&1; " +
+                                "printf '\\n--- Configured repositories ---\\n'; for droidpy_repo_file in \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list; do if [ -f \"\$droidpy_repo_file\" ]; then printf '\\n### %s\\n' \"\$droidpy_repo_file\"; cat \"\$droidpy_repo_file\"; fi; done; " +
+                                "fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\\n"
                             val commandBytes = initializationCommand.toByteArray(Charsets.UTF_8)
-                            Log.i("DroidPyInit", "Writing initialization command to native PTY bytes=${commandBytes.size} pid=${activeSession.getPid()}")
+                            Log.i("DroidPyInit", "Initialization command prepared bytes=${commandBytes.size}; shellPid=${activeSession.getPid()}; timeoutMs=900000")
+                            bridge.logDiagnostic("Init", "Initialization command queued; bytes=${commandBytes.size}; timeoutMs=900000")
                             activeSession.write(commandBytes, 0, commandBytes.size)
                             var promptWaitMs = 0
                             while (nativePromptGeneration == promptGenerationBefore &&
@@ -1118,13 +1138,42 @@ fun NativeTerminalScreen(
                                 promptWaitMs += 50
                             }
                             if (nativePromptGeneration == promptGenerationBefore) {
+                                val elapsed = System.currentTimeMillis() - initStartedAtMs
+                                val snapshot = activeSession.getEmulator()?.screen?.transcriptText.orEmpty()
+                                bridge.logDiagnostic(
+                                    "Init",
+                                    "Initialization timed out after ${elapsed}ms; shellPid=${activeSession.getPid()}; " +
+                                        "promptGenerationBefore=$promptGenerationBefore; currentGeneration=$nativePromptGeneration"
+                                )
+                                bridge.logDiagnostic("InitOutput", redactDiagnosticText(snapshot.takeLast(12000)))
                                 error("等待 Termux Shell 完成初始化逾時；PTY 仍保留，沒有啟動第二個輸出程序")
                             }
                             val exitCode = nativePromptExitCode
-                            Log.i("DroidPyInit", "Native PTY prompt received exitCode=$exitCode")
+                            val elapsed = System.currentTimeMillis() - initStartedAtMs
+                            val transcriptAfter = activeSession.getEmulator()?.screen?.transcriptText.orEmpty()
+                            val newOutput = if (transcriptAfter.length >= transcriptBefore.length &&
+                                transcriptAfter.startsWith(transcriptBefore)
+                            ) transcriptAfter.substring(transcriptBefore.length) else transcriptAfter
+                            val diagnosticOutput = redactDiagnosticText(newOutput.takeLast(18000))
+                            bridge.logDiagnostic(
+                                "Init",
+                                "Initialization shell returned; exitCode=$exitCode; durationMs=${elapsed}; " +
+                                    "shellPid=${activeSession.getPid()}; promptGenerationBefore=$promptGenerationBefore; " +
+                                    "promptGenerationAfter=$nativePromptGeneration"
+                            )
+                            bridge.logDiagnostic("InitOutput", diagnosticOutput.ifBlank {
+                                "Terminal produced no capturable initialization output"
+                            })
+                            Log.i("DroidPyInit", "Native PTY prompt received exitCode=$exitCode durationMs=${elapsed} outputChars=${diagnosticOutput.length}")
                             val initialized = fetchPythonHealth(endpoint, token)
+                            bridge.logDiagnostic(
+                                "Init",
+                                "Post-init health: hasPython=${initialized.optBoolean("hasPython")}; " +
+                                    "shellPid=${activeSession.getPid()}; healthPayload=${initialized}"
+                            )
                             pythonConnected = exitCode == 0 && initialized.optBoolean("hasPython") && activeSession.getPid() > 0
                             if (!pythonConnected) error("初始化未完成（exit code $exitCode）")
+                            bridge.logDiagnostic("Init", "Python initialization succeeded")
                             onPythonInitialized()
                         } catch (error: Exception) {
                             Log.e("DroidPyInit", "Python initialization failed", error)
