@@ -580,6 +580,8 @@ fun NativePackageManagerScreen(
                                 "data" -> if (zh) "科學數據" else "Data"
                                 "media" -> if (zh) "影音文件" else "Media"
                                 "web" -> if (zh) "Web API" else "Web/API"
+                                "automation" -> if (zh) "自動化" else "Automation"
+                                "dev" -> if (zh) "開發測試" else "Development"
                                 else -> if (zh) "系統工具" else "System"
                             }
                             FilterChip(
@@ -663,7 +665,31 @@ fun NativePackageManagerScreen(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        if (item.testCommand.isNotBlank()) {
+                                            Text(
+                                                (if (zh) "測試範例：" else "Test example: ") + item.testCommand,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                            if (targetInstalled && item.testCommand.isNotBlank()) {
+                                                TextButton(
+                                                    enabled = !busy && !loading,
+                                                    onClick = {
+                                                        scope.launch {
+                                                            runOperation(
+                                                                "/shell",
+                                                                JSONObject().put("command", item.testCommand),
+                                                                (if (zh) "測試 " else "Testing ") + item.name
+                                                            )
+                                                        }
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                                                ) { Text(if (zh) "執行測試" else "Test") }
+                                            }
                                             if (targetInstalled) {
                                                 TextButton(
                                                     enabled = !busy && !protectedTarget,
