@@ -954,22 +954,8 @@ private fun WorkspaceFoundation(
     var terminal by remember { mutableStateOf("") }
     var isRunning by remember { mutableStateOf(false) }
     var pendingRunAfterInitialization by remember { mutableStateOf(false) }
-    var startupInitializationPromptHandled by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(termuxBridge) {
-        if (termuxBridge == null) return@LaunchedEffect
-        if (startupInitializationPromptHandled) return@LaunchedEffect
-        startupInitializationPromptHandled = true
-        val health = runCatching {
-            fetchNativePythonHealth(termuxRuntimeManager.endpoint, termuxRuntimeManager.token)
-        }.getOrNull()
-        if (health?.optBoolean("hasPython") != true) {
-            // First launch asks before installing anything. The native terminal owns
-            // the confirmation and streamed package output.
-            showEditor = false
-        }
-    }
     var command by remember { mutableStateOf("") }
     var tabletSplitEnabled by remember { mutableStateOf(true) }
     var splitRatio by remember { mutableStateOf(0.58f) }
@@ -1422,15 +1408,12 @@ private fun WorkspaceFoundation(
                             showExecutionControls = false,
                             onClearOutput = { terminal = "" },
                             onRequestTerminal = { showEditor = false },
+                            initializePythonOnDemand = pendingRunAfterInitialization,
                             onPythonInitialized = {
                                 if (pendingRunAfterInitialization) {
                                     pendingRunAfterInitialization = false
                                     onRunOrStopScript()
                                 }
-                            },
-                            onPythonInitializationCancelled = {
-                                pendingRunAfterInitialization = false
-                                if (!isWide) showEditor = true
                             },
                             modifier = Modifier.fillMaxSize()
                         )
