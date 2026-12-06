@@ -105,7 +105,7 @@ fun NativeSettingsHub(
                             category, themeOptions, selectedTheme, onThemeChange,
                             sceneOptions, selectedScene, onSceneChange, opacity, onOpacityChange,
                             editorFontSize, onEditorFontSizeChange, editorTabSize, onEditorTabSizeChange,
-                            editorSymbolBar, onEditorSymbolBarChange, runtimeStatus, versionName, bridgePort,
+                            editorSymbolBar, onEditorSymbolBarChange, versionName, bridgePort,
                             onOpenPackageManager,
                             onOpenPythonEnvironment,
                             storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenAbout,
