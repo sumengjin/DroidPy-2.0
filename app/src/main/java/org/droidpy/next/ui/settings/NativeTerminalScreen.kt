@@ -215,9 +215,13 @@ private class DroidPyOutputPrefixNormalizer {
     fun normalize(chunk: String): String {
         if (chunk.isEmpty()) return ""
         val combined = pending + chunk
-        var keep = minOf(marker.length - 1, combined.length)
-        while (keep > 0 && !marker.startsWith(combined.takeLast(keep))) keep--
-        pending = if (keep > 0) combined.takeLast(keep) else ""
+        val lastCompleteMarkerEnd = combined.lastIndexOf(marker).let {
+            if (it >= 0) it + marker.length else 0
+        }
+        val possiblePrefix = combined.substring(lastCompleteMarkerEnd)
+        var keep = minOf(marker.length - 1, possiblePrefix.length)
+        while (keep > 0 && !marker.startsWith(possiblePrefix.takeLast(keep))) keep--
+        pending = if (keep > 0) possiblePrefix.takeLast(keep) else ""
         return combined.dropLast(keep).replace(marker, "DroidPy")
     }
 
