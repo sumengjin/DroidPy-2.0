@@ -1632,8 +1632,7 @@ private fun WorkspaceFoundation(
                 modifier = Modifier.fillMaxSize()
             )
             "about" -> NativeAboutScreen(
-                versionName = org.droidpy.next.BuildConfig.VERSION_NAME,
-                locale = "zh-TW",
+                    locale = "zh-TW",
                 onClose = { settingsTool = null },
                 onOpenUpdater = { settingsTool = "updater" },
                 onShareCrashReport = onShareCrashReport,
@@ -1734,9 +1733,7 @@ private fun WorkspaceFoundation(
             onEditorTabSizeChange = { editorTabSize = it; editorPreferences.edit().putInt("tab_size", it).apply() },
             editorSymbolBar = editorSymbolBar,
             onEditorSymbolBarChange = { editorSymbolBar = it; editorPreferences.edit().putBoolean("symbol_bar", it).apply() },
-            runtimeStatus = termuxRuntimeStatus,
             versionName = org.droidpy.next.BuildConfig.VERSION_NAME,
-            bridgePort = org.droidpy.next.BuildConfig.BRIDGE_PORT,
             onOpenPackageManager = { settingsTool = "packages" },
             onOpenPythonEnvironment = { settingsTool = "python" },
             storageCleanupBusy = storageCleanupBusy,
