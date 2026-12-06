@@ -695,9 +695,9 @@ fun NativeTerminalScreen(
     // Reapply after session attachment because TerminalView may rebuild its renderer.
     val editorFontSizeSp = context.getSharedPreferences("droidpy_editor", Context.MODE_PRIVATE)
         .getInt("font_size", 13).coerceIn(12, 14)
-    // Resolve the system family at composition time so the PTY never relies on a
-    // stale Typeface.DEFAULT instance cached before an OEM font-setting change.
-    val terminalTypeface = DroidPyTypography.resolveTerminalTypeface(context)
+    // Resolve the terminal's fixed-cell system monospace face. Proportional UI
+    // fonts make terminal output look uneven even when CJK glyphs are available.
+    val terminalTypeface = DroidPyTypography.resolveTerminalTypeface()
     val terminalCodeFontFamily = remember(terminalTypeface) { androidx.compose.ui.text.font.FontFamily(terminalTypeface) }
     val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
