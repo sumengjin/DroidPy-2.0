@@ -209,23 +209,40 @@ private suspend fun writeDiagnosticArchive(
  * including when a streamed JSON stdout event splits the marker across chunks.
  */
 private class DroidPyOutputPrefixNormalizer {
-    private val marker = "[DroidPy]"
+    private val markerStart = "[DroidPy"
+    private val markerPattern = Regex("\\[DroidPy([^\\]\\r\\n]*)\\]")
     private var pending = ""
 
     fun normalize(chunk: String): String {
         if (chunk.isEmpty()) return ""
         val combined = pending + chunk
-        val lastCompleteMarkerEnd = combined.lastIndexOf(marker).let {
-            if (it >= 0) it + marker.length else 0
+        val lastStart = combined.lastIndexOf(markerStart)
+        if (lastStart >= 0 && combined.indexOf(']', lastStart) < 0) {
+            val incomplete = combined.substring(lastStart)
+            val before = combined.substring(0, lastStart).replace(markerPattern) { match ->
+                "DroidPy" + match.groupValues[1]
+            }
+            pending = incomplete
+            return before
         }
-        val possiblePrefix = combined.substring(lastCompleteMarkerEnd)
-        var keep = minOf(marker.length - 1, possiblePrefix.length)
-        while (keep > 0 && !marker.startsWith(possiblePrefix.takeLast(keep))) keep--
-        pending = if (keep > 0) possiblePrefix.takeLast(keep) else ""
-        return combined.dropLast(keep).replace(marker, "DroidPy")
+
+        var keep = 0
+        val maxKeep = minOf(markerStart.length - 1, combined.length)
+        for (length in maxKeep downTo 1) {
+            if (markerStart.startsWith(combined.takeLast(length))) {
+                keep = length
+                break
+            }
+        }
+        pending = if (keep > 0) combined.takeLast(keep) else ""
+        return combined.dropLast(keep).replace(markerPattern) { match ->
+            "DroidPy" + match.groupValues[1]
+        }
     }
 
-    fun finish(): String = pending.also { pending = "" }.replace(marker, "DroidPy")
+    fun finish(): String = pending.also { pending = "" }.replace(markerPattern) { match ->
+        "DroidPy" + match.groupValues[1]
+    }
 }
 
 private class TerminalStreamLineEndingNormalizer {
