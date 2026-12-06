@@ -1234,7 +1234,9 @@ fun NativeTerminalScreen(
                 val appended = if (externalOutput.startsWith(previous)) {
                     externalOutput.substring(previous.length)
                 } else {
-                    val clear = "\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
+                    // A replacement/truncated stream must clear saved scrollback too;
+                    // ED2 alone leaves older transcript rows behind in Termux's buffer.
+                    val clear = "\u001b[3J\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
                     emulator.append(clear, clear.size)
                     externalOutput
                 }
