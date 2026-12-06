@@ -1033,7 +1033,7 @@ fun NativeTerminalScreen(
                         pythonInitializeBusy = true
                         onRequestTerminal()
                         try {
-                            val commandLine = "\r\n$ pkg update -y && pkg install -y --no-install-recommends python python-pip\r\n"
+                            val commandLine = "\r\n$ pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && apt-get --fix-broken install -y && pkg install -y --no-install-recommends python python-pip\r\n"
                             activeSession.getEmulator()?.let { emulator ->
                                 val bytes = commandLine.toByteArray(Charsets.UTF_8)
                                 emulator.append(bytes, bytes.size)
