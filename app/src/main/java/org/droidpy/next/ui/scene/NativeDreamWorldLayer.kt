@@ -187,12 +187,43 @@ internal class NativeDreamWorldLayer {
     }
 
     private fun shrub(x: Float, y: Float, z: Float, r: Float) {
-        sphere(x, y + r * 0.45f, z, r, r * 0.68f, r * 0.75f, 0.25f, 0.34f, 0.37f, 0.45f)
-        sphere(x + r * 0.52f, y + r * 0.35f, z + 0.12f, r * 0.66f, r * 0.55f, r * 0.62f, 0.37f, 0.39f, 0.48f, 0.5f)
+        // Small angular foliage clumps; keep the silhouette low-poly at every scale.
+        cone(x, y, z, r, r * 1.05f, 0.25f, 0.34f, 0.37f, 0.45f)
+        cone(x + r * 0.55f, y + r * 0.10f, z + 0.10f,
+            r * 0.70f, r * 0.82f, 0.34f, 0.39f, 0.43f, 0.45f)
     }
 
     private fun hill(x: Float, y: Float, z: Float, w: Float, h: Float, r: Float, g: Float, b: Float) {
-        sphere(x, y + h * 0.35f, z, w * 0.5f, h * 0.65f, 1.6f, r, g, b, 0f)
+        // Faceted, asymmetrical bank geometry: deliberately angular like a
+        // late-90s game landscape, not a smooth inflated sphere.
+        val sides = 10
+        val rings = 3
+        val ringScale = floatArrayOf(1.0f, 0.76f, 0.38f)
+        val ringHeight = floatArrayOf(0.10f, 0.43f, 0.78f)
+        val phase = x * 0.37f + z * 0.21f
+        for (ring in 0 until rings) {
+            val nextScale = if (ring == rings - 1) 0f else ringScale[ring + 1]
+            val nextHeight = if (ring == rings - 1) 0.98f else ringHeight[ring + 1]
+            for (i in 0 until sides) {
+                val a0 = i * 6.2831853f / sides + phase
+                val a1 = (i + 1) * 6.2831853f / sides + phase
+                val wobble0 = 0.88f + 0.12f * sin(i * 2.17f + phase)
+                val wobble1 = 0.88f + 0.12f * sin((i + 1) * 2.17f + phase)
+                val x0 = x + cos(a0) * w * 0.5f * ringScale[ring] * wobble0
+                val z0 = z + sin(a0) * w * 0.31f * ringScale[ring] * wobble0
+                val x1 = x + cos(a1) * w * 0.5f * ringScale[ring] * wobble1
+                val z1 = z + sin(a1) * w * 0.31f * ringScale[ring] * wobble1
+                val nx0 = x + cos(a0) * w * 0.5f * nextScale * wobble0
+                val nz0 = z + sin(a0) * w * 0.31f * nextScale * wobble0
+                val nx1 = x + cos(a1) * w * 0.5f * nextScale * wobble1
+                val nz1 = z + sin(a1) * w * 0.31f * nextScale * wobble1
+                val y0 = y + h * ringHeight[ring]
+                val y1 = y + h * nextHeight
+                val facet = 0.78f + 0.20f * sin(i * 1.91f + phase)
+                tri(x0,y0,z0,x1,y0,z1,nx1,y1,nz1,r*facet,g*facet,b*facet,0f)
+                tri(x0,y0,z0,nx1,y1,nz1,nx0,y1,nz0,r*facet*1.06f,g*facet*1.04f,b*facet,0f)
+            }
+        }
     }
 
     private fun cone(cx: Float, baseY: Float, cz: Float, radius: Float, height: Float, r: Float, g: Float, b: Float, windAmount: Float = 0f) {
@@ -229,8 +260,23 @@ internal class NativeDreamWorldLayer {
                 0.10f * sin(x * 2.7f + seed) +
                 0.065f * sin(x * 6.1f - z * 1.9f + seed * 2f) +
                 0.035f * cos(x * 12.7f + z * 4.3f)
-            val backFade = 0.88f + 0.12f * sin((iz.toFloat() / zSteps) * Math.PI.toFloat())
-            return floatArrayOf(x, baseY + height * envelope * ridge * rough * backFade, z)
+            val depthT = iz.toFloat() / zSteps
+            // Peaks swell through real depth instead of forming a flat vertical wall.
+            val depthProfile = 0.48f + 0.52f * sin(depthT * Math.PI.toFloat()).coerceAtLeast(0f)
+            val erosion = 0.92f + 0.08f * sin(z * 2.3f + x * 0.71f + seed * 3f)
+            return floatArrayOf(x, baseY + height * envelope * ridge * rough * depthProfile * erosion, z)
+        }
+        fun faceShade(a: FloatArray, b: FloatArray, c: FloatArray, variation: Float): Float {
+            val ux = b[0] - a[0]; val uy = b[1] - a[1]; val uz = b[2] - a[2]
+            val vx = c[0] - a[0]; val vy = c[1] - a[1]; val vz = c[2] - a[2]
+            var nx = uy * vz - uz * vy
+            var ny = uz * vx - ux * vz
+            var nz = ux * vy - uy * vx
+            val length = kotlin.math.sqrt(nx*nx + ny*ny + nz*nz).coerceAtLeast(0.0001f)
+            nx /= length; ny /= length; nz /= length
+            if (ny < 0f) { nx = -nx; ny = -ny; nz = -nz }
+            val directional = (nx * -0.48f + ny * 0.78f + nz * 0.40f).coerceIn(0f, 1f)
+            return (0.54f + directional * 0.42f + variation).coerceIn(0.48f, 1.08f)
         }
         for (ix in 0 until xSteps) {
             for (iz in 0 until zSteps) {
@@ -238,12 +284,15 @@ internal class NativeDreamWorldLayer {
                 val b = point(ix + 1, iz)
                 val d = point(ix, iz + 1)
                 val e = point(ix + 1, iz + 1)
-                val shade = (0.80f + 0.18f * sin((ix * 0.21f + iz * 0.13f) + seed)).coerceIn(0.58f, 1.0f)
                 val cool = 0.94f + 0.06f * sin(iz * 0.31f + seed)
+                val variationA = 0.045f * sin(ix * 0.37f + iz * 0.23f + seed)
+                val variationB = 0.045f * cos(ix * 0.29f - iz * 0.31f + seed)
+                val shadeA = faceShade(a, b, e, variationA)
+                val shadeB = faceShade(a, e, d, variationB)
                 tri(a[0],a[1],a[2], b[0],b[1],b[2], e[0],e[1],e[2],
-                    red*shade,green*shade,blue*cool,0f)
+                    red*shadeA,green*shadeA,blue*cool*shadeA,0f)
                 tri(a[0],a[1],a[2], e[0],e[1],e[2], d[0],d[1],d[2],
-                    red*shade*0.96f,green*shade*0.98f,blue*cool,0f)
+                    red*shadeB,green*shadeB,blue*cool*shadeB,0f)
             }
         }
     }
