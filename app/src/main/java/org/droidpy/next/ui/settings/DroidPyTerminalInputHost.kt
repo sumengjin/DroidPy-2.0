@@ -32,8 +32,12 @@ class DroidPyTerminalInputHost(
         isFocusableInTouchMode = true
         isClickable = true
         setBackgroundColor(android.graphics.Color.TRANSPARENT)
-        terminalView.isFocusable = false
-        terminalView.isFocusableInTouchMode = false
+        // Termux's native long-press selection calls TerminalView.requestFocus()
+        // before creating its selection handles and Copy action mode. Disabling focus
+        // here makes startTextSelectionMode() return early, so long-press Copy vanishes.
+        // The host still owns the IME connection and reclaims focus on ordinary taps.
+        terminalView.isFocusable = true
+        terminalView.isFocusableInTouchMode = true
         addView(
             terminalView,
             LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
