@@ -2298,12 +2298,8 @@ def clipboard_set(text):
                     if (v.isNotEmpty()) prevPkgList.add(v)
                 }
             }
-            // Prevent baseline APT-only packages (pip + lxml) from overwriting a richer backup snapshot.
-            val hasCustomNow = currentUserPip.any { it !in aptDefaultPipSet }
-            val hadCustomBefore = prevPipList.any { it !in aptDefaultPipSet }
-            if (!canShrink && !hasCustomNow && hadCustomBefore) {
-                return false
-            }
+            // Automatic snapshots merge package sets so an empty/baseline pip inventory
+            // cannot erase a previously saved pip list; manual snapshots may shrink both lists.
             val mergedPip = if (canShrink) currentUserPip else (prevPipList + currentUserPip).distinct().sorted()
             val mergedPkg = if (canShrink) currentUserPkg else (prevPkgList + currentUserPkg).distinct().sorted()
             val manifest = JSONObject()
@@ -2522,7 +2518,9 @@ def clipboard_set(text):
                     val pkgInventory = collectInstalledPkgInventory()
                     val pkgList = pkgInventory.names
                     val pkgArr = JSONArray(pkgList)
-                    if (hasPython && pipList.isNotEmpty()) {
+                    if (hasPython && pipInventory.complete && pkgInventory.complete) {
+                        // Save even when the user has no pip-only packages: native Termux
+                        // packages are part of the same durable snapshot.
                         savePackageBackupSnapshot(pipInventory, pkgInventory)
                     }
 
