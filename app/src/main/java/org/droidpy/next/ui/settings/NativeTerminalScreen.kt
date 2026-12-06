@@ -913,26 +913,22 @@ fun NativeTerminalScreen(
                 terminalViewReady = true
                 status = runningLabel
 
-                // First-use Python setup runs inside this visible interactive PTY.
-                // Do not open a separate setup window or stream it through a side channel.
+                // Verify Python + pip on every new terminal session. A marker alone
+                // is not proof that a previous install completed or that pip still works.
                 val pythonMarker = java.io.File(context.filesDir, "usr/var/lib/droidpy/python-initialized")
-                if (!pythonMarker.isFile) {
-                    // First use automatically installs the embedded interpreter and pip.
-                    // The marker is written only after both version probes succeed, so an
-                    // interrupted or failed setup is retried the next time the terminal opens.
-                    val command = "echo '[DroidPy] 首次初始化 Python 與 pip…' && pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\" && echo '[DroidPy] Python 與 pip 初始化完成。'"
-                    val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
-                    activeSession.write(bytes, 0, bytes.size)
-                }
+                val setupCheck = java.io.File(context.filesDir, "usr/var/lib/droidpy/python-setup-check")
+                setupCheck.delete()
+                val command = "mkdir -p \"\$PREFIX/var/lib/droidpy\" && if python -m pip --version >/dev/null 2>&1; then touch \"\$PREFIX/var/lib/droidpy/python-initialized\" && echo '[DroidPy] Python 與 pip 已就緒。'; else echo '[DroidPy] 首次初始化 Python 與 pip…' && pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && touch \"\$PREFIX/var/lib/droidpy/python-initialized\" && echo '[DroidPy] Python 與 pip 初始化完成。'; fi && touch \"\$PREFIX/var/lib/droidpy/python-setup-check\""
+                val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
+                activeSession.write(bytes, 0, bytes.size)
 
-                // Wait for first-use setup to finish before comparing the installed
-                // package inventory with its last automatic backup.
+                // Wait for the check/repair command to finish before checking package backups.
                 var setupWaitSeconds = 0
-                while (!pythonMarker.isFile && activeSession.getPid() > 0 && setupWaitSeconds < 600) {
+                while (!setupCheck.isFile && activeSession.getPid() > 0 && setupWaitSeconds < 600) {
                     delay(1000)
                     setupWaitSeconds++
                 }
-                if (pythonMarker.isFile && activeSession.getPid() > 0) {
+                if (setupCheck.isFile && pythonMarker.isFile && activeSession.getPid() > 0) {
                     try {
                         val backup = fetchPackageBackupStatus(endpoint, token)
                         val missingPip = backup.optJSONArray("missingPipPackages")?.length() ?: 0
