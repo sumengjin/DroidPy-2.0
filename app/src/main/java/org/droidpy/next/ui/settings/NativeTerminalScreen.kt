@@ -741,12 +741,11 @@ fun NativeTerminalScreen(
         val terminalView = terminalViewRef.value
         terminalView?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         activeSession?.getEmulator()?.mColors?.mCurrentColors?.let { colors ->
-            // Keep the terminal palette visually consistent with the active DroidPy theme.
-            // Flatten ANSI palette colors as well as the default foreground so package
-            // managers and shell tools cannot unexpectedly switch the text to neon colors.
-            for (index in 0 until minOf(colors.size, TextStyle.NUM_INDEXED_COLORS)) {
-                colors[index] = terminalForeground.toArgb()
-            }
+            // Keep ordinary terminal text aligned with the active DroidPy theme,
+            // but preserve Termux's ANSI palette. Programs such as Python scripts
+            // rely on indexed ANSI colors (including bright 90-97 colors) for
+            // rainbow output, syntax highlighting and status indicators.
+            // Flattening every indexed color here silently disabled all ANSI colors.
             colors[TextStyle.COLOR_INDEX_BACKGROUND] = android.graphics.Color.TRANSPARENT
             colors[TextStyle.COLOR_INDEX_FOREGROUND] = terminalForeground.toArgb()
         }
