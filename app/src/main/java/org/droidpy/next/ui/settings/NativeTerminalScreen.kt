@@ -223,6 +223,22 @@ private suspend fun writeDiagnosticArchive(
 
 
 
+private suspend fun fetchPythonHealth(endpoint: String, token: String): JSONObject = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/health").openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 10000
+        readTimeout = 30000
+        setRequestProperty("X-DroidPy-Token", token)
+    }
+    try {
+        val code = connection.responseCode
+        if (code !in 200..299) error("檢查 Python 環境失敗（HTTP $code）")
+        JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+    } finally {
+        connection.disconnect()
+    }
+}
+
 private suspend fun fetchPackageBackupStatus(endpoint: String, token: String): JSONObject = withContext(Dispatchers.IO) {
     val connection = (URL(endpoint.trimEnd('/') + "/backup/status").openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
@@ -750,6 +766,9 @@ fun NativeTerminalScreen(
         else terminalCommandStartedAtMs?.let { terminalCommandElapsedMs } ?: terminalCommandDurationMs
     var errorText by remember(bridge) { mutableStateOf<String?>(null) }
     var showLogsDialog by remember { mutableStateOf(false) }
+    var showPythonInitializeDialog by remember { mutableStateOf(false) }
+    var pythonInitializeBusy by remember { mutableStateOf(false) }
+    var pythonInitializeResult by remember { mutableStateOf("") }
     var showBackupRestoreDialog by remember { mutableStateOf(false) }
     var backupRestoreDescription by remember { mutableStateOf("") }
     var backupRestoreBusy by remember { mutableStateOf(false) }
@@ -935,39 +954,13 @@ fun NativeTerminalScreen(
                 terminalViewReady = true
                 status = runningLabel
 
-                // Verify Python + pip on every new terminal session. A marker alone
-                // is not proof that a previous install completed or that pip still works.
-                val pythonMarker = java.io.File(context.filesDir, "usr/var/lib/droidpy/python-initialized")
-                val setupCheck = java.io.File(context.filesDir, "usr/var/lib/droidpy/python-setup-check")
-                // Hide the bootstrap command and all package-manager chatter from the
-                // visible terminal. Only the compact Python connection indicator reports readiness.
+                // Do not silently install Python during app startup. Ask once the user
+                // reaches the terminal; this avoids surprise network use and lets them defer setup.
                 pythonConnected = false
-                pythonMarker.delete()
-                setupCheck.delete()
-                activeSession.write("stty -echo\n")
-                delay(80)
-                val command = "mkdir -p \"\$PREFIX/var/lib/droidpy\"; if python -m pip --version >/dev/null 2>&1; then touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; else pkg update -y >/dev/null 2>&1 && pkg install -y python python-pip >/dev/null 2>&1 && python --version >/dev/null 2>&1 && python -m pip --version >/dev/null 2>&1 && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; fi; touch \"\$PREFIX/var/lib/droidpy/python-setup-check\"; stty echo"
-                val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
-                activeSession.write(bytes, 0, bytes.size)
-
-                // Wait for the check/repair command to finish before checking package backups.
-                var setupWaitSeconds = 0
-                while (!setupCheck.isFile && activeSession.getPid() > 0 && setupWaitSeconds < 600) {
-                    delay(1000)
-                    setupWaitSeconds++
-                }
-                pythonConnected = setupCheck.isFile && pythonMarker.isFile && activeSession.getPid() > 0
-                // The short echo-suppression command itself is echoed once before stty
-                // takes effect. Clear that bootstrap-only transcript from the fresh session.
-                activeSession.getEmulator()?.let { emulator ->
-                    val clearBootstrap = "\u001b[3J\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
-                    emulator.append(clearBootstrap, clearBootstrap.size)
-                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
-                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
-                    terminalViewRef.value?.onScreenUpdated()
-                }
-                if (pythonConnected) {
-                    try {
+                try {
+                    val health = fetchPythonHealth(endpoint, token)
+                    pythonConnected = health.optBoolean("hasPython") && activeSession.getPid() > 0
+                    if (pythonConnected) {
                         val backup = fetchPackageBackupStatus(endpoint, token)
                         val missingPip = backup.optJSONArray("missingPipPackages")?.length() ?: 0
                         val missingPkg = backup.optJSONArray("missingPkgPackages")?.length() ?: 0
@@ -982,15 +975,16 @@ fun NativeTerminalScreen(
                             }
                             showBackupRestoreDialog = true
                         }
-                        // Refresh the automatic snapshot only when there is no
-                        // missing-package recovery to preserve. Never overwrite a
-                        // richer backup before the user has a chance to restore it.
                         if (inventoriesComplete && !(backup.optBoolean("hasBackup") && missingPip + missingPkg > 0)) {
-                            savePackageBackupSnapshot(endpoint, token)
+                            runCatching { savePackageBackupSnapshot(endpoint, token) }
                         }
-                    } catch (error: Exception) {
-                        android.util.Log.w("DroidPyBackup", "Unable to check package backup status", error)
+                    } else {
+                        showPythonInitializeDialog = true
                     }
+                } catch (error: Exception) {
+                    pythonConnected = false
+                    pythonInitializeResult = error.message ?: "無法檢查 Python 環境"
+                    showPythonInitializeDialog = true
                 }
                 break
             }
@@ -1429,6 +1423,93 @@ fun NativeTerminalScreen(
                     }) { Text("清除") }
                     TextButton(onClick = { showLogsDialog = false }) { Text("關閉") }
                 }
+            }
+        )
+    }
+
+    if (showPythonInitializeDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!pythonInitializeBusy) showPythonInitializeDialog = false },
+            title = { Text("初始化 Python 環境") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("DroidPy 尚未完成 Python 與 pip 初始化。首次執行 Python 程式前需要下載並安裝執行環境。")
+                    if (pythonInitializeResult.isNotBlank()) {
+                        Text(pythonInitializeResult, color = MaterialTheme.colorScheme.error)
+                    }
+                    if (pythonInitializeBusy) Text("正在初始化 Python 與 pip，請稍候…")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !pythonInitializeBusy,
+                    onClick = {
+                        val active = session
+                        if (active == null || active.getPid() <= 0) {
+                            pythonInitializeResult = "終端機尚未就緒，請稍後再試。"
+                            return@TextButton
+                        }
+                        pythonInitializeBusy = true
+                        pythonInitializeResult = ""
+                        scope.launch {
+                            val pythonMarker = File(context.filesDir, "usr/var/lib/droidpy/python-initialized")
+                            val setupCheck = File(context.filesDir, "usr/var/lib/droidpy/python-setup-check")
+                            try {
+                                pythonMarker.delete()
+                                setupCheck.delete()
+                                active.write("stty -echo\n")
+                                delay(80)
+                                val command = "mkdir -p \"\$PREFIX/var/lib/droidpy\"; if python -m pip --version >/dev/null 2>&1; then touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; else pkg update -y >/dev/null 2>&1 && pkg install -y python python-pip >/dev/null 2>&1 && python --version >/dev/null 2>&1 && python -m pip --version >/dev/null 2>&1 && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; fi; touch \"\$PREFIX/var/lib/droidpy/python-setup-check\"; stty echo"
+                                val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
+                                active.write(bytes, 0, bytes.size)
+                                var waited = 0
+                                while (!setupCheck.isFile && active.getPid() > 0 && waited < 600) {
+                                    delay(1000)
+                                    waited++
+                                }
+                                active.getEmulator()?.let { emulator ->
+                                    val clear = "\u001b[3J\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
+                                    emulator.append(clear, clear.size)
+                                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
+                                    terminalViewRef.value?.onScreenUpdated()
+                                }
+                                pythonConnected = setupCheck.isFile && pythonMarker.isFile && active.getPid() > 0
+                                if (!pythonConnected) {
+                                    error("初始化未完成。請檢查網路連線後重新嘗試。")
+                                }
+                                showPythonInitializeDialog = false
+                                val backup = fetchPackageBackupStatus(endpoint, token)
+                                val missingPip = backup.optJSONArray("missingPipPackages")?.length() ?: 0
+                                val missingPkg = backup.optJSONArray("missingPkgPackages")?.length() ?: 0
+                                val inventoriesComplete = backup.optBoolean("pipInventoryComplete") &&
+                                    backup.optBoolean("pkgInventoryComplete")
+                                if (backup.optBoolean("hasBackup") && inventoriesComplete && missingPip + missingPkg > 0) {
+                                    backupRestoreDescription = buildString {
+                                        append("偵測到先前自動備份的套件。")
+                                        if (missingPip > 0) append("\n缺少 Python／pip 套件：").append(missingPip).append(" 項")
+                                        if (missingPkg > 0) append("\n缺少 Termux 系統套件：").append(missingPkg).append(" 項")
+                                        append("\n\n是否立即恢復？現有套件和使用者檔案不會被清除。")
+                                    }
+                                    showBackupRestoreDialog = true
+                                } else if (inventoriesComplete) {
+                                    savePackageBackupSnapshot(endpoint, token)
+                                }
+                            } catch (error: Exception) {
+                                pythonInitializeResult = error.message ?: "初始化失敗"
+                                pythonConnected = false
+                            } finally {
+                                pythonInitializeBusy = false
+                            }
+                        }
+                    }
+                ) { Text("開始初始化") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !pythonInitializeBusy,
+                    onClick = { showPythonInitializeDialog = false }
+                ) { Text("稍後") }
             }
         )
     }
