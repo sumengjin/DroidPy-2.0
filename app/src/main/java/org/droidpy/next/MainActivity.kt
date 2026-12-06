@@ -1370,6 +1370,7 @@ private fun WorkspaceFoundation(
                             onRunOrStopScript = onRunOrStopScript,
                             onPauseOrResumeScript = onPauseOrResumeScript,
                             showExecutionControls = false,
+                            onClearOutput = { terminal = "" },
                             modifier = Modifier.fillMaxSize()
                         )
                         }
@@ -2411,6 +2412,7 @@ private fun RuntimeTerminalPane(
     isScriptPaused: Boolean = false,
     onRunOrStopScript: () -> Unit = {},
     onPauseOrResumeScript: () -> Unit = {},
+    onClearOutput: () -> Unit = {},
     showExecutionControls: Boolean = true
 ) {
     if (bridge == null) {
@@ -2440,6 +2442,7 @@ private fun RuntimeTerminalPane(
             isScriptPaused = isScriptPaused,
             onRunOrStopScript = onRunOrStopScript,
             onPauseOrResumeScript = onPauseOrResumeScript,
+            onClearOutput = onClearOutput,
             showExecutionControls = showExecutionControls
         )
     }
