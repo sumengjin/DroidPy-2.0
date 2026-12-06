@@ -223,17 +223,29 @@ internal class NativeDreamWorldLayer {
             val erosion = 0.92f + 0.08f * sin(z * 2.3f + x * 0.71f + seed * 3f)
             return floatArrayOf(x, baseY + height * envelope * ridge * rough * depthProfile * erosion, z)
         }
-        fun faceShade(a: FloatArray, b: FloatArray, c: FloatArray, variation: Float): Float {
-            val ux = b[0] - a[0]; val uy = b[1] - a[1]; val uz = b[2] - a[2]
-            val vx = c[0] - a[0]; val vy = c[1] - a[1]; val vz = c[2] - a[2]
-            var nx = uy * vz - uz * vy
-            var ny = uz * vx - ux * vz
-            var nz = ux * vy - uy * vx
-            val length = kotlin.math.sqrt(nx*nx + ny*ny + nz*nz).coerceAtLeast(0.0001f)
+        fun smoothShade(ix: Int, iz: Int): Float {
+            val left = point((ix - 1).coerceAtLeast(0), iz)
+            val right = point((ix + 1).coerceAtMost(xSteps), iz)
+            val near = point(ix, (iz - 1).coerceAtLeast(0))
+            val far = point(ix, (iz + 1).coerceAtMost(zSteps))
+            val spanX = ((right[0] - left[0]).coerceAtLeast(0.0001f))
+            val spanZ = ((far[2] - near[2]).coerceAtLeast(0.0001f))
+            val slopeX = (right[1] - left[1]) / spanX
+            val slopeZ = (far[1] - near[1]) / spanZ
+            var nx = -slopeX
+            var ny = 1f
+            var nz = -slopeZ
+            val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.0001f)
             nx /= length; ny /= length; nz /= length
-            if (ny < 0f) { nx = -nx; ny = -ny; nz = -nz }
-            val directional = (nx * -0.48f + ny * 0.78f + nz * 0.40f).coerceIn(0f, 1f)
-            return (0.70f + directional * 0.27f + variation * 0.35f).coerceIn(0.66f, 1.02f)
+            val diffuse = (nx * -0.48f + ny * 0.78f + nz * 0.40f).coerceAtLeast(0f)
+            val broadShade = 0.66f + diffuse * 0.34f
+            val softVariation = 0.012f * sin(ix * 0.13f + iz * 0.09f + seed)
+            return (broadShade + softVariation).coerceIn(0.62f, 1.02f)
+        }
+        fun colorAt(ix: Int, iz: Int): FloatArray {
+            val shade = smoothShade(ix, iz)
+            val depthTint = 0.965f + 0.035f * sin(iz.toFloat() / zSteps * Math.PI.toFloat())
+            return floatArrayOf(red * shade, green * shade, blue * shade * depthTint)
         }
         for (ix in 0 until xSteps) {
             for (iz in 0 until zSteps) {
@@ -241,15 +253,12 @@ internal class NativeDreamWorldLayer {
                 val b = point(ix + 1, iz)
                 val d = point(ix, iz + 1)
                 val e = point(ix + 1, iz + 1)
-                val cool = 0.94f + 0.06f * sin(iz * 0.31f + seed)
-                val variationA = 0.018f * sin(ix * 0.37f + iz * 0.23f + seed)
-                val variationB = 0.018f * cos(ix * 0.29f - iz * 0.31f + seed)
-                val shadeA = faceShade(a, b, e, variationA)
-                val shadeB = faceShade(a, e, d, variationB)
-                tri(a[0],a[1],a[2], b[0],b[1],b[2], e[0],e[1],e[2],
-                    red*shadeA,green*shadeA,blue*cool*shadeA,0f)
-                tri(a[0],a[1],a[2], e[0],e[1],e[2], d[0],d[1],d[2],
-                    red*shadeB,green*shadeB,blue*cool*shadeB,0f)
+                val ca = colorAt(ix, iz)
+                val cb = colorAt(ix + 1, iz)
+                val cd = colorAt(ix, iz + 1)
+                val ce = colorAt(ix + 1, iz + 1)
+                triColored(a, ca, b, cb, e, ce, 0f)
+                triColored(a, ca, e, ce, d, cd, 0f)
             }
         }
     }
@@ -288,11 +297,25 @@ internal class NativeDreamWorldLayer {
                 val q10 = point(p0, a1)
                 val q01 = point(p1, a0)
                 val q11 = point(p1, a1)
-                val light = (0.94f + 0.045f * cos(a0 - 0.65f) * cos(p0)).coerceIn(0.86f, 1.0f)
-                tri(q00[0],q00[1],q00[2],q10[0],q10[1],q10[2],q01[0],q01[1],q01[2],
-                    r*light,g*light,b*light,windAmount)
-                tri(q10[0],q10[1],q10[2],q11[0],q11[1],q11[2],q01[0],q01[1],q01[2],
-                    r*light*1.015f,g*light*1.015f,b*light*1.015f,windAmount)
+                fun shade(p: Float, a: Float): Float {
+                    val nx = cos(p) * cos(a) / rx.coerceAtLeast(0.001f)
+                    val ny = sin(p) / ry.coerceAtLeast(0.001f)
+                    val nz = cos(p) * sin(a) / rz.coerceAtLeast(0.001f)
+                    val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.0001f)
+                    val diffuse = ((nx / length) * -0.48f + (ny / length) * 0.78f +
+                        (nz / length) * 0.40f).coerceAtLeast(0f)
+                    return 0.68f + diffuse * 0.32f
+                }
+                val c00 = shade(p0, a0)
+                val c10 = shade(p0, a1)
+                val c01 = shade(p1, a0)
+                val c11 = shade(p1, a1)
+                triColored(q00, floatArrayOf(r*c00,g*c00,b*c00),
+                    q10, floatArrayOf(r*c10,g*c10,b*c10),
+                    q01, floatArrayOf(r*c01,g*c01,b*c01), windAmount)
+                triColored(q10, floatArrayOf(r*c10,g*c10,b*c10),
+                    q11, floatArrayOf(r*c11,g*c11,b*c11),
+                    q01, floatArrayOf(r*c01,g*c01,b*c01), windAmount)
             }
         }
     }
@@ -301,6 +324,17 @@ internal class NativeDreamWorldLayer {
                      r: Float, g: Float, b: Float, w: Float) {
         tri(x0,y,z0,x1,y,z0,x1,y,z1,r,g,b,w)
         tri(x0,y,z0,x1,y,z1,x0,y,z1,r*1.08f,g*1.08f,b*1.08f,w)
+    }
+
+    private fun triColored(
+        a: FloatArray, ca: FloatArray,
+        b: FloatArray, cb: FloatArray,
+        c: FloatArray, cc: FloatArray,
+        w: Float
+    ) {
+        vertices.add(Vertex(a[0],a[1],a[2],ca[0],ca[1],ca[2],w))
+        vertices.add(Vertex(b[0],b[1],b[2],cb[0],cb[1],cb[2],w))
+        vertices.add(Vertex(c[0],c[1],c[2],cc[0],cc[1],cc[2],w))
     }
 
     private fun tri(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float,
