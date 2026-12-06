@@ -1199,19 +1199,21 @@ fun NativeTerminalScreen(
             Box(
                 modifier = Modifier.fillMaxWidth().weight(1f)
                     .heightIn(min = 0.dp)
-                    .padding(horizontal = 3.dp, vertical = 0.dp)
+                    .padding(horizontal = 3.dp)
                     .clipToBounds()
             ) {
-                // Keep the native VT host measured for PTY sizing and keyboard input, but hide
-                // its fixed-cell Canvas. Compose renders the transcript with proportional text.
+                // Render through Termux's own VT cell renderer. Do not flatten the
+                // terminal grid into Android TextView text: proportional layout wraps
+                // package-manager output and makes terminal columns look space-padded.
                 AndroidView(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize()
+                        .alpha(if (terminalViewReady && session?.getPid()?.let { it > 0 } == true) 1f else 0f),
                     factory = { viewContext ->
                         val terminalView = TerminalView(viewContext, null).apply {
                             setTerminalViewClient(viewClient)
                             setTextSize(terminalTextSizePx)
+                            setTypeface(terminalTypeface)
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                            alpha = 0f
                             isClickable = true
                         }
                         val host = DroidPyTerminalInputHost(
@@ -1231,111 +1233,16 @@ fun NativeTerminalScreen(
                         terminalInputHostRef.value = host
                         host.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         host.terminalView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        host.terminalView.alpha = 0f
+                        host.terminalView.setTextSize(terminalTextSizePx)
+                        host.terminalView.setTypeface(terminalTypeface)
                         session?.let { active ->
                             if (host.terminalView.mTermSession !== active) host.terminalView.attachSession(active)
                         }
                     }
                 )
-                // Blank-area taps still open the keyboard; selectable text receives long presses directly.
-                Box(
-                    Modifier.fillMaxSize().clickable {
-                        val host = terminalInputHostRef.value
-                        host?.post {
-                            host.requestFocus()
-                            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                            imm.restartInput(host)
-                            imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
-                        }
-                    }
-                )
-                Column(
-                    modifier = Modifier.fillMaxSize()
-                        .clipToBounds()
-                        .verticalScroll(transcriptScrollState)
-                        .padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 48.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (terminalTranscript.isBlank() && packageOutput.isBlank()) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                "執行 Python 程式後，輸出也會顯示在這裡。",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    } else {
-                        val transcriptTextColor = MaterialTheme.colorScheme.onBackground.toArgb()
-                        Box(
-                            modifier = Modifier.fillMaxWidth()
-                                .horizontalScroll(transcriptHorizontalScrollState)
-                                .clipToBounds()
-                        ) {
-                        AndroidView(
-                            // Measure the full transcript height inside the vertical scroll container.
-                            // AndroidView's default view sizing can otherwise stop at the viewport
-                            // height and let the final lines draw beyond the visible bottom edge.
-                            modifier = Modifier.wrapContentWidth(unbounded = true)
-                                // Keep the native transcript's vertical measurement bounded by
-                                // the scroll container; only horizontal measurement is unbounded
-                                // so long terminal lines remain horizontally scrollable.
-                                .wrapContentHeight(unbounded = true)
-                                .clipToBounds(),
-                            factory = { viewContext ->
-                                TextView(viewContext).apply {
-                                    setTextIsSelectable(true)
-                                    isLongClickable = true
-                                    // A normal tap on transcript text must still return focus to
-                                    // the PTY IME host. Long-press remains owned by TextView's
-                                    // native selection/action-mode implementation.
-                                    setOnClickListener {
-                                        val host = terminalInputHostRef.value ?: return@setOnClickListener
-                                        host.post {
-                                            host.requestFocus()
-                                            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                                            imm.restartInput(host)
-                                            imm.showSoftInput(host, InputMethodManager.SHOW_IMPLICIT)
-                                        }
-                                    }
-                                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                    setTextColor(transcriptTextColor)
-                                    textSize = 13f
-                                    typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                                    includeFontPadding = false
-                                    setLineSpacing(6.5f * resources.displayMetrics.scaledDensity, 1f)
-                                    // Preserve terminal-style long lines; the two-axis transcript
-                                    // viewport provides independent horizontal and vertical scrolling.
-                                    setHorizontallyScrolling(true)
-                                    setPadding(0, 0, 0, 0)
-                                }
-                            },
-                            update = { textView ->
-                                textView.setTextColor(transcriptTextColor)
-                                val nextText = terminalStyledTranscript.toNativeSelectableText()
-                                val mustClearSelection = textView.tag != terminalClearGeneration
-                                if (mustClearSelection ||
-                                    (textView.text.toString() != nextText.toString() && !textView.hasSelection())) {
-                                    // Streaming normally preserves an active selection. An
-                                    // explicit clear must always discard stale selected text.
-                                    textView.text = nextText
-                                    textView.tag = terminalClearGeneration
-                                }
-                            }
-                        )
-                        }
-                    }
-                    if (packageOutput.isNotBlank()) {
-                        Text("[套件管理]\\n${cleanTerminalDisplayText(packageOutput).replace(Regex("(?m)^\\s*\\[DroidPy] ?"), "")}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontFamily = terminalCodeFontFamily,
-                            fontSize = 12.sp, lineHeight = 18.sp, softWrap = true)
-                    }
-                }
+            }
 
-            // Session creation stays attached to the native host even though its Canvas is hidden.
+            // Create the PTY only after the native Termux view is attached.
             LaunchedEffect(bridge, terminalViewRef.value) {
                 val terminalView = terminalViewRef.value ?: return@LaunchedEffect
                 val active = session
