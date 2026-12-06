@@ -668,6 +668,14 @@ fun NativeTerminalScreen(
     var nativePromptExitCode by remember(terminalHost) { mutableStateOf(-1) }
     var terminalCommandDurationMs by remember { mutableStateOf<Long?>(null) }
     var terminalCommandElapsedMs by remember { mutableStateOf(0L) }
+    // Start the terminal activity clock on either user input or fresh PTY output.
+    // Do not reset an active clock; the shell prompt marker closes the current interval.
+    fun startTerminalActivityTimer() {
+        if (scriptStartedAtMs == null && terminalCommandStartedAtMs == null) {
+            terminalCommandStartedAtMs = SystemClock.elapsedRealtime()
+            terminalCommandDurationMs = null
+        }
+    }
     LaunchedEffect(terminalCommandStartedAtMs) {
         val startedAt = terminalCommandStartedAtMs ?: return@LaunchedEffect
         while (true) {
@@ -759,6 +767,11 @@ fun NativeTerminalScreen(
                         }
                         if (delta.isNotBlank()) terminalHost.logDiagnostic("InitOutput", redactDiagnosticText(delta.takeLast(4000)))
                     }
+                    if (updatedTranscript != terminalTranscript) {
+                        // Output is activity too: commands, interactive programs and
+                        // background PTY output must all activate the toolbar timer.
+                        startTerminalActivityTimer()
+                    }
                     terminalTranscript = updatedTranscript
                     terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
                 }
@@ -846,6 +859,8 @@ fun NativeTerminalScreen(
             override fun readShiftKey(): Boolean = false
             override fun readFnKey(): Boolean = false
             override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean {
+                // Any typed character is terminal activity, even before Enter is pressed.
+                startTerminalActivityTimer()
                 // While Python is running, hardware-keyboard input belongs to its PTY, not the shell PTY.
                 if (scriptRunningState.value) {
                     val input = String(Character.toChars(codePoint))
@@ -853,8 +868,7 @@ fun NativeTerminalScreen(
                 }
                 // Enter submits an interactive shell command; the prompt marker ends its timer.
                 if (codePoint == 10 || codePoint == 13) {
-                    terminalCommandStartedAtMs = SystemClock.elapsedRealtime()
-                    terminalCommandDurationMs = null
+                    startTerminalActivityTimer()
                 }
                 return false
             }
