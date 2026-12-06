@@ -1,6 +1,8 @@
 package org.droidpy.next.ui.settings
 
-internal val nativePackageCategories = listOf("all", "crawler", "data", "media", "web", "automation", "dev", "system")
+import org.droidpy.next.BuildConfig
+
+internal val nativePackageCategories = listOf("all", "crawler", "data", "media", "web", "automation", "dev", "database", "document", "security", "system")
 
 data class NativeCatalogPackage(
     val id: String,
@@ -61,6 +63,49 @@ internal val nativePackageCatalog = listOf(
     NativeCatalogPackage("typer", "typer", "dev", "advanced", "用 Python 型別提示快速建立命令列工具", "純 Python；適合建立 CLI 小工具", listOf("cli", "command line"), "pip", "typer", "python -c 'import typer; print(typer.__version__)'"),
     NativeCatalogPackage("loguru", "loguru", "dev", "popular", "簡化日誌輸出、輪替與錯誤追蹤", "純 Python；可直接測試終端日誌", listOf("logging", "logger", "log"), "pip", "loguru", "python -c 'from loguru import logger; logger.info(\"DroidPy log test\")'"),
     NativeCatalogPackage("schedule", "schedule", "automation", "popular", "以簡單語法安排週期性 Python 任務", "純 Python；適合測試排程工作", listOf("scheduler", "cron", "timer", "job"), "pip", "schedule", "python -c 'import schedule; print(schedule.every(5).seconds)'"),
+    NativeCatalogPackage("scrapy", "scrapy", "crawler", "advanced", "完整爬蟲框架，包含排程、下載器、中介層與 Item Pipeline", "依賴 Twisted 等套件；Beta 用於檢查 Android 相容性，安裝可能受平台限制", listOf("spider", "crawler framework", "pipeline"), "pip", "scrapy", "python -c 'import scrapy; print(scrapy.__version__)'"),
+    NativeCatalogPackage("cssselect", "cssselect", "crawler", "advanced", "將 CSS 選擇器轉換為 XPath，供 lxml／Parsel 使用", "純 Python；建議搭配 python-lxml 測試", listOf("css selector", "xpath"), "pip", "cssselect", "python -c 'import cssselect; print(cssselect.__version__)'"),
+    NativeCatalogPackage("tldextract", "tldextract", "crawler", "advanced", "解析網址的網域、子網域與公開後綴", "純 Python；第一次使用可能需要下載 Public Suffix List", listOf("domain", "public suffix", "url"), "pip", "tldextract", "python -c 'import tldextract; print(tldextract.extract("https://www.example.com"))'"),
+    NativeCatalogPackage("cloudscraper", "cloudscraper", "crawler", "advanced", "基於 Requests 的 Cloudflare 相容請求測試工具", "純 Python；不保證能繞過網站防護，僅用於合法測試", listOf("cloudflare", "requests", "anti bot"), "pip", "cloudscraper", "python -c 'import cloudscraper; print(cloudscraper.__version__)'"),
+    NativeCatalogPackage("brotli", "Brotli", "crawler", "advanced", "Brotli 壓縮與解壓縮，常見於 HTTP 回應內容", "包含原生擴充；用來測試 ARM64 wheel 相容性", listOf("compression", "br", "http"), "pip", "Brotli", "python -c 'import brotli; x=brotli.compress(b"DroidPy"); print(brotli.decompress(x))'"),
+    NativeCatalogPackage("charset-normalizer", "charset-normalizer", "crawler", "advanced", "偵測文字編碼，協助處理不同語系網頁", "純 Python；Requests 常見相依套件", listOf("encoding", "charset", "unicode"), "pip", "charset-normalizer", "python -c 'from charset_normalizer import from_bytes; print(from_bytes("繁體中文".encode()).best().encoding)'"),
+    NativeCatalogPackage("trafilatura", "trafilatura", "crawler", "advanced", "從網頁抽取主要文章、標題與正文，適合 Frostwork 內容擷取測試", "含多項解析相依套件；Beta 用於驗證相依性", listOf("article extraction", "readability", "content"), "pip", "trafilatura", "python -c 'import trafilatura; print(trafilatura.__version__)'"),
+    NativeCatalogPackage("pyquery", "pyquery", "crawler", "advanced", "以類似 jQuery 的語法查詢 HTML 文件", "依賴 lxml；建議先安裝 python-lxml", listOf("jquery", "html", "css"), "pip", "pyquery", "python -c 'from pyquery import PyQuery; print(PyQuery("<h1>OK</h1>")("h1").text())'"),
+    NativeCatalogPackage("requests-toolbelt", "requests-toolbelt", "crawler", "advanced", "擴充 Requests 的 Multipart、SSL 與傳輸工具", "純 Python；適合測試上傳與串流請求", listOf("requests", "multipart", "upload"), "pip", "requests-toolbelt", "python -c 'import requests_toolbelt; print(requests_toolbelt.__version__)'"),
+    NativeCatalogPackage("selectolax", "selectolax", "crawler", "advanced", "高速 HTML5／Lexbor 解析器，供大型網頁抽取測試", "含原生擴充；重點測試 ARM64／Python ABI wheel", listOf("html parser", "lexbor", "fast parser"), "pip", "selectolax", "python -c 'from selectolax.parser import HTMLParser; print(HTMLParser("<title>OK</title>").title.text())'"),
+    NativeCatalogPackage("dnspython", "dnspython", "crawler", "advanced", "DNS 查詢、解析與網域診斷工具", "純 Python；適合網路工具與爬蟲診斷", listOf("dns", "domain", "resolver"), "pip", "dnspython", "python -c 'import dns; print(dns.__version__)'"),
+    NativeCatalogPackage("sqlalchemy", "sqlalchemy", "database", "advanced", "Python SQL ORM 與資料庫連線層", "核心可用純 Python；部分加速元件含原生擴充", listOf("orm", "sql", "database"), "pip", "sqlalchemy", "python -c 'import sqlalchemy; print(sqlalchemy.__version__)'"),
+    NativeCatalogPackage("aiosqlite", "aiosqlite", "database", "advanced", "以 asyncio 非同步方式操作 SQLite 資料庫", "純 Python；適合非同步資料管線", listOf("sqlite", "async database"), "pip", "aiosqlite", "python -c 'import aiosqlite; print(aiosqlite.__version__)'"),
+    NativeCatalogPackage("peewee", "peewee", "database", "advanced", "輕量 ORM，支援 SQLite 等資料庫", "核心含 C 擴充選項；可測試純 Python 安裝", listOf("orm", "sqlite", "model"), "pip", "peewee", "python -c 'import peewee; print(peewee.__version__)'"),
+    NativeCatalogPackage("tinydb", "tinydb", "database", "advanced", "純 Python JSON 文件型資料庫，適合小型專案", "純 Python；可離線測試 CRUD", listOf("json database", "document db"), "pip", "tinydb", "python -c 'from tinydb import TinyDB; import tempfile; d=TinyDB(tempfile.mktemp()); d.insert({"ok": True}); print(d.all())'"),
+    NativeCatalogPackage("duckdb", "duckdb", "database", "advanced", "內嵌式分析資料庫，可直接查詢 CSV／Parquet", "原生 ARM64 wheel 相容性測試項目", listOf("analytics", "sql", "parquet"), "pip", "duckdb", "python -c 'import duckdb; print(duckdb.sql("select 42").fetchall())'"),
+    NativeCatalogPackage("cryptography", "cryptography", "security", "advanced", "TLS、雜湊、憑證與加密基礎函式庫", "含原生 Rust／OpenSSL 相依；Beta 重要相容性測試項目", listOf("ssl", "tls", "openssl", "encryption"), "pip", "cryptography", "python -c 'import cryptography; print(cryptography.__version__)'"),
+    NativeCatalogPackage("pycryptodome", "pycryptodome", "security", "advanced", "常見對稱／非對稱加密與雜湊演算法實作", "含原生 C 擴充；測試 ARM64 wheel 或 Termux 相容性", listOf("crypto", "aes", "rsa", "hash"), "pip", "pycryptodome", "python -c 'from Crypto.Hash import SHA256; print(SHA256.new(b"DroidPy").hexdigest())'"),
+    NativeCatalogPackage("paramiko", "paramiko", "security", "advanced", "SSHv2 用戶端，可用於自動化遠端管理", "依賴 cryptography、bcrypt 等套件；適合相依性測試", listOf("ssh", "sftp", "remote"), "pip", "paramiko", "python -c 'import paramiko; print(paramiko.__version__)'"),
+    NativeCatalogPackage("bcrypt", "bcrypt", "security", "advanced", "安全密碼雜湊函式庫", "含原生 Rust 擴充；用來驗證平台 wheel 相容性", listOf("password hash", "hashing"), "pip", "bcrypt", "python -c 'import bcrypt; print(bcrypt.__version__)'"),
+    NativeCatalogPackage("python-docx", "python-docx", "document", "advanced", "建立、讀取與修改 Microsoft Word DOCX 文件", "純 Python；可測試文件產生流程", listOf("docx", "word", "document"), "pip", "python-docx", "python -c 'import docx; print(docx.__version__)'"),
+    NativeCatalogPackage("xlsxwriter", "XlsxWriter", "document", "advanced", "產生含格式、圖表與公式的 Excel XLSX 檔案", "純 Python；與 openpyxl 互補", listOf("xlsx", "excel", "spreadsheet"), "pip", "XlsxWriter", "python -c 'import xlsxwriter; print(xlsxwriter.__version__)'"),
+    NativeCatalogPackage("xlrd", "xlrd", "document", "advanced", "讀取舊式 Excel XLS 檔案", "純 Python；主要支援 XLS 格式", listOf("xls", "excel", "spreadsheet"), "pip", "xlrd", "python -c 'import xlrd; print(xlrd.__version__)'"),
+    NativeCatalogPackage("python-pptx", "python-pptx", "document", "advanced", "建立與讀取 PowerPoint PPTX 簡報", "純 Python；可測試 Office 文件處理", listOf("pptx", "powerpoint", "presentation"), "pip", "python-pptx", "python -c 'import pptx; print(pptx.__version__)'"),
+    NativeCatalogPackage("odfpy", "odfpy", "document", "advanced", "讀寫 OpenDocument ODT／ODS／ODP 文件", "純 Python；可測試開放文件格式", listOf("odf", "odt", "ods", "odp"), "pip", "odfpy", "python -c 'import odf; print("odfpy ready")'"),
+    NativeCatalogPackage("reportlab", "reportlab", "document", "advanced", "以 Python 產生 PDF 文件與報表", "含可選原生元件；適合 PDF 輸出測試", listOf("pdf", "document", "report"), "pip", "reportlab", "python -c 'import reportlab; print(reportlab.Version)'"),
+    NativeCatalogPackage("pdfplumber", "pdfplumber", "document", "advanced", "擷取 PDF 文字、表格與版面資訊", "依賴 pdfminer.six、Pillow；純 Python 為主", listOf("pdf", "extract", "table"), "pip", "pdfplumber", "python -c 'import pdfplumber; print(pdfplumber.__version__)'"),
+    NativeCatalogPackage("imageio", "imageio", "media", "advanced", "讀寫常見圖片、GIF 與影像序列", "純 Python 為主；部分格式需額外外部工具", listOf("image", "gif", "video"), "pip", "imageio", "python -c 'import imageio; print(imageio.__version__)'"),
+    NativeCatalogPackage("moviepy", "moviepy", "media", "advanced", "以 Python 編輯、剪輯與合成影片", "依賴 FFmpeg；適合與系統 ffmpeg 搭配測試", listOf("video editing", "movie", "clip"), "pip", "moviepy", "python -c 'import moviepy; print(moviepy.__version__)'"),
+    NativeCatalogPackage("ffmpeg-python", "ffmpeg-python", "media", "advanced", "以 Python 建構 FFmpeg 轉碼與濾鏡命令", "需另外安裝 Termux ffmpeg 二進位工具", listOf("ffmpeg", "video", "audio"), "pip", "ffmpeg-python", "python -c 'import ffmpeg; print("ffmpeg-python ready")'"),
+    NativeCatalogPackage("soundfile", "soundfile", "media", "advanced", "讀寫 WAV／FLAC 等音訊資料與 NumPy 陣列", "依賴原生 libsndfile；重要 ARM64 相容性測試", listOf("audio", "wav", "flac"), "pip", "soundfile", "python -c 'import soundfile; print(soundfile.__version__)'"),
+    NativeCatalogPackage("coverage", "coverage", "dev", "advanced", "統計 Python 程式碼測試覆蓋率", "純 Python／平台 wheel；可搭配 pytest", listOf("test coverage", "pytest"), "pip", "coverage", "python -c 'import coverage; print(coverage.__version__)'"),
+    NativeCatalogPackage("pytest-cov", "pytest-cov", "dev", "advanced", "在 pytest 測試中產生程式碼覆蓋率報告", "純 Python；搭配 coverage 使用", listOf("pytest", "coverage", "test"), "pip", "pytest-cov", "python -c 'import pytest_cov; print("pytest-cov ready")'"),
+    NativeCatalogPackage("flake8", "flake8", "dev", "advanced", "Python 程式碼風格與錯誤檢查工具", "純 Python；可搭配 DroidPy 編輯器測試", listOf("lint", "pep8", "style"), "pip", "flake8", "python -m flake8 --version"),
+    NativeCatalogPackage("isort", "isort", "dev", "advanced", "自動整理 Python import 匯入順序", "純 Python；適合程式碼整理", listOf("imports", "formatter", "lint"), "pip", "isort", "python -m isort --version"),
+    NativeCatalogPackage("mypy", "mypy", "dev", "advanced", "Python 靜態型別檢查工具", "含 mypyc／平台 wheel 差異；Beta 相容性測試", listOf("typing", "type checker", "static analysis"), "pip", "mypy", "python -m mypy --version"),
+    NativeCatalogPackage("pylint", "pylint", "dev", "advanced", "完整 Python 靜態分析、錯誤與品質檢查", "純 Python；相依套件較多", listOf("lint", "static analysis", "code quality"), "pip", "pylint", "python -m pylint --version"),
+    NativeCatalogPackage("pre-commit", "pre-commit", "dev", "advanced", "依設定在提交前自動執行程式碼檢查與格式化", "需 Git；部分 hook 會下載額外工具", listOf("git hooks", "lint", "automation"), "pip", "pre-commit", "python -m pre_commit --version"),
+    NativeCatalogPackage("networkx", "networkx", "data", "advanced", "圖論、網路拓撲、路徑與關係分析", "純 Python；適合 Frostwork 連結圖分析", listOf("graph", "network", "path"), "pip", "networkx", "python -c 'import networkx as nx; print(nx.shortest_path(nx.path_graph(4), 0, 3))'"),
+    NativeCatalogPackage("statsmodels", "statsmodels", "data", "advanced", "統計模型、迴歸分析與時間序列工具", "依賴 NumPy／SciPy／Pandas；原生相依性測試", listOf("statistics", "regression", "time series"), "pip", "statsmodels", "python -c 'import statsmodels; print(statsmodels.__version__)'"),
+    NativeCatalogPackage("scikit-learn", "scikit-learn", "data", "advanced", "機器學習分類、迴歸、分群與特徵處理", "依賴 NumPy／SciPy 與原生編譯；列為 Beta 高難度相容性測試", listOf("sklearn", "machine learning", "ml"), "pip", "scikit-learn", "python -c 'import sklearn; print(sklearn.__version__)'"),
+    NativeCatalogPackage("numexpr", "numexpr", "data", "advanced", "以向量化方式加速大型數值運算", "含原生 C 擴充；ARM64 wheel 測試", listOf("numpy", "expression", "performance"), "pip", "numexpr", "python -c 'import numexpr; print(numexpr.__version__)'"),
+    NativeCatalogPackage("polars", "polars", "data", "advanced", "高效能 DataFrame 與 Lazy Query 資料處理引擎", "含 Rust 原生核心；列為 Frostwork 資料管線相容性測試", listOf("dataframe", "lazy", "arrow"), "pip", "polars", "python -c 'import polars as pl; print(pl.DataFrame({"a":[1,2]}).select(pl.col("a").sum()))'"),
     NativeCatalogPackage("starlette", "starlette", "web", "advanced", "輕量 ASGI Web 框架，可與 Uvicorn 組合建立本機 API", "純 Python；適合測試本機 HTTP 服務", listOf("asgi", "web", "api"), "pip", "starlette", "python -c 'import starlette; print(starlette.__version__)'"),
     NativeCatalogPackage("click", "click", "dev", "popular", "建立帶參數、選項與子命令的命令列程式", "純 Python；適合 DroidPy CLI 腳本", listOf("cli", "command", "arguments"), "pip", "click", "python -c 'import click; print(click.__version__)'"),
     NativeCatalogPackage("colorama", "colorama", "dev", "popular", "跨平台終端機文字顏色與樣式控制", "純 Python；適合測試終端顯示效果", listOf("terminal color", "ansi", "console"), "pip", "colorama", "python -c 'import colorama; print(colorama.__version__)'"),
@@ -121,10 +166,14 @@ private fun fuzzyPackageTokenScore(queryToken: String, candidate: String): Int {
     }
 }
 
-internal fun searchNativePackageCatalog(query: String, category: String, limit: Int = 60): List<NativeCatalogPackage> {
+internal val visibleNativePackageCatalog: List<NativeCatalogPackage> =
+    if (BuildConfig.FLAVOR == "beta") nativePackageCatalog
+    else nativePackageCatalog.filter { it.tier == "popular" }
+
+internal fun searchNativePackageCatalog(query: String, category: String, limit: Int = 200): List<NativeCatalogPackage> {
     val q = normalizePackageSearchText(query)
     val queryTokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
-    return nativePackageCatalog.asSequence()
+    return visibleNativePackageCatalog.asSequence()
         .filter { category == "all" || it.category == category }
         .map { item ->
             val name = normalizePackageSearchText(item.name)
