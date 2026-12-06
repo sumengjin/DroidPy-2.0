@@ -88,12 +88,12 @@ internal class NativeMapleLeafLayer {
             }
             // Short tapered petiole, aligned with the leaf's lower axis.
             val stemHalfWidth = 0.006f * size
-            offset = putStemVertex(offset, cx, cy, -stemHalfWidth, -0.26f * size, rotZ, aspect)
-            offset = putStemVertex(offset, cx, cy, stemHalfWidth, -0.26f * size, rotZ, aspect)
-            offset = putStemVertex(offset, cx, cy, -stemHalfWidth, -0.12f * size, rotZ, aspect)
-            offset = putStemVertex(offset, cx, cy, stemHalfWidth, -0.26f * size, rotZ, aspect)
-            offset = putStemVertex(offset, cx, cy, stemHalfWidth, -0.12f * size, rotZ, aspect)
-            offset = putStemVertex(offset, cx, cy, -stemHalfWidth, -0.12f * size, rotZ, aspect)
+            offset = putStemVertex(offset, cx, cy, -stemHalfWidth, -0.38f * size, rotZ, aspect)
+            offset = putStemVertex(offset, cx, cy, stemHalfWidth, -0.38f * size, rotZ, aspect)
+            offset = putStemVertex(offset, cx, cy, -stemHalfWidth, -0.23f * size, rotZ, aspect)
+            offset = putStemVertex(offset, cx, cy, stemHalfWidth, -0.38f * size, rotZ, aspect)
+            offset = putStemVertex(offset, cx, cy, stemHalfWidth, -0.23f * size, rotZ, aspect)
+            offset = putStemVertex(offset, cx, cy, -stemHalfWidth, -0.23f * size, rotZ, aspect)
         }
         buffer.clear()
         buffer.put(frameData, 0, offset)
@@ -239,19 +239,19 @@ internal class NativeMapleLeafLayer {
                 base = mix(base, darkRed, smoothstep(0.82, 1.0, radial));
 
                 // Original five main veins, radiating from the petiole.
-                vec2 root = vec2(0.5, 0.85);
+                vec2 root = vec2(0.5, 0.15);
                 float veins = 0.0;
-                veins += veinLine(vUv, root, vec2(0.50, 0.08), 0.009);
-                veins += veinLine(vUv, root, vec2(0.20, 0.25), 0.008);
-                veins += veinLine(vUv, root, vec2(0.80, 0.25), 0.008);
-                veins += veinLine(vUv, root, vec2(0.14, 0.58), 0.007);
-                veins += veinLine(vUv, root, vec2(0.86, 0.58), 0.007);
+                veins += veinLine(vUv, root, vec2(0.50, 0.92), 0.009);
+                veins += veinLine(vUv, root, vec2(0.20, 0.75), 0.008);
+                veins += veinLine(vUv, root, vec2(0.80, 0.75), 0.008);
+                veins += veinLine(vUv, root, vec2(0.14, 0.42), 0.007);
+                veins += veinLine(vUv, root, vec2(0.86, 0.42), 0.007);
 
                 float fineVeins = 0.0;
-                fineVeins += veinLine(vUv, vec2(0.5, 0.70), vec2(0.28, 0.48), 0.0035);
-                fineVeins += veinLine(vUv, vec2(0.5, 0.70), vec2(0.72, 0.48), 0.0035);
-                fineVeins += veinLine(vUv, vec2(0.5, 0.56), vec2(0.24, 0.36), 0.0030);
-                fineVeins += veinLine(vUv, vec2(0.5, 0.56), vec2(0.76, 0.36), 0.0030);
+                fineVeins += veinLine(vUv, vec2(0.5, 0.30), vec2(0.28, 0.52), 0.0035);
+                fineVeins += veinLine(vUv, vec2(0.5, 0.30), vec2(0.72, 0.52), 0.0035);
+                fineVeins += veinLine(vUv, vec2(0.5, 0.44), vec2(0.24, 0.64), 0.0030);
+                fineVeins += veinLine(vUv, vec2(0.5, 0.44), vec2(0.76, 0.64), 0.0030);
                 base += vec3(0.18, 0.12, 0.035) * min(veins, 1.0) * 0.34;
                 base += vec3(0.22, 0.13, 0.045) * min(fineVeins, 1.0) * 0.16;
 
