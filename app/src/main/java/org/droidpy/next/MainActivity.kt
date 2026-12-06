@@ -1830,7 +1830,6 @@ private fun WorkspaceFoundation(
             },
             onOpenPackageManager = { settingsTool = "packages" },
             onOpenPythonEnvironment = { settingsTool = "python" },
-            onOpenStorageManager = { settingsTool = "storage"; storageRefreshKey++ },
             storageCleanupBusy = storageCleanupBusy,
             storageCleanupMessage = storageCleanupMessage,
             onCleanupStorage = {
