@@ -22,6 +22,7 @@ internal class NativeDreamWorldLayer {
     private data class Vertex(val x: Float, val y: Float, val z: Float,
                               val r: Float, val g: Float, val b: Float, val wind: Float)
     private val vertices = ArrayList<Vertex>(18000)
+    private var vertexCount = 0
     private lateinit var buffer: FloatBuffer
     private var program = 0
     private var position = -1
@@ -36,7 +37,8 @@ internal class NativeDreamWorldLayer {
 
     fun onSurfaceCreated() {
         buildWorld()
-        val data = FloatArray(vertices.size * STRIDE)
+        vertexCount = vertices.size
+        val data = FloatArray(vertexCount * STRIDE)
         var p = 0
         vertices.forEach {
             data[p++] = it.x; data[p++] = it.y; data[p++] = it.z
@@ -44,6 +46,10 @@ internal class NativeDreamWorldLayer {
         }
         buffer = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().apply { put(data); position(0) }
+        // The interleaved GPU buffer is now authoritative; release the large
+        // temporary object graph so the backdrop keeps a small CPU footprint.
+        vertices.clear()
+        vertices.trimToSize()
         val vs = compile(GLES20.GL_VERTEX_SHADER, VERTEX)
         val fs = compile(GLES20.GL_FRAGMENT_SHADER, FRAGMENT)
         if (vs == 0 || fs == 0) {
@@ -99,7 +105,7 @@ internal class NativeDreamWorldLayer {
         buffer.position(6)
         GLES20.glEnableVertexAttribArray(wind)
         GLES20.glVertexAttribPointer(wind, 1, GLES20.GL_FLOAT, false, strideBytes, buffer)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertices.size)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
         GLES20.glDisableVertexAttribArray(position)
         GLES20.glDisableVertexAttribArray(color)
         GLES20.glDisableVertexAttribArray(wind)
