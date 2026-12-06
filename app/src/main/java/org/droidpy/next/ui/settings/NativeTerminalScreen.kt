@@ -309,6 +309,64 @@ private suspend fun savePackageBackupSnapshot(endpoint: String, token: String) =
     }
 }
 
+/**
+ * Convert LF-only output from piped shell processes to terminal-safe CRLF.
+ * A pipe does not apply the PTY's ONLCR termios mapping, while the VT emulator
+ * correctly treats LF as vertical movement without a carriage return.
+ * Preserve bare CR because package managers use it for in-place progress updates.
+ */
+private class TerminalStreamLineEndingNormalizer {
+    private var pendingCarriageReturn = false
+
+    fun normalize(chunk: String): String {
+        if (chunk.isEmpty()) return ""
+        val output = StringBuilder(chunk.length + 8)
+        var index = 0
+        if (pendingCarriageReturn) {
+            if (chunk[0] == '\n') {
+                output.append("\r\n")
+                index = 1
+            } else {
+                output.append('\r')
+            }
+            pendingCarriageReturn = false
+        }
+        while (index < chunk.length) {
+            when (val character = chunk[index]) {
+                '\r' -> {
+                    if (index + 1 < chunk.length) {
+                        if (chunk[index + 1] == '\n') {
+                            output.append("\r\n")
+                            index += 2
+                        } else {
+                            output.append('\r')
+                            index++
+                        }
+                    } else {
+                        pendingCarriageReturn = true
+                        index++
+                    }
+                }
+                '\n' -> {
+                    output.append("\r\n")
+                    index++
+                }
+                else -> {
+                    output.append(character)
+                    index++
+                }
+            }
+        }
+        return output.toString()
+    }
+
+    fun finish(): String {
+        if (!pendingCarriageReturn) return ""
+        pendingCarriageReturn = false
+        return "\r"
+    }
+}
+
 private suspend fun streamTerminalInitialization(
     endpoint: String,
     token: String,
@@ -1041,7 +1099,9 @@ fun NativeTerminalScreen(
                                 terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
                                 terminalViewRef.value?.onScreenUpdated()
                             }
-                            val exitCode = streamTerminalInitialization(endpoint, token) { chunk ->
+                            val lineEndingNormalizer = TerminalStreamLineEndingNormalizer()
+                            fun appendInitializationChunk(chunk: String) {
+                                if (chunk.isEmpty()) return
                                 activeSession.getEmulator()?.let { emulator ->
                                     val bytes = chunk.toByteArray(Charsets.UTF_8)
                                     emulator.append(bytes, bytes.size)
@@ -1050,6 +1110,10 @@ fun NativeTerminalScreen(
                                     terminalViewRef.value?.onScreenUpdated()
                                 }
                             }
+                            val exitCode = streamTerminalInitialization(endpoint, token) { chunk ->
+                                appendInitializationChunk(lineEndingNormalizer.normalize(chunk))
+                            }
+                            appendInitializationChunk(lineEndingNormalizer.finish())
                             val initialized = fetchPythonHealth(endpoint, token)
                             pythonConnected = exitCode == 0 && initialized.optBoolean("hasPython") && activeSession.getPid() > 0
                             if (!pythonConnected) error("初始化未完成（exit code $exitCode）")
