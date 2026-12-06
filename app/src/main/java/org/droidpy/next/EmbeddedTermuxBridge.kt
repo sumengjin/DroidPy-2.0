@@ -2209,7 +2209,7 @@ def clipboard_set(text):
         pipInventory: PipInventory = collectInstalledPipInventory(),
         pkgInventory: PkgInventory = collectInstalledPkgInventory(),
         forceShrink: Boolean = false
-    ) {
+    ): Boolean {
         try {
             val pipNames = pipInventory.names
             val pkgNames = pkgInventory.names
@@ -2233,42 +2233,41 @@ def clipboard_set(text):
                     if (v.isNotEmpty()) prevPkgList.add(v)
                 }
             }
-            // Prevent baseline APT-only packages (pip + lxml) from overwriting a richer backup snapshot
+            // Prevent baseline APT-only packages (pip + lxml) from overwriting a richer backup snapshot.
             val hasCustomNow = currentUserPip.any { it !in aptDefaultPipSet }
             val hadCustomBefore = prevPipList.any { it !in aptDefaultPipSet }
             if (!canShrink && !hasCustomNow && hadCustomBefore) {
-                return
+                return false
             }
-            val mergedPip = if (canShrink) {
-                currentUserPip
-            } else {
-                (prevPipList + currentUserPip).distinct().sorted()
-            }
-            val mergedPkg = if (canShrink) {
-                currentUserPkg
-            } else {
-                (prevPkgList + currentUserPkg).distinct().sorted()
-            }
+            val mergedPip = if (canShrink) currentUserPip else (prevPipList + currentUserPip).distinct().sorted()
+            val mergedPkg = if (canShrink) currentUserPkg else (prevPkgList + currentUserPkg).distinct().sorted()
             val manifest = JSONObject()
                 .put("updatedAt", System.currentTimeMillis())
                 .put("pipPackages", JSONArray(mergedPip))
                 .put("pkgPackages", JSONArray(mergedPkg))
             val text = manifest.toString()
             val localSaved = writeAtomicTextFile(manifestFile, text)
-            val backupFile = if (hasStorageAccess()) {
-                File(Environment.getExternalStorageDirectory(), "DroidPy/.droidpy_backup/packages_manifest.json")
-            } else null
-            val externalSaved = backupFile?.let { writeAtomicTextFile(it, text) } ?: false
-            if (!localSaved && !externalSaved) {
-                appendNativeLog("Package", "Package backup manifest save failed; previous copies were preserved")
-            } else if (!localSaved || (backupFile != null && !externalSaved)) {
-                appendNativeLog("Package", "Package backup manifest saved to only one location")
+            // Only this shared-storage copy survives Android's "Clear storage" action.
+            // A private filesDir copy is useful for ordinary app restarts, but is not a durable backup.
+            val backupFile = File(Environment.getExternalStorageDirectory(), "DroidPy/.droidpy_backup/packages_manifest.json")
+            val externalSaved = hasStorageAccess() && writeAtomicTextFile(backupFile, text) &&
+                backupFile.isFile && backupFile.length() > 2L
+            if (!externalSaved) {
+                appendNativeLog(
+                    "Package",
+                    if (!hasStorageAccess()) "Durable package backup skipped: all-files storage permission is not granted"
+                    else "Durable package backup write failed; private snapshot may exist but is not counted as a backup"
+                )
+            } else if (!localSaved) {
+                appendNativeLog("Package", "Durable package backup saved; private snapshot could not be updated")
             }
+            return externalSaved
         } catch (e: Exception) {
             try {
                 appendNativeLog("Package", "Package backup manifest update failed: ${e.javaClass.simpleName}")
             } catch (_: Exception) {
             }
+            return false
         }
     }
 
@@ -2492,13 +2491,19 @@ def clipboard_set(text):
                                 .put("pkgInventoryComplete", pkgInventory.complete)
                         )
                     } else {
-                        savePackageBackupSnapshot(pipInventory, pkgInventory, forceShrink = true)
+                        val durableSaved = savePackageBackupSnapshot(pipInventory, pkgInventory, forceShrink = true)
+                        val backupFile = File(Environment.getExternalStorageDirectory(), "DroidPy/.droidpy_backup/packages_manifest.json")
+                        val durableVerified = durableSaved && hasStorageAccess() && backupFile.isFile && backupFile.length() > 2L
                         val manifest = readBackupManifest()
                         writeJson(
                             out,
-                            200,
+                            if (durableVerified) 200 else 503,
                             JSONObject()
-                                .put("ok", manifest != null)
+                                .put("ok", durableVerified)
+                                .put("hasBackup", manifest != null)
+                                .put("durableBackup", durableVerified)
+                                .put("hasStoragePermission", hasStorageAccess())
+                                .put("error", if (durableVerified) "" else "無法確認共用儲存空間中的備份；為避免清除資料後遺失，這次不回報備份成功")
                                 .put("updatedAt", manifest?.optLong("updatedAt", 0L) ?: 0L)
                                 .put("pipPackageCount", manifest?.optJSONArray("pipPackages")?.length() ?: 0)
                                 .put("pkgPackageCount", manifest?.optJSONArray("pkgPackages")?.length() ?: 0)
@@ -2539,6 +2544,8 @@ def clipboard_set(text):
                         JSONObject()
                             .put("ok", true)
                             .put("hasBackup", manifest != null)
+                            .put("hasStoragePermission", hasStorageAccess())
+                            .put("durableBackupAvailable", hasStorageAccess() && File(Environment.getExternalStorageDirectory(), "DroidPy/.droidpy_backup/packages_manifest.json").let { it.isFile && it.length() > 2L })
                             .put("updatedAt", manifest?.optLong("updatedAt", 0L) ?: 0L)
                             .put("pipPackages", JSONArray(backedPipList))
                             .put("pkgPackages", JSONArray(backedPkgList))
