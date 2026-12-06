@@ -572,7 +572,8 @@ fun NativeTerminalScreen(
     isScriptPaused: Boolean = false,
     showExecutionControls: Boolean = true,
     onRunOrStopScript: () -> Unit = {},
-    onPauseOrResumeScript: () -> Unit = {}
+    onPauseOrResumeScript: () -> Unit = {},
+    onClearOutput: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -660,6 +661,7 @@ fun NativeTerminalScreen(
     // Keep VT protocol/input in Termux; render its transcript with Android's proportional system font.
     var terminalTranscript by remember(bridge) { mutableStateOf("") }
     var terminalStyledTranscript by remember(bridge) { mutableStateOf(AnnotatedString("")) }
+    var terminalClearGeneration by remember(bridge) { mutableStateOf(0) }
     val transcriptScrollState = rememberScrollState()
     val transcriptHorizontalScrollState = rememberScrollState()
     LaunchedEffect(terminalTranscript) {
@@ -946,11 +948,25 @@ fun NativeTerminalScreen(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = {
-                    session?.let { active ->
-                        val clear = byteArrayOf(12)
-                        if (active.getPid() > 0) active.write(clear, 0, clear.size)
+                    // Python output is streamed from a separate PTY and injected into
+                    // this emulator. Clearing the shell PTY with Ctrl-L/Form Feed does
+                    // not clear that stream, the Compose snapshot, or package output.
+                    session?.getEmulator()?.let { emulator ->
+                        val clear = "\u001b[3J\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
+                        emulator.append(clear, clear.size)
+                        terminalTranscript = emulator.screen.transcriptText.orEmpty()
+                        terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
                     }
-                }, enabled = session?.getPid()?.let { it > 0 } == true, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
+                    packageOutput = ""
+                    lastExternalOutput = externalOutput
+                    terminalClearGeneration++
+                    onClearOutput()
+                    terminalViewRef.value?.onScreenUpdated()
+                    scope.launch {
+                        transcriptScrollState.scrollTo(0)
+                        transcriptHorizontalScrollState.scrollTo(0)
+                    }
+                }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
                         val clearIconTint = MaterialTheme.colorScheme.onSurfaceVariant
                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "清除",
@@ -1160,10 +1176,14 @@ fun NativeTerminalScreen(
                             update = { textView ->
                                 textView.setTextColor(transcriptTextColor)
                                 val nextText = terminalStyledTranscript.toNativeSelectableText()
-                                if (textView.text.toString() != nextText.toString() && !textView.hasSelection()) {
-                                    // Do not replace the buffer during an active selection:
-                                    // streaming output would otherwise cancel the long-press range.
+                                val mustClearSelection = terminalClearGeneration > 0 &&
+                                    textView.getTag(R.id.terminal_clear_generation_tag) != terminalClearGeneration
+                                if (mustClearSelection ||
+                                    (textView.text.toString() != nextText.toString() && !textView.hasSelection())) {
+                                    // Streaming normally preserves an active selection. An
+                                    // explicit clear must always discard stale selected text.
                                     textView.text = nextText
+                                    textView.setTag(R.id.terminal_clear_generation_tag, terminalClearGeneration)
                                 }
                             }
                         )
