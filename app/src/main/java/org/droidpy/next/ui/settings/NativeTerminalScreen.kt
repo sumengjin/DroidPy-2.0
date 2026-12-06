@@ -948,8 +948,8 @@ fun NativeTerminalScreen(
                 if (pythonInitializeBusy || terminalTitle.startsWith("DROIDPY_PROMPT:")) {
                     bridge.logDiagnostic(
                         "TerminalTitle",
-                        "title=\${terminalTitle.take(180)}; pid=\${changedSession.getPid()}; " +
-                            "promptGeneration=\$nativePromptGeneration; initBusy=\$pythonInitializeBusy"
+                        "title=${terminalTitle.take(180)}; pid=${changedSession.getPid()}; " +
+                            "promptGeneration=$nativePromptGeneration; initBusy=$pythonInitializeBusy"
                     )
                 }
                 if (terminalTitle.startsWith("DROIDPY_PROMPT:")) {
@@ -1141,16 +1141,16 @@ fun NativeTerminalScreen(
                                 "printf '\\n--- Installed package records (DroidPy database) ---\\n'; dpkg-query --admindir=\"\$PREFIX/var/lib/dpkg\" -W -f='\${Package} \${Version} \${Status}\\n' python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo libsqlite ncurses-ui-libs 2>&1; " +
                                 "printf '\\n--- Python dependency tree ---\\n'; apt-cache depends python 2>&1; " +
                                 "printf '\\n--- Configured repositories ---\\n'; for droidpy_repo_file in \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list; do if [ -f \"\$droidpy_repo_file\" ]; then printf '\\n### %s\\n' \"\$droidpy_repo_file\"; cat \"\$droidpy_repo_file\"; fi; done; " +
-                                "fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\\n"
+                                "fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\n"
                             val commandBytes = initializationCommand.toByteArray(Charsets.UTF_8)
                             val activeEmulator = activeSession.getEmulator()
                             bridge.logDiagnostic(
                                 "Init",
-                                "PTY dispatch preflight: bytes=\${commandBytes.size}; shellPid=\${activeSession.getPid()}; " +
-                                    "sessionPidMatches=\${activeSession === session}; emulatorReady=\${activeEmulator != null}; " +
-                                    "promptGeneration=\$nativePromptGeneration"
+                                "PTY dispatch preflight: bytes=${commandBytes.size}; shellPid=${activeSession.getPid()}; " +
+                                    "sessionPidMatches=${activeSession === session}; emulatorReady=${activeEmulator != null}; " +
+                                    "promptGeneration=$nativePromptGeneration"
                             )
-                            Log.i("DroidPyInit", "Initialization command prepared bytes=\${commandBytes.size}; shellPid=\${activeSession.getPid()}; emulatorReady=\${activeEmulator != null}; timeoutMs=900000")
+                            Log.i("DroidPyInit", "Initialization command prepared bytes=${commandBytes.size}; shellPid=${activeSession.getPid()}; emulatorReady=${activeEmulator != null}; timeoutMs=900000")
                             bridge.logDiagnostic("Init", "Writing initialization command to attached native PTY")
                             activeSession.write(commandBytes, 0, commandBytes.size)
                             bridge.logDiagnostic("Init", "PTY write call returned; awaiting terminal output and prompt marker")
