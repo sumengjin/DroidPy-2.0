@@ -3,7 +3,7 @@ name: Android Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/terminal-elapsed-duration-format]
     paths:
       - "app/**"
       - "gradle/**"
