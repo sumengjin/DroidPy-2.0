@@ -280,7 +280,10 @@ class EmbeddedTermuxBridge(
                 put("TERM_PROGRAM", "DroidPy")
                 // Suppress Bash/sh prompts completely; DroidPy renders a single blinking bar cursor.
                 put("PS1", "")
-                put("PROMPT_COMMAND", "printf '\\033]0;DROIDPY_PROMPT\\007'")
+                // Every prompt must have a unique OSC title. Termux only notifies
+                // onTitleChanged when the title changes; a constant marker causes all
+                // commands after the first one to miss their timer completion callback.
+                put("PROMPT_COMMAND", "DROIDPY_PROMPT_SEQ=\$((DROIDPY_PROMPT_SEQ + 1)); printf '\\033]0;DROIDPY_PROMPT:%s\\007' \"\$DROIDPY_PROMPT_SEQ\"")
             }
             // canExecute() only checks mode bits. On Android it does not prove that
             // execve() will work; a stale mount/SELinux denial otherwise creates a
