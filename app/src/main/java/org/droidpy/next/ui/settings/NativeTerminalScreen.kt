@@ -957,6 +957,11 @@ fun NativeTerminalScreen(
             override fun onEmulatorSet() {
                 terminalViewRef.value?.post {
                     enforceTransparentTerminalBackground(session)
+                    terminalViewRef.value?.mEmulator?.let { emulator ->
+                        val columns = emulator.mColumns
+                        val rows = emulator.mRows
+                        if (columns > 0 && rows > 0) terminalSizeCallback.value(columns, rows)
+                    }
                     terminalViewRef.value?.onScreenUpdated()
                     // Rebind the IME after Termux attaches its emulator/session.
                     // Otherwise Android can retain a stale/empty InputConnection.
