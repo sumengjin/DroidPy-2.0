@@ -1123,12 +1123,12 @@ fun NativeTerminalScreen(
                         if (shouldPrompt) {
                             backupRestoreDescription = buildString {
                                 append("偵測到先前自動備份的套件。")
-                                if (missingPip > 0) append("\\n缺少 Python／pip 套件：").append(missingPip).append(" 項")
-                                else if (!pipComplete && backedPip > 0) append("\\n已備份 Python／pip 套件：").append(backedPip).append(" 項（將在 Python 基礎環境安裝後恢復）")
-                                if (missingPkg > 0) append("\\n缺少 Termux 系統套件：").append(missingPkg).append(" 項")
-                                else if (!pkgComplete && backedPkg > 0) append("\\n已備份 Termux 系統套件：").append(backedPkg).append(" 項（目前清單不完整，恢復時會先安裝 Python 基礎套件）")
-                                if (!pythonConnected) append("\\n\\nPython 尚未初始化；恢復程序會先安裝 Python 和 pip，再恢復備份套件。")
-                                append("\\n\\n是否立即恢復？現有套件和使用者檔案不會被清除。")
+                                if (missingPip > 0) append("\n缺少 Python／pip 套件：").append(missingPip).append(" 項")
+                                else if (!pipComplete && backedPip > 0) append("\n已備份 Python／pip 套件：").append(backedPip).append(" 項（將在 Python 基礎環境安裝後恢復）")
+                                if (missingPkg > 0) append("\n缺少 Termux 系統套件：").append(missingPkg).append(" 項")
+                                else if (!pkgComplete && backedPkg > 0) append("\n已備份 Termux 系統套件：").append(backedPkg).append(" 項（目前清單不完整，恢復時會先安裝 Python 基礎套件）")
+                                if (!pythonConnected) append("\n\nPython 尚未初始化；恢復程序會先安裝 Python 和 pip，再恢復備份套件。")
+                                append("\n\n是否立即恢復？現有套件和使用者檔案不會被清除。")
                             }
                             backupRestoreResult = ""
                             showBackupRestoreDialog = true
@@ -1168,7 +1168,7 @@ fun NativeTerminalScreen(
                                 "printf '\\n--- Held packages ---\\n'; apt-mark showhold 2>&1; " +
                                 "printf '\\n--- dpkg audit (DroidPy database) ---\\n'; dpkg --root=\"\$PREFIX\" --admindir=\"\$PREFIX/var/lib/dpkg\" --audit 2>&1; " +
                                 "printf '\\n--- APT candidate versions ---\\n'; apt-cache policy python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo liblzo libpixman libx11 libxcb libxext libxrender libsqlite ncurses-ui-libs 2>&1; " +
-                                "printf '\\n--- Installed package records (DroidPy database) ---\\n'; dpkg-query --admindir=\"\$PREFIX/var/lib/dpkg\" -W -f='${Package} ${Version} ${Status}\\n' python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo liblzo libpixman libx11 libxcb libxext libxrender libsqlite ncurses-ui-libs 2>&1; " +
+                                "printf '\\n--- Installed package records (DroidPy database) ---\\n'; dpkg-query --admindir=\"\$PREFIX/var/lib/dpkg\" -W -f='\${Package} \${Version} \${Status}\\n' python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo liblzo libpixman libx11 libxcb libxext libxrender libsqlite ncurses-ui-libs 2>&1; " +
                                 "printf '\\n--- Python dependency tree ---\\n'; apt-cache depends python 2>&1; " +
                                 "printf '\\n--- Configured repositories ---\\n'; for droidpy_repo_file in \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list; do if [ -f \"\$droidpy_repo_file\" ]; then printf '\\n### %s\\n' \"\$droidpy_repo_file\"; cat \"\$droidpy_repo_file\"; fi; done; " +
                                 "fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi\\n"
@@ -1632,7 +1632,12 @@ fun NativeTerminalScreen(
 
     if (showBackupRestoreDialog) {
         AlertDialog(
-            onDismissRequest = { if (!backupRestoreBusy) showBackupRestoreDialog = false },
+            onDismissRequest = {
+                if (!backupRestoreBusy) {
+                    showBackupRestoreDialog = false
+                    onPythonInitialized()
+                }
+            },
             title = { Text("偵測到套件備份") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1661,7 +1666,27 @@ fun NativeTerminalScreen(
                                     terminalViewRef.value?.onScreenUpdated()
                                 }
                                 if (exitCode == 0) {
-                                    showBackupRestoreDialog = false
+                                    val restoredHealth = fetchPythonHealth(endpoint, token)
+                                    pythonConnected = restoredHealth.optBoolean("hasPython")
+                                    if (!pythonConnected) {
+                                        backupRestoreResult = "套件下載已結束，但 Python 尚未通過啟動檢查；請查看終端機輸出後重試。"
+                                    } else {
+                                        val restoredStatus = fetchPackageBackupStatus(endpoint, token)
+                                        val stillMissingPip = restoredStatus.optJSONArray("missingPipPackages")?.length() ?: 0
+                                        val stillMissingPkg = restoredStatus.optJSONArray("missingPkgPackages")?.length() ?: 0
+                                        val inventoryComplete = restoredStatus.optBoolean("pipInventoryComplete") &&
+                                            restoredStatus.optBoolean("pkgInventoryComplete")
+                                        if (!inventoryComplete || stillMissingPip + stillMissingPkg > 0) {
+                                            backupRestoreResult = if (!inventoryComplete) {
+                                                "Python 已就緒，但套件清單尚未完整；請稍後重新嘗試恢復。"
+                                            } else {
+                                                "仍有套件未恢復：Python／pip $stillMissingPip 項，Termux $stillMissingPkg 項。可重新嘗試。"
+                                            }
+                                        } else {
+                                            showBackupRestoreDialog = false
+                                            onPythonInitialized()
+                                        }
+                                    }
                                 } else {
                                     backupRestoreResult = "恢復未完整完成（exit code $exitCode）。可稍後重新嘗試。"
                                 }
@@ -1677,7 +1702,10 @@ fun NativeTerminalScreen(
             dismissButton = {
                 TextButton(
                     enabled = !backupRestoreBusy,
-                    onClick = { showBackupRestoreDialog = false }
+                    onClick = {
+                        showBackupRestoreDialog = false
+                        onPythonInitialized()
+                    }
                 ) { Text("稍後") }
             }
         )
