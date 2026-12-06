@@ -951,11 +951,15 @@ fun NativeTerminalScreen(
                     // Python output is streamed from a separate PTY and injected into
                     // this emulator. Clearing the shell PTY with Ctrl-L/Form Feed does
                     // not clear that stream, the Compose snapshot, or package output.
-                    session?.getEmulator()?.let { emulator ->
+                    val emulator = session?.getEmulator()
+                    if (emulator != null) {
                         val clear = "\u001b[3J\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
                         emulator.append(clear, clear.size)
                         terminalTranscript = emulator.screen.transcriptText.orEmpty()
                         terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
+                    } else {
+                        terminalTranscript = ""
+                        terminalStyledTranscript = AnnotatedString("")
                     }
                     packageOutput = ""
                     lastExternalOutput = externalOutput
