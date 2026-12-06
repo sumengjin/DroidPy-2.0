@@ -778,6 +778,7 @@ fun NativeTerminalScreen(
     }
     val terminalViewRef = remember { mutableStateOf<TerminalView?>(null) }
     var terminalViewReady by remember(bridge) { mutableStateOf(false) }
+    var pythonConnected by remember(bridge) { mutableStateOf(false) }
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
     fun enforceTransparentTerminalBackground(activeSession: TerminalSession?) {
         val terminalView = terminalViewRef.value
@@ -818,6 +819,7 @@ fun NativeTerminalScreen(
                 }
             }
             override fun onSessionFinished(finishedSession: TerminalSession) {
+                pythonConnected = false
                 status = endedLabel
             }
             override fun onCopyTextToClipboard(session: TerminalSession, text: String) {
@@ -937,10 +939,14 @@ fun NativeTerminalScreen(
                 // is not proof that a previous install completed or that pip still works.
                 val pythonMarker = java.io.File(context.filesDir, "usr/var/lib/droidpy/python-initialized")
                 val setupCheck = java.io.File(context.filesDir, "usr/var/lib/droidpy/python-setup-check")
-                // Remove stale markers so a failed repair can never masquerade as ready.
+                // Hide the bootstrap command and all package-manager chatter from the
+                // visible terminal. Only the compact Python connection indicator reports readiness.
+                pythonConnected = false
                 pythonMarker.delete()
                 setupCheck.delete()
-                val command = "mkdir -p \"\$PREFIX/var/lib/droidpy\"; if python -m pip --version >/dev/null 2>&1; then touch \"\$PREFIX/var/lib/droidpy/python-initialized\" && echo '[DroidPy] Python 與 pip 已就緒。'; else echo '[DroidPy] 首次初始化 Python 與 pip…'; pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && touch \"\$PREFIX/var/lib/droidpy/python-initialized\" && echo '[DroidPy] Python 與 pip 初始化完成。'; fi; touch \"\$PREFIX/var/lib/droidpy/python-setup-check\""
+                activeSession.write("stty -echo\n".toByteArray(Charsets.UTF_8))
+                delay(80)
+                val command = "mkdir -p \"\$PREFIX/var/lib/droidpy\"; if python -m pip --version >/dev/null 2>&1; then touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; else pkg update -y >/dev/null 2>&1 && pkg install -y python python-pip >/dev/null 2>&1 && python --version >/dev/null 2>&1 && python -m pip --version >/dev/null 2>&1 && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; fi; touch \"\$PREFIX/var/lib/droidpy/python-setup-check\"; stty echo"
                 val bytes = (command + "\n").toByteArray(Charsets.UTF_8)
                 activeSession.write(bytes, 0, bytes.size)
 
@@ -950,7 +956,8 @@ fun NativeTerminalScreen(
                     delay(1000)
                     setupWaitSeconds++
                 }
-                if (setupCheck.isFile && pythonMarker.isFile && activeSession.getPid() > 0) {
+                pythonConnected = setupCheck.isFile && pythonMarker.isFile && activeSession.getPid() > 0
+                if (pythonConnected) {
                     try {
                         val backup = fetchPackageBackupStatus(endpoint, token)
                         val missingPip = backup.optJSONArray("missingPipPackages")?.length() ?: 0
@@ -999,9 +1006,16 @@ fun NativeTerminalScreen(
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
                 Text(
-                    if (session?.getPid()?.let { it > 0 } == true) "終端已連線" else if (session == null) readyLabel else status,
+                    when {
+                        zh && pythonConnected -> "Python 已連接"
+                        zh -> "Python 未連接"
+                        ja && pythonConnected -> "Python 接続済み"
+                        ja -> "Python 未接続"
+                        pythonConnected -> "Python connected"
+                        else -> "Python disconnected"
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (pythonConnected) Color(0xFF35B86B) else Color(0xFFE05A5A),
                     modifier = Modifier.weight(1f)
                 )
                 (visibleTerminalCommandDurationMs ?: visibleScriptDurationMs)?.let { duration ->
