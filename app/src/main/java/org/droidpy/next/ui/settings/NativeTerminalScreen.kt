@@ -631,7 +631,7 @@ fun NativeTerminalScreen(
         ).joinToString(";") { (name, typeface) ->
             val paint = android.graphics.Paint(textPaint ?: android.graphics.Paint()).apply { this.typeface = typeface }
             "$name:i=${paint.measureText("iiiiiiiiii")};W=${paint.measureText("WWWWWWWWWW")};" +
-                "CJK=${paint.measureText("中文測試")};family=${typeface.familyName};style=${typeface.style}"
+                "CJK=${paint.measureText("中文測試")};typeface=${typeface};style=${typeface.style}"
         }
         val renderer = view.mRenderer
         val diagnostic = "stage=apply; view=${view.width}x${view.height}; rendererClass=${renderer?.javaClass?.name}; " +
