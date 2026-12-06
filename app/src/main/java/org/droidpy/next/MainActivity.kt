@@ -1406,6 +1406,14 @@ private fun WorkspaceFoundation(
                             onPauseOrResumeScript = onPauseOrResumeScript,
                             showExecutionControls = false,
                             onClearOutput = { terminal = "" },
+                            onRequestTerminal = { showEditor = false },
+                            onPythonInitialized = {
+                                if (pendingRunAfterInitialization) {
+                                    pendingRunAfterInitialization = false
+                                    onRunOrStopScript()
+                                }
+                            },
+                            onPythonInitializationCancelled = { pendingRunAfterInitialization = false },
                             modifier = Modifier.fillMaxSize()
                         )
                         }
@@ -2448,6 +2456,9 @@ private fun RuntimeTerminalPane(
     onRunOrStopScript: () -> Unit = {},
     onPauseOrResumeScript: () -> Unit = {},
     onClearOutput: () -> Unit = {},
+    onRequestTerminal: () -> Unit = {},
+    onPythonInitialized: () -> Unit = {},
+    onPythonInitializationCancelled: () -> Unit = {},
     showExecutionControls: Boolean = true
 ) {
     if (bridge == null) {
@@ -2478,6 +2489,9 @@ private fun RuntimeTerminalPane(
             onRunOrStopScript = onRunOrStopScript,
             onPauseOrResumeScript = onPauseOrResumeScript,
             onClearOutput = onClearOutput,
+            onRequestTerminal = onRequestTerminal,
+            onPythonInitialized = onPythonInitialized,
+            onPythonInitializationCancelled = onPythonInitializationCancelled,
             showExecutionControls = showExecutionControls
         )
     }
