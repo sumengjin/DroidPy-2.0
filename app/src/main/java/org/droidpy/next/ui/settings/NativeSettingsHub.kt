@@ -40,13 +40,16 @@ fun NativeSettingsHub(
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
     onCleanupStorage: () -> Unit,
     onOpenAbout: () -> Unit, onClose: () -> Unit,
+    onCategoryChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var category by remember(initialCategory) {
+    // Keep the last visited category for the lifetime of this settings session.
+    // MainActivity persists it across closing and reopening the settings surface.
+    var category by remember {
         mutableStateOf(initialCategory.takeIf { it in settingsCategoryTitles } ?: settingsCategoryTitles.first())
     }
     // Phones and portrait tablets enter the category index first.
-    var detailVisible by remember(initialCategory) { mutableStateOf(false) }
+    var detailVisible by remember { mutableStateOf(false) }
     val configuration = LocalConfiguration.current
     val isTablet = configuration.smallestScreenWidthDp >= 600
     // Only a landscape tablet gets the persistent two-pane settings layout.
@@ -84,7 +87,7 @@ fun NativeSettingsHub(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 if (isWideLayout && maxWidth >= 720.dp) {
                     Row(Modifier.fillMaxSize()) {
-                        CategoryList(category, { category = it }, Modifier.width(300.dp).fillMaxHeight())
+                        CategoryList(category, { category = it; onCategoryChange(it) }, Modifier.width(300.dp).fillMaxHeight())
                         SettingsContent(
                             category, themeOptions, selectedTheme, onThemeChange,
                             sceneOptions, selectedScene, onSceneChange, opacity, onOpacityChange,
@@ -97,7 +100,7 @@ fun NativeSettingsHub(
                         )
                     }
                 } else if (!detailVisible) {
-                    CategoryList(null, { category = it; detailVisible = true }, Modifier.fillMaxSize())
+                    CategoryList(category, { category = it; onCategoryChange(it); detailVisible = true }, Modifier.fillMaxSize())
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         SettingsContent(
