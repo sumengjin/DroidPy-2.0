@@ -204,6 +204,26 @@ private suspend fun writeDiagnosticArchive(
  * correctly treats LF as vertical movement without a carriage return.
  * Preserve bare CR because package managers use it for in-place progress updates.
  */
+/**
+ * Convert the internal legacy marker to the user-facing DroidPy prefix,
+ * including when a streamed JSON stdout event splits the marker across chunks.
+ */
+private class DroidPyOutputPrefixNormalizer {
+    private val marker = "[DroidPy]"
+    private var pending = ""
+
+    fun normalize(chunk: String): String {
+        if (chunk.isEmpty()) return ""
+        val combined = pending + chunk
+        var keep = minOf(marker.length - 1, combined.length)
+        while (keep > 0 && !marker.startsWith(combined.takeLast(keep))) keep--
+        pending = if (keep > 0) combined.takeLast(keep) else ""
+        return combined.dropLast(keep).replace(marker, "DroidPy")
+    }
+
+    fun finish(): String = pending.also { pending = "" }.replace(marker, "DroidPy")
+}
+
 private class TerminalStreamLineEndingNormalizer {
     private var pendingCarriageReturn = false
 
@@ -746,6 +766,18 @@ fun NativeTerminalScreen(
                     (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
             }
             scriptStartedAtMs = null
+        }
+    }
+    // Package restoration is a terminal operation rather than a user Python
+    // script, but it participates in both existing elapsed-time systems.
+    // The terminal-command clock is closed explicitly when the streamed restore ends.
+    LaunchedEffect(backupRestoreBusy) {
+        if (backupRestoreBusy) {
+            val startedAt = scriptStartedAtMs ?: return@LaunchedEffect
+            while (true) {
+                elapsedClockMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+                delay(250)
+            }
         }
     }
     val visibleScriptDurationMs = if (scriptStartedAtMs != null) elapsedClockMs else displayedScriptDurationMs
@@ -1590,9 +1622,16 @@ fun NativeTerminalScreen(
                         showBackupRestoreDialog = false
                         backupRestoreBusy = true
                         backupRestoreResult = ""
+                        val restoreStartedAt = SystemClock.elapsedRealtime()
+                        scriptStartedAtMs = restoreStartedAt
+                        displayedScriptDurationMs = null
+                        elapsedClockMs = 0L
+                        terminalCommandStartedAtMs = restoreStartedAt
+                        terminalCommandDurationMs = null
                         val lineEndings = TerminalStreamLineEndingNormalizer()
+                        val outputPrefix = DroidPyOutputPrefixNormalizer()
                         fun appendRestoreOutput(chunk: String) {
-                            val normalized = lineEndings.normalize(chunk)
+                            val normalized = lineEndings.normalize(outputPrefix.normalize(chunk))
                             if (normalized.isEmpty()) return
                             session?.getEmulator()?.let { emulator ->
                                 val bytes = normalized.toByteArray(Charsets.UTF_8)
@@ -1606,6 +1645,7 @@ fun NativeTerminalScreen(
                         scope.launch {
                             try {
                                 val (_, exitCode) = runtimeGateway.restorePackageBackup(::appendRestoreOutput)
+                                appendRestoreOutput(lineEndings.normalize(outputPrefix.finish()))
                                 appendRestoreOutput(lineEndings.finish())
                                 if (exitCode == 0) {
                                     val restoredHealth = runtimeGateway.pythonHealth()
@@ -1636,6 +1676,12 @@ fun NativeTerminalScreen(
                             } catch (error: Exception) {
                                 appendRestoreOutput("DroidPy 套件備份恢復失敗：${error.message ?: error.javaClass.simpleName}\r\n")
                             } finally {
+                                val elapsed = (SystemClock.elapsedRealtime() - restoreStartedAt).coerceAtLeast(0L)
+                                terminalCommandDurationMs = elapsed
+                                terminalCommandStartedAtMs = null
+                                displayedScriptDurationMs = elapsed
+                                elapsedClockMs = elapsed
+                                scriptStartedAtMs = null
                                 backupRestoreBusy = false
                             }
                         }
