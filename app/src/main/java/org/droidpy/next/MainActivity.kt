@@ -177,105 +177,6 @@ private fun hasDroidPySharedStorageAccess(context: Context): Boolean {
     }
 }
 
-private suspend fun postNativeBridge(endpoint: String, token: String, path: String) =
-    withContext(Dispatchers.IO) {
-        val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 8000
-            readTimeout = 12000
-            setRequestProperty("X-DroidPy-Token", token)
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            doOutput = true
-        }
-        try {
-            connection.outputStream.use { it.write(JSONObject().toString().toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            if (code !in 200..299) {
-                val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                error("Bridge HTTP $code: $detail")
-            }
-        } finally { connection.disconnect() }
-    }
-
-private suspend fun fetchNativePythonHealth(endpoint: String, token: String): JSONObject = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + "/health").openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 8000
-        readTimeout = 12000
-        setRequestProperty("X-DroidPy-Token", token)
-    }
-    try {
-        val code = connection.responseCode
-        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-        if (code !in 200..299) error("Python 環境檢查失敗（HTTP $code）：$raw")
-        JSONObject(raw)
-    } finally {
-        connection.disconnect()
-    }
-}
-
-private suspend fun fetchNativePackageBackupStatus(endpoint: String, token: String): JSONObject = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + "/backup/status").openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 8000
-        readTimeout = 15000
-        setRequestProperty("X-DroidPy-Token", token)
-    }
-    try {
-        val code = connection.responseCode
-        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-        if (code !in 200..299) error("套件備份檢查失敗（HTTP $code）：$raw")
-        JSONObject(raw)
-    } finally {
-        connection.disconnect()
-    }
-}
-
-private suspend fun streamNativePython(
-    endpoint: String, token: String, entry: String, files: JSONArray,
-    path: String = "/run-stream", columns: Int = 80, rows: Int = 24, onOutput: (String) -> Unit
-): Int = withContext(Dispatchers.IO) {
-    val connection = (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 10000
-        readTimeout = 0
-        setRequestProperty("X-DroidPy-Token", token)
-        setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        doOutput = true
-    }
-    try {
-        val payload = JSONObject().put("entry", entry).put("files", files)
-            .put("columns", columns.coerceIn(20, 300)).put("rows", rows.coerceIn(5, 200))
-        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-        val code = connection.responseCode
-        if (code !in 200..299) {
-            val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            error("Python 執行請求失敗（HTTP $code）：$detail")
-        }
-        var exitCode = -1
-        val reader = connection.inputStream.bufferedReader(Charsets.UTF_8)
-        try {
-            while (true) {
-                val line = reader.readLine() ?: break
-                if (line.isBlank()) continue
-                val event = try { JSONObject(line) } catch (_: Exception) { continue }
-                when (event.optString("type")) {
-                    "stdout" -> {
-                        val output = event.optString("data")
-                        if (output.isNotEmpty()) withContext(Dispatchers.Main) { onOutput(output) }
-                    }
-                    "done" -> exitCode = event.optInt("exitCode", -1)
-                }
-            }
-        } finally {
-            reader.close()
-        }
-        exitCode
-    } finally { connection.disconnect() }
-}
-
 private const val DROIDPY_SIGNING_CERT_SHA256 = "353F581792A659420EAF1E8EC278E7F5F78C8B13F767EA0A9E3DDEA682AEB818"
 
 private suspend fun downloadNativeApk(
@@ -915,7 +816,7 @@ private fun WorkspaceFoundation(
         repeat(5) { attempt ->
             if (backup == null) {
                 try {
-                    backup = fetchNativePackageBackupStatus(termuxRuntimeManager.endpoint, termuxRuntimeManager.token)
+                    backup = termuxRuntimeManager.gateway.packageBackupStatus()
                 } catch (error: Exception) {
                     lastFailure = error
                     if (attempt < 4) delay(500L)
@@ -1058,7 +959,7 @@ private fun WorkspaceFoundation(
         if (isRunning) {
             saveScope.launch {
                 try {
-                    postNativeBridge(termuxRuntimeManager.endpoint, termuxRuntimeManager.token, "/stop")
+                    termuxRuntimeManager.gateway.post("/stop")
                     terminal += "\n[DroidPy] 已送出停止要求。\n"
                 } catch (error: Exception) {
                     terminal += "\n[DroidPy] 停止失敗：${error.message}\n"
@@ -1072,7 +973,7 @@ private fun WorkspaceFoundation(
                 Log.i("DroidPyInit", "Run tapped; checking Python health")
                 saveScope.launch {
                     val health = runCatching {
-                        fetchNativePythonHealth(termuxRuntimeManager.endpoint, termuxRuntimeManager.token)
+                        termuxRuntimeManager.gateway.pythonHealth()
                     }.getOrNull()
                     val hasPython = health?.optBoolean("hasPython") == true
                     Log.i("DroidPyInit", "Run health check complete hasResponse=${health != null} hasPython=$hasPython")
@@ -1102,10 +1003,11 @@ private fun WorkspaceFoundation(
                         committed.snapshot.files.forEach { file ->
                             staged.put(JSONObject().put("name", file.name).put("content", file.content))
                         }
-                        val exitCode = streamNativePython(
-                            termuxRuntimeManager.endpoint, termuxRuntimeManager.token,
-                            committed.draft.fileName, staged,
-                            columns = terminalColumns, rows = terminalRows
+                        val exitCode = termuxRuntimeManager.gateway.runPython(
+                            committed.draft.fileName,
+                            staged,
+                            columns = terminalColumns,
+                            rows = terminalRows
                         ) { output -> terminal = (terminal + output).takeLast(120000) }
                         val resultLabel = when (exitCode) {
                             -1 -> "程式已停止"
@@ -1127,9 +1029,7 @@ private fun WorkspaceFoundation(
         if (isRunning) saveScope.launch {
             try {
                 val nextPaused = !isPaused
-                postNativeBridge(
-                    termuxRuntimeManager.endpoint,
-                    termuxRuntimeManager.token,
+                termuxRuntimeManager.gateway.post(
                     if (nextPaused) "/pause" else "/resume"
                 )
                 isPaused = nextPaused
