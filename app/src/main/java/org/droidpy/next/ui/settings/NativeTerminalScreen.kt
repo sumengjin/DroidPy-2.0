@@ -672,7 +672,8 @@ fun NativeTerminalScreen(
                 "CJK=${paint.measureText("中文測試")};typeface=${typeface};style=${typeface.style}"
         }
         val renderer = view.mRenderer
-        val diagnostic = "stage=apply; view=${view.width}x${view.height}; rendererClass=${renderer?.javaClass?.name}; " +
+        val fontSource = if (terminalTypeface == Typeface.MONOSPACE) "system-monospace-fallback" else "SarasaTermTC-Regular.ttf"
+        val diagnostic = "stage=apply; view=${view.width}x${view.height}; fontSource=${fontSource}; rendererClass=${renderer?.javaClass?.name}; " +
             "rendererTypeface=${rendererTypeface}; paintTypeface=${paintTypeface}; " +
             "requestedTypeface=${terminalTypeface}; rendererMatch=${rendererTypeface == terminalTypeface}; " +
             "paintMatch=${paintTypeface == terminalTypeface}; rendererFontWidth=${rendererMetric("mFontWidth")}; " +
