@@ -28,11 +28,11 @@ class TermuxRuntimeManager(context: Context) {
             return BridgeNativeTerminalHost(active)
         }
 
-    fun initializeAndStart(): EmbeddedTermuxBridge {
+    fun initializeAndStart() {
         preparePrefix()
         synchronized(TermuxRuntimeManager::class.java) {
             val existing = retainedBridge
-            if (existing != null && existing.isRunning()) return existing
+            if (existing != null && existing.isRunning()) return
             val created = EmbeddedTermuxBridge(
                 appContext = appContext,
                 usrDir = usrDir,
@@ -44,8 +44,12 @@ class TermuxRuntimeManager(context: Context) {
             )
             created.start()
             retainedBridge = created
-            return created
+            return
         }
+    }
+
+    fun clearSessionLogs() {
+        synchronized(TermuxRuntimeManager::class.java) { retainedBridge }?.clearSessionLogs()
     }
 
     /**
