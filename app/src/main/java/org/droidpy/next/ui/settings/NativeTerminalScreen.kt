@@ -976,7 +976,7 @@ fun NativeTerminalScreen(
                             val transcriptBefore = activeSession.getEmulator()?.screen?.transcriptText.orEmpty()
                             bridge.logDiagnostic(
                                 "Init",
-                                "Python initialization started; endpoint=$endpoint; shellPid=${activeSession.getPid()}; " +
+                                "Python initialization started; transport=RuntimeGateway; shellPid=${activeSession.getPid()}; " +
                                     "dpkgStatus=\$PREFIX/var/lib/dpkg/status; promptGeneration=$promptGenerationBefore"
                             )
                             val initializationCommand = "printf '\\033]0;DROIDPY_INIT_RUNNING\\007'; printf '\\n[DroidPy init] PTY command received\\n'; printf '\\n[DroidPy init] runtime diagnostics\\n'; printf 'PREFIX=%s\\nHOME=%s\\nPATH=%s\\n' \"\$PREFIX\" \"\$HOME\" \"\$PATH\"; printf 'ARCH='; uname -m; printf 'SHELL=%s\\n' \"\$0\"; " +
@@ -1065,7 +1065,7 @@ fun NativeTerminalScreen(
                                 "Terminal produced no capturable initialization output"
                             })
                             Log.i("DroidPyInit", "Native PTY prompt received exitCode=$exitCode durationMs=${elapsed} outputChars=${diagnosticOutput.length}")
-                            val initialized = fetchPythonHealth(endpoint, token)
+                            val initialized = runtimeGateway.pythonHealth()
                             bridge.logDiagnostic(
                                 "Init",
                                 "Post-init health: hasPython=${initialized.optBoolean("hasPython")}; " +
@@ -1441,7 +1441,7 @@ fun NativeTerminalScreen(
                             onClick = {
                                 loadingLogs = true
                                 scope.launch {
-                                    try { logContent = fetchBridgeLogs(endpoint, token) }
+                                    try { logContent = fetchBridgeLogs(runtimeGateway) }
                                     catch (error: Exception) { logContent = "讀取日誌失敗：${error.message}" }
                                     finally { loadingLogs = false }
                                 }
@@ -1512,12 +1512,12 @@ fun NativeTerminalScreen(
                                     terminalViewRef.value?.onScreenUpdated()
                                 }
                                 if (exitCode == 0) {
-                                    val restoredHealth = fetchPythonHealth(endpoint, token)
+                                    val restoredHealth = runtimeGateway.pythonHealth()
                                     pythonConnected = restoredHealth.optBoolean("hasPython")
                                     if (!pythonConnected) {
                                         backupRestoreResult = "套件下載已結束，但 Python 尚未通過啟動檢查；請查看終端機輸出後重試。"
                                     } else {
-                                        val restoredStatus = fetchPackageBackupStatus(endpoint, token)
+                                        val restoredStatus = runtimeGateway.packageBackupStatus()
                                         val stillMissingPip = restoredStatus.optJSONArray("missingPipPackages")?.length() ?: 0
                                         val stillMissingPkg = restoredStatus.optJSONArray("missingPkgPackages")?.length() ?: 0
                                         val inventoryComplete = restoredStatus.optBoolean("pipInventoryComplete") &&
