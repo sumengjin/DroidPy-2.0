@@ -255,7 +255,7 @@ class EmbeddedTermuxBridge(
         executor = localExecutor
         running = true
         appendNativeLog("App", "Session started version=${BuildConfig.VERSION_NAME} channel=${BuildConfig.FLAVOR} Android=${Build.VERSION.RELEASE} API=${Build.VERSION.SDK_INT}")
-        appendNativeLog("Bridge", "EmbeddedTermuxBridge started on 127.0.0.1:$port")
+        appendNativeLog("Bridge", "Embedded runtime bridge started")
         Thread({
             while (running && serverSocket === localServer) {
                 try {
@@ -385,7 +385,7 @@ class EmbeddedTermuxBridge(
             synchronized(activeProcessLock) {
                 activeTerminalSession = session
             }
-            appendNativeLog("Terminal", "Native PTY session created shell=${shell.name}")
+            appendNativeLog("Terminal", "Native PTY session created")
             session
         } catch (error: Exception) {
             synchronized(activeProcessLock) {
@@ -430,7 +430,7 @@ class EmbeddedTermuxBridge(
                 activeTerminalPidFile.writeText(pid.toString(), Charsets.US_ASCII)
             }
         }
-        appendNativeLog("Terminal", "Native PTY shell PID registered pid=$pid")
+        appendNativeLog("Terminal", "Native PTY shell registered")
     }
 
     fun finishNativeTerminalSession(session: TerminalSession) {
@@ -543,12 +543,9 @@ class EmbeddedTermuxBridge(
                 if (shell.exists() && shell.isFile) {
                     val target = shell.canonicalFile
                     val insidePrefix = target.absolutePath.startsWith(prefixCanonical.absolutePath + File.separator)
-                    appendNativeLog(
-                        "Runtime",
-                        "Shell permission check name=$shellName exists=true executable=${shell.canExecute()} targetInsidePrefix=$insidePrefix"
-                    )
+                    // Successful shell checks are routine startup details; keep the log quiet.
                 } else {
-                    appendNativeLog("Runtime", "Shell permission check name=$shellName exists=false")
+                    appendNativeLog("Runtime", "Required shell is unavailable")
                 }
             } catch (error: Exception) {
                 appendNativeLog("Runtime", "Shell permission repair failed name=$shellName: ${error.javaClass.simpleName}: ${error.message}")
@@ -918,7 +915,7 @@ class EmbeddedTermuxBridge(
             try { android.system.Os.chmod(absolutePath, 0x1ED) } catch (error: Exception) {
                 appendNativeLog("Runtime", "pkg launcher chmod failed: ${error.message}")
             }
-            appendNativeLog("Runtime", "pkg launcher permission exists=$isFile executable=${canExecute()} parentExecutable=${parentFile?.canExecute()}")
+            // Successful launcher permission checks are intentionally not logged.
         }
         // Android may reject direct execve() of generated app-private shell scripts.
         // Interactive mksh loads ENV, so dispatch these scripts through /system/bin/sh.
@@ -933,7 +930,7 @@ class EmbeddedTermuxBridge(
             writeText(rcText, Charsets.UTF_8)
             setReadable(true, false)
         }
-        appendNativeLog("Runtime", "Shell command fallback configured rc=${shellRc.absolutePath}")
+        appendNativeLog("Runtime", "Shell command fallback configured")
         // Remove PEP 668 EXTERNALLY-MANAGED markers so pip never refuses or splits user installs
         File(usrDir, "lib").listFiles()?.filter { it.isDirectory && it.name.startsWith("python3.") }?.forEach { pyLib ->
             try {
