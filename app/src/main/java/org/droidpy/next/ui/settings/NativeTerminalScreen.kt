@@ -1123,7 +1123,7 @@ fun NativeTerminalScreen(
                             terminalHost.logDiagnostic("Init", "PTY write call returned; awaiting terminal output and prompt marker")
                             var promptWaitMs = 0
                             var lastProgressLogMs = initStartedAtMs
-                            var lastObservedTranscript = transcriptBefore
+                            var lastObservedTranscript = activeSession.getEmulator()?.screen?.transcriptText.orEmpty()
                             while (nativePromptGeneration == promptGenerationBefore &&
                                 activeSession.getPid() > 0 && promptWaitMs < 900_000
                             ) {
@@ -1132,11 +1132,6 @@ fun NativeTerminalScreen(
                                 val now = System.currentTimeMillis()
                                 val currentTranscript = activeSession.getEmulator()?.screen?.transcriptText.orEmpty()
                                 if (currentTranscript != lastObservedTranscript) {
-                                    val delta = if (currentTranscript.startsWith(lastObservedTranscript)) {
-                                        currentTranscript.substring(lastObservedTranscript.length)
-                                    } else {
-                                        currentTranscript.takeLast(4000)
-                                    }
                                     lastObservedTranscript = currentTranscript
                                     lastProgressLogMs = now
                                 } else if (now - lastProgressLogMs >= 10_000L) {
@@ -1151,7 +1146,6 @@ fun NativeTerminalScreen(
                             }
                             if (nativePromptGeneration == promptGenerationBefore) {
                                 val elapsed = System.currentTimeMillis() - initStartedAtMs
-                                val snapshot = activeSession.getEmulator()?.screen?.transcriptText.orEmpty()
                                 terminalHost.logDiagnostic(
                                     "Init",
                                     "Initialization timed out after ${elapsed}ms; shellPid=${activeSession.getPid()}; " +
