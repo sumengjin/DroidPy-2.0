@@ -1,6 +1,7 @@
 package org.droidpy.next.ui.scene
 
 import android.graphics.PixelFormat
+import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.os.Handler
 import android.os.Looper
@@ -14,6 +15,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
 
 /**
  * Gemini's velvet seasonal renderer, hosted behind the existing Compose workspace.
@@ -93,6 +96,54 @@ fun NativeAtmosphereSurface(season: Int, modifier: Modifier = Modifier, isVisibl
             stopRendering()
             glView?.releaseResources()
         }
+    }
+}
+
+internal class SafeVelvetRenderer(
+    private val delegate: GLSurfaceView.Renderer
+) : GLSurfaceView.Renderer {
+    @Volatile private var disabled = false
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        disabled = false
+        try {
+            delegate.onSurfaceCreated(gl, config)
+        } catch (error: Throwable) {
+            disable("surface creation", error)
+        }
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        if (disabled) return
+        try {
+            delegate.onSurfaceChanged(gl, width, height)
+        } catch (error: Throwable) {
+            disable("surface change", error)
+        }
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        if (disabled) {
+            GLES30.glClearColor(0f, 0f, 0f, 0f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+            return
+        }
+        try {
+            delegate.onDrawFrame(gl)
+        } catch (error: Throwable) {
+            disable("frame rendering", error)
+            GLES30.glClearColor(0f, 0f, 0f, 0f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+        }
+    }
+
+    private fun disable(stage: String, error: Throwable) {
+        disabled = true
+        android.util.Log.e(
+            "DroidPyVelvet3D",
+            "Seasonal backdrop disabled after $stage failure; workspace remains available.",
+            error
+        )
     }
 }
 
