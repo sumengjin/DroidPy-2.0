@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -147,6 +151,27 @@ fun NativeCrawlerBrowserScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { navigate(address) })
                 )
+                IconButton(
+                    onClick = {
+                        val current = activeWebView()
+                        if (current != null) {
+                            runCatching { current.reload() }
+                                .onFailure { error ->
+                                    message = "重新整理失敗：${error.message ?: error.javaClass.simpleName}"
+                                    logBrowser("WARN", "Reload failed type=${error.javaClass.simpleName}")
+                                }
+                        } else {
+                            navigate(address)
+                        }
+                    },
+                    enabled = !captureBusy
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = "重新整理",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
                 TextButton(onClick = { navigate(address) }) { Text("前往") }
             }
             Row(
@@ -164,7 +189,6 @@ fun NativeCrawlerBrowserScreen(
                     if (current?.let { runCatching { it.canGoForward() }.getOrDefault(false) } == true) runCatching { current.goForward() }
                     else message = "沒有下一頁"
                 }) { Text("下一頁") }
-                TextButton(onClick = { runCatching { activeWebView()?.reload() } }) { Text("重新整理") }
                 TextButton(onClick = {
                     desktopMode = !desktopMode
                     activeWebView()?.let { view ->
