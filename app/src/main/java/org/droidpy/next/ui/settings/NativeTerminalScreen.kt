@@ -626,7 +626,7 @@ fun NativeTerminalScreen(
     val terminalCodeFontFamily = remember(terminalTypeface) { androidx.compose.ui.text.font.FontFamily(terminalTypeface) }
     val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
-    val fontDiagnosticState = remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val fontDiagnosticState = remember { java.util.concurrent.atomic.AtomicReference<String?>(null) }
     fun applyTerminalTypography(view: TerminalView?) {
         view ?: return
         // Termux calculates its fixed-cell metrics from the renderer Paint.
@@ -655,8 +655,7 @@ fun NativeTerminalScreen(
         } else {
             "終端機字型套用異常，渲染器未使用指定字型"
         }
-        if (fontDiagnosticState.value != fontStatus) {
-            fontDiagnosticState.value = fontStatus
+        if (fontDiagnosticState.getAndSet(fontStatus) != fontStatus) {
             terminalHost.logDiagnostic("Font", fontStatus)
             if (!fontMatches) android.util.Log.w("DroidPyFont", fontStatus)
         }
