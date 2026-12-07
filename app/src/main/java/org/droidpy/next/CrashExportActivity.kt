@@ -58,10 +58,16 @@ class CrashExportActivity : ComponentActivity() {
     }
 
     private fun writeArchive(destination: Uri) {
+        val archivedLogs = File(filesDir, "logs/archive").listFiles()
+            ?.filter { it.isFile && it.extension.equals("log", ignoreCase = true) }
+            ?.sortedBy { it.lastModified() }
+            .orEmpty()
         val files = listOf(
             "DroidPy-logs/native-log-file.txt" to File(filesDir, "droidpy_native.log"),
             "DroidPy-logs/latest-crash-report.txt" to File(filesDir, "crash-reports/latest.txt")
-        )
+        ) + archivedLogs.map { file ->
+            "DroidPy-logs/archive/${file.name}" to file
+        }
         contentResolver.openOutputStream(destination, "w")?.use { raw ->
             ZipOutputStream(raw).use { zip ->
                 var included = 0
