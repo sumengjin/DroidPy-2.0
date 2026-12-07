@@ -603,11 +603,13 @@ private fun DroidPyTheme(
             onSecondaryContainer = onSecondaryContainerColor,
             tertiary = secondary,
             onTertiary = bestReadableForeground(secondary),
-            background = effectiveBackground,
+            // Semantic Material surfaces stay opaque. Workspace transparency is
+            // rendered only by the explicit paper layer, never inherited by dialogs.
+            background = preset.background,
             onBackground = foreground,
             surface = adaptiveSurface,
             onSurface = surfaceForeground,
-            surfaceVariant = adaptiveSurface.copy(alpha = 0.96f),
+            surfaceVariant = adaptiveSurface,
             onSurfaceVariant = surfaceMuted,
             surfaceTint = primary,
             inverseSurface = surfaceForeground,
@@ -629,11 +631,13 @@ private fun DroidPyTheme(
             onSecondaryContainer = readableThemeForeground(preset.onSurface, adaptiveSurface),
             tertiary = secondary,
             onTertiary = bestReadableForeground(secondary),
-            background = effectiveBackground,
+            // Semantic Material surfaces stay opaque. Workspace transparency is
+            // rendered only by the explicit paper layer, never inherited by dialogs.
+            background = preset.background,
             onBackground = foreground,
             surface = adaptiveSurface,
             onSurface = surfaceForeground,
-            surfaceVariant = adaptiveSurface.copy(alpha = 0.96f),
+            surfaceVariant = adaptiveSurface,
             onSurfaceVariant = surfaceMuted,
             surfaceTint = primary,
             inverseSurface = surfaceForeground,
@@ -685,7 +689,8 @@ private fun WorkspaceFoundation(
         onBackground = editorForeground,
         onSurface = editorForeground,
         onSurfaceVariant = editorMuted,
-        background = editorEffectiveBackground,
+        // Workspace paper is rendered separately; editor dialogs must inherit an opaque theme.
+        background = preset.surface,
         outline = compositeColor(editorForeground, editorEffectiveBackground, 0.30f),
         outlineVariant = compositeColor(editorForeground, editorEffectiveBackground, 0.17f)
     )
@@ -696,7 +701,8 @@ private fun WorkspaceFoundation(
         onBackground = terminalForeground,
         onSurface = terminalForeground,
         onSurfaceVariant = terminalMuted,
-        background = terminalEffectiveBackground,
+        // Terminal transparency belongs to the renderer, not MaterialTheme surfaces.
+        background = preset.surface,
         outline = compositeColor(terminalForeground, terminalEffectiveBackground, 0.30f),
         outlineVariant = compositeColor(terminalForeground, terminalEffectiveBackground, 0.17f)
     )
