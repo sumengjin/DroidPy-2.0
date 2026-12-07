@@ -21,7 +21,8 @@ private val settingsCategories = listOf(
     SettingsCategory("Python 執行環境", "Python 執行程序與環境診斷"),
     SettingsCategory("套件管理", "Termux APT 與 Python PyPI 套件"),
     SettingsCategory("暫存清理", "安全回收暫存檔與套件快取"),
-    SettingsCategory("關於 DroidPy", "版本資訊、更新與診斷")
+    SettingsCategory("日誌管理", "查看、匯出及清理診斷日誌"),
+    SettingsCategory("關於 DroidPy", "版本資訊與更新")
 )
 private val settingsCategoryTitles = settingsCategories.map { it.title }
 
@@ -39,6 +40,7 @@ fun NativeSettingsHub(
     onOpenPythonEnvironment: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
     onCleanupStorage: () -> Unit,
+    onOpenLogs: () -> Unit,
     onOpenAbout: () -> Unit, onClose: () -> Unit,
     onCategoryChange: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -95,7 +97,7 @@ fun NativeSettingsHub(
                             editorSymbolBar, onEditorSymbolBarChange,
                             onOpenPackageManager,
                             onOpenPythonEnvironment,
-                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenAbout,
+                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenLogs, onOpenAbout,
                             Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp, vertical = 16.dp)
                         )
                     }
@@ -110,7 +112,7 @@ fun NativeSettingsHub(
                             editorSymbolBar, onEditorSymbolBarChange,
                             onOpenPackageManager,
                             onOpenPythonEnvironment,
-                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenAbout,
+                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenLogs, onOpenAbout,
                             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
                         )
                     }
@@ -172,7 +174,7 @@ private fun SettingsContent(
     symbolBar: Boolean, onSymbolBar: (Boolean) -> Unit,
     onPackages: () -> Unit, onPython: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
-    onCleanupStorage: () -> Unit, onAbout: () -> Unit, modifier: Modifier = Modifier
+    onCleanupStorage: () -> Unit, onLogs: () -> Unit, onAbout: () -> Unit, modifier: Modifier = Modifier
 ) {
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when (category) {
@@ -227,6 +229,9 @@ private fun SettingsContent(
                     Hint("正在掃描並清理可安全回收的檔案…")
                 }
                 if (storageCleanupMessage.isNotBlank()) Hint(storageCleanupMessage)
+            }
+            "日誌管理" -> {
+                Action("開啟日誌管理", "查看本機日誌、匯出 TXT 文件，或清除診斷紀錄", onLogs)
             }
             else -> {
                 Action("版本資訊與更新", "查看版本、更新與診斷資訊", onAbout)
