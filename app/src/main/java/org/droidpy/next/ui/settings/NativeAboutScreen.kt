@@ -19,13 +19,22 @@ fun NativeAboutScreen(
 ) {
     val zh = locale.startsWith("zh")
     WorkspaceBackHandler(onBack = onClose)
-    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background.copy(alpha = 1f),
+        contentColor = MaterialTheme.colorScheme.onBackground
+    ) {
         Column(
             Modifier.fillMaxSize().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(if (zh) "關於 DroidPy" else "About DroidPy", style = MaterialTheme.typography.titleLarge)
-            Card {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+            ) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("DroidPy", style = MaterialTheme.typography.headlineSmall)
                     Text((if (zh) "版本 " else "Version ") + versionName)
