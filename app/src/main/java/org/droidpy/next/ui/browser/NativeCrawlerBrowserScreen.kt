@@ -12,6 +12,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.graphics.Color as AndroidColor
 import android.view.View
+import android.util.Log
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -79,6 +81,8 @@ fun NativeCrawlerBrowserScreen(
     var pageLoading by remember { mutableStateOf(false) }
     var pageProgress by remember { mutableIntStateOf(0) }
     var pageError by remember { mutableStateOf<String?>(null) }
+    var pageDiagnostic by remember { mutableStateOf("WebView 等待建立") }
+    var webViewSize by remember { mutableStateOf("0 × 0") }
     var captureBusy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("登入網站後，按「擷取 Cookie」即可保存至爬蟲工作目錄。") }
     val scope = rememberCoroutineScope()
@@ -228,9 +232,13 @@ fun NativeCrawlerBrowserScreen(
                 )
             }
             AndroidView(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().onSizeChanged { size ->
+                    webViewSize = "${size.width} × ${size.height} px"
+                },
                 factory = { context ->
                     WebView(context).apply {
+                        Log.i("DroidPyBrowser", "WebView created")
+                        pageDiagnostic = "WebView 已建立，等待頁面載入"
                         browser = this
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
@@ -264,6 +272,16 @@ fun NativeCrawlerBrowserScreen(
 
                             override fun onPageCommitVisible(view: WebView?, url: String?) {
                                 pageError = null
+                                pageDiagnostic = "頁面已提交顯示：${url ?: "未知網址"}"
+                                Log.i("DroidPyBrowser", "onPageCommitVisible url=$url size=${view?.width}x${view?.height}")
+                            }
+
+                            override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                                pageLoading = false
+                                pageError = "網頁渲染程序已中止（崩潰或系統回收）；請重新整理。"
+                                pageDiagnostic = "RenderProcessGone didCrash=${detail?.didCrash()} priority=${detail?.rendererPriorityAtExit()}"
+                                Log.e("DroidPyBrowser", pageDiagnostic)
+                                return true
                             }
 
                             override fun onReceivedError(
@@ -272,6 +290,8 @@ fun NativeCrawlerBrowserScreen(
                                 if (request?.isForMainFrame == true) {
                                     pageLoading = false
                                     pageError = "網頁載入失敗：${error?.description ?: "網路連線錯誤"}"
+                                    pageDiagnostic = "MainFrame 網路錯誤 code=${error?.errorCode} url=${request.url}"
+                                    Log.e("DroidPyBrowser", pageDiagnostic)
                                 }
                             }
 
@@ -281,6 +301,8 @@ fun NativeCrawlerBrowserScreen(
                                 if (request?.isForMainFrame == true) {
                                     pageLoading = false
                                     pageError = "網站回應 HTTP ${errorResponse?.statusCode ?: "錯誤"}，請確認網址或登入狀態。"
+                                    pageDiagnostic = "MainFrame HTTP ${errorResponse?.statusCode} url=${request.url}"
+                                    Log.e("DroidPyBrowser", pageDiagnostic)
                                 }
                             }
 
@@ -296,9 +318,20 @@ fun NativeCrawlerBrowserScreen(
                                 if (!url.isNullOrBlank()) address = url
                                 pageLoading = false
                                 pageProgress = 100
+                                view?.evaluateJavascript("(function(){return JSON.stringify({ready:document.readyState,title:document.title,url:location.href,body:!!document.body,bodyText:document.body?document.body.innerText.length:0,html:document.documentElement?document.documentElement.innerHTML.length:0})})()") { result ->
+                                    pageDiagnostic = "頁面完成；尺寸=${view?.width}×${view?.height}；JS=${result ?: "無回傳"}"
+                                    Log.i("DroidPyBrowser", pageDiagnostic)
+                                }
                             }
                         }
                         webChromeClient = object : WebChromeClient() {
+                            override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
+                                val detail = "JS ${consoleMessage?.messageLevel()}: ${consoleMessage?.message()} @${consoleMessage?.sourceId()}:${consoleMessage?.lineNumber()}"
+                                pageDiagnostic = detail.take(220)
+                                Log.w("DroidPyBrowser", detail)
+                                return true
+                            }
+
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 pageProgress = newProgress
                                 pageLoading = newProgress < 100
@@ -313,6 +346,12 @@ fun NativeCrawlerBrowserScreen(
                 pageError ?: message,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "診斷：$pageDiagnostic · WebView $webViewSize · 載入 $pageProgress%",
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
