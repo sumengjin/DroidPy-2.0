@@ -54,6 +54,41 @@ private suspend fun packagePost(endpoint: String, token: String, path: String, b
         } finally { c.disconnect() }
     }
 
+private data class PackageCommandResult(
+    val stdout: String,
+    val stderr: String,
+    val exitCode: Int
+) {
+    fun displayText(): String = listOf(stdout.trimEnd(), stderr.trimEnd())
+        .filter { it.isNotBlank() }
+        .joinToString("\n")
+}
+
+private suspend fun packageShellCommand(
+    endpoint: String,
+    token: String,
+    command: String,
+    timeoutMs: Int = 180000
+): PackageCommandResult {
+    val raw = packagePost(
+        endpoint,
+        token,
+        "/shell",
+        JSONObject().put("command", command),
+        timeoutMs
+    )
+    return try {
+        val response = JSONObject(raw)
+        PackageCommandResult(
+            stdout = response.optString("stdout"),
+            stderr = response.optString("stderr"),
+            exitCode = response.optInt("exitCode", 1)
+        )
+    } catch (_: Exception) {
+        PackageCommandResult(raw, "", 0)
+    }
+}
+
 private data class PackageStreamResult(val output: String, val exitCode: Int)
 
 private suspend fun packageStream(
@@ -232,7 +267,9 @@ fun NativePackageManagerScreen(
                     }
                 if (result.exitCode != 0) error("Package operation exited with code " + result.exitCode)
             } else {
-                output = label + "\n" + packagePost(endpoint, token, path, body, timeoutMs)
+                val result = packageShellCommand(endpoint, token, body.optString("command"), timeoutMs)
+                output = label + "\n" + result.displayText()
+                if (result.exitCode != 0) error("Command exited with code " + result.exitCode)
             }
             refreshInventory()
             outdatedPip = emptyList()
@@ -252,17 +289,16 @@ fun NativePackageManagerScreen(
             showOperationDialog = true
             output = if (zh) "正在檢查 PyPI 套件更新…" else "Checking PyPI package updates…"
             try {
-                val raw = packagePost(
-                    endpoint, token, "/shell",
-                    JSONObject().put("command", "python -m pip list --outdated --format=json")
-                )
-                outdatedPip = parseNativeOutdatedPackages(raw, aptPackages)
+                val result = packageShellCommand(endpoint, token, "python -m pip list --outdated --format=json")
+                output = result.displayText()
+                if (result.exitCode != 0) error("Update check exited with code " + result.exitCode)
+                outdatedPip = parseNativeOutdatedPackages(result.stdout, aptPackages)
                 output = if (outdatedPip.isEmpty()) {
                     if (zh) "檢查完成：沒有可更新的 PyPI 套件。" else "Check complete: no outdated PyPI packages."
                 } else {
                     (if (zh) "找到 " else "Found ") + outdatedPip.size +
-                        (if (zh) " 個可更新套件。" else " outdated package(s).") + "\\n" +
-                        outdatedPip.joinToString("\\n") { "${it.name}: ${it.currentVersion} → ${it.latestVersion}" }
+                        (if (zh) " 個可更新套件。" else " outdated package(s).") + "\n" +
+                        outdatedPip.joinToString("\n") { "${it.name}: ${it.currentVersion} → ${it.latestVersion}" }
                 }
             } catch (e: Exception) {
                 output = (if (zh) "更新檢查失敗：" else "Update check failed: ") + (e.message ?: "Unknown error")
@@ -473,8 +509,9 @@ fun NativePackageManagerScreen(
                                                 (if (trustedHost) " --trusted-host pypi.org --trusted-host files.pythonhosted.org" else "") +
                                                 " " + quotePackage(item.name)
                                             scope.launch {
-                                                runOperation("/shell", JSONObject().put("command", command),
-                                                    (if (zh) "更新 " else "Upgrade ") + item.name)
+                                                runOperation("/shell-stream", JSONObject().put("command", command),
+                                                    (if (zh) "更新 " else "Upgrade ") + item.name,
+                                                    timeoutMs = 900000)
                                             }
                                         }) { Text(if (zh) "更新" else "Update") }
                                     }
@@ -530,7 +567,8 @@ fun NativePackageManagerScreen(
                                     try {
                                         val command = if (source == "apt") "pkg search " + quotePackage(name)
                                             else "python -m pip index versions --index-url https://pypi.org/simple " + quotePackage(name)
-                                        output = packagePost(endpoint, token, "/shell", JSONObject().put("command", command))
+                                        val result = packageShellCommand(endpoint, token, command)
+                                        output = result.displayText().ifBlank { "Command exited with code ${result.exitCode}" }
                                     } catch (e: Exception) {
                                         output = e.message ?: "Request failed"
                                     } finally { busy = false }
@@ -693,7 +731,7 @@ fun NativePackageManagerScreen(
                                                     onClick = {
                                                         scope.launch {
                                                             runOperation(
-                                                                "/shell",
+                                                                "/shell-stream",
                                                                 JSONObject().put("command", item.testCommand),
                                                                 (if (zh) "測試 " else "Testing ") + item.name
                                                             )
@@ -904,7 +942,7 @@ fun NativePackageManagerScreen(
                     confirmUpgradeApt = false
                     scope.launch {
                         runOperation(
-                            "/shell", JSONObject().put("command", "(pkg update -y || true) && pkg upgrade -y"),
+                            "/shell-stream", JSONObject().put("command", "pkg update -y && pkg upgrade -y"),
                             if (zh) "更新所有 APT 套件" else "Upgrade all APT packages",
                             timeoutMs = 900000
                         )
@@ -939,7 +977,7 @@ fun NativePackageManagerScreen(
                         val command = if (source == "apt") "pkg uninstall -y " + safeName
                             else "python -m pip uninstall -y " + safeName
                         scope.launch {
-                            runOperation("/shell", JSONObject().put("command", command),
+                            runOperation("/shell-stream", JSONObject().put("command", command),
                                 if (zh) "移除結果" else "Removal result")
                         }
                     }
