@@ -96,7 +96,7 @@ jobs:
           bitmap = stable.find(".//bitmap")
           if bitmap is None or bitmap.attrib.get("{%s}src" % ns["android"]) != "@drawable/ic_launcher_foreground_image":
               raise SystemExit("::error::Stable launcher inset does not reference the original artwork")
-          expected_inset = {"insetLeft": "21dp", "insetTop": "21dp", "insetRight": "21dp", "insetBottom": "21dp"}
+          expected_inset = {"insetLeft": "21dp", "insetTop": "25dp", "insetRight": "21dp", "insetBottom": "21dp"}
           for attribute, expected in expected_inset.items():
               if stable.attrib.get("{%s}%s" % (ns["android"], attribute)) != expected:
                   raise SystemExit(f"::error::Launcher safe-zone {attribute} must be {expected}")
