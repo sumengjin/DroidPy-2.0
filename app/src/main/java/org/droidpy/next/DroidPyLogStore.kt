@@ -40,7 +40,7 @@ internal object DroidPyLogStore {
                 file.parentFile?.mkdirs()
                 if (file.exists() && file.length() > 220L * 1024L) {
                     val retained = file.readLines(Charsets.UTF_8).takeLast(250)
-                    file.writeText(retained.joinToString("\n") + "\n, Charsets.UTF_8)
+                    file.writeText(retained.joinToString("\n") + "\n", Charsets.UTF_8)
                 }
                 file.appendText(line, Charsets.UTF_8)
             }
