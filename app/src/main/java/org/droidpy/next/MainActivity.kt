@@ -627,11 +627,11 @@ private fun WorkspaceTheme(
             primary = primary,
             onPrimary = onAccent,
             primaryContainer = primaryContainerColor,
-            onPrimaryContainer = bestReadableForeground(primary),
+            onPrimaryContainer = onPrimaryContainerColor,
             secondary = secondary,
             onSecondary = bestReadableForeground(secondary),
             secondaryContainer = secondaryContainerColor,
-            onSecondaryContainer = readableThemeForeground(preset.onSurface, adaptiveSurface),
+            onSecondaryContainer = onSecondaryContainerColor,
             tertiary = secondary,
             onTertiary = bestReadableForeground(secondary),
             // Semantic Material surfaces stay opaque. Workspace transparency is
