@@ -23,7 +23,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStream
-import java.net.HttpURLConnection
 import java.net.IDN
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -34,12 +33,10 @@ import java.net.Socket
 import java.net.URI
 import java.net.URL
 import java.net.URLDecoder
-import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -1606,34 +1603,39 @@ def clipboard_set(text):
         }
     }
 
-    private fun killProcessTree(proc: Process) {
-        try {
-            val pidField = proc.javaClass.getDeclaredField("pid").apply { isAccessible = true }
-            val rootPid = (pidField.get(proc) as? Int) ?: -1
-            if (rootPid > 0) {
-                fun collectDescendants(parentPid: Int, out: MutableList<Int>) {
-                    File("/proc").listFiles()?.forEach { entry ->
-                        val childPid = entry.name.toIntOrNull() ?: return@forEach
-                        try {
-                            val stat = File(entry, "stat").readText()
-                            val rp = stat.lastIndexOf(')')
-                            if (rp > 0) {
-                                val fields = stat.substring(rp + 2).trim().split(Regex("""\s+"""))
-                                val ppid = fields.getOrNull(1)?.toIntOrNull()
-                                if (ppid == parentPid && childPid !in out) {
-                                    collectDescendants(childPid, out)
-                                    out.add(childPid)
-                                }
-                            }
-                        } catch (_: Exception) {
+    private fun collectProcessDescendants(rootPid: Int): List<Int> {
+        val descendants = mutableListOf<Int>()
+
+        fun visit(parentPid: Int) {
+            File("/proc").listFiles()?.forEach { entry ->
+                val childPid = entry.name.toIntOrNull() ?: return@forEach
+                if (childPid in descendants) return@forEach
+                try {
+                    val stat = File(entry, "stat").readText(Charsets.US_ASCII)
+                    val closeParen = stat.lastIndexOf(')')
+                    if (closeParen > 0) {
+                        val fields = stat.substring(closeParen + 2).trim().split(Regex("""\s+"""))
+                        val parentOfChild = fields.getOrNull(1)?.toIntOrNull()
+                        if (parentOfChild == parentPid) {
+                            visit(childPid)
+                            descendants.add(childPid)
                         }
                     }
+                } catch (_: Exception) {
                 }
-                val pids = mutableListOf<Int>()
-                collectDescendants(rootPid, pids)
-                pids.add(rootPid)
-                pids.forEach { p ->
-                    try { android.os.Process.killProcess(p) } catch (_: Exception) {}
+            }
+        }
+
+        visit(rootPid)
+        return descendants
+    }
+
+    private fun killProcessTree(proc: Process) {
+        try {
+            val rootPid = processPid(proc)
+            if (rootPid > 0) {
+                (collectProcessDescendants(rootPid) + rootPid).forEach { pid ->
+                    try { android.os.Process.killProcess(pid) } catch (_: Exception) {}
                 }
             }
         } catch (_: Exception) {
@@ -1717,18 +1719,6 @@ def clipboard_set(text):
             .put("killedCount", 0)
             .put("killed", JSONArray())
             .put("message", "Read-only process scan; no Python process is terminated based on age.")
-    }
-
-    /** Storage access is a prerequisite for DroidPy's first-use workspace setup. */
-    private fun hasRequiredStorageAccess(): Boolean {
-        val requiresAllFilesAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            appContext.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.R
-        return if (requiresAllFilesAccess) {
-            Environment.isExternalStorageManager()
-        } else {
-            appContext.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-                PackageManager.PERMISSION_GRANTED
-        }
     }
 
     /**
@@ -2537,7 +2527,7 @@ def clipboard_set(text):
                     // Android 11+ all-files access is NOT required to execute Python there.
                     // Keep external-storage permission as a separate capability; never let
                     // its absence make an otherwise healthy private Python runtime unusable.
-                    val storageAccessGranted = hasRequiredStorageAccess()
+                    val storageAccessGranted = hasStorageAccess()
                     val pythonInitialized = isPythonEnvironmentInitialized()
                     val pythonPackageInstalled = pythonInitialized && isPythonPackageInstalled()
                     val pythonVersion = if (pythonPackageInstalled) probePythonVersion() else null
@@ -3767,28 +3757,7 @@ def clipboard_set(text):
                 ?.readText(Charsets.US_ASCII)?.trim()?.toIntOrNull() ?: return false
             if (rootPid <= 0) return false
 
-            // The PID file points at a shell root. Signal its complete process tree.
-            fun collectDescendants(parentPid: Int, out: MutableList<Int>) {
-                File("/proc").listFiles()?.forEach { entry ->
-                    val childPid = entry.name.toIntOrNull() ?: return@forEach
-                    try {
-                        val stat = File(entry, "stat").readText(Charsets.US_ASCII)
-                        val closeParen = stat.lastIndexOf(')')
-                        if (closeParen > 0) {
-                            val fields = stat.substring(closeParen + 2).trim().split(Regex("""\s+"""))
-                            val parentOfChild = fields.getOrNull(1)?.toIntOrNull()
-                            if (parentOfChild == parentPid && childPid !in out) {
-                                collectDescendants(childPid, out)
-                                out.add(childPid)
-                            }
-                        }
-                    } catch (_: Exception) {
-                    }
-                }
-            }
-
-            val descendants = mutableListOf<Int>()
-            collectDescendants(rootPid, descendants)
+            val descendants = collectProcessDescendants(rootPid)
             val targets = if (signal == 19) descendants + rootPid else listOf(rootPid) + descendants.asReversed()
             var signaled = 0
             targets.forEach { targetPid ->

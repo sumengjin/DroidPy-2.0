@@ -23,8 +23,6 @@ import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
@@ -39,8 +37,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.window.Dialog
@@ -101,16 +97,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
 import org.json.JSONArray
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.io.File
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.droidpy.next.runtime.NativeTerminalHost
 import org.droidpy.next.ui.DroidPyTypography
-import org.droidpy.next.ui.theme.DroidPySpace
 
 
 
@@ -527,78 +519,6 @@ private fun normalizeStreamedTerminalOutput(value: String): String {
     }
     flushScriptOutput()
     return result.joinToString("\n")
-}
-
-@Composable
-private fun LegacyTerminalOutputFeed(
-    externalOutput: String,
-    packageOutput: String,
-    modifier: Modifier = Modifier
-) {
-    // Match the native PTY: use the device's system UI font, not the generic
-    // DroidSansMono alias. The terminal grid remains aligned by TerminalRenderer.
-    val terminalOutputFont = DroidPyTypography.terminalFamily
-    val content = buildString {
-        if (externalOutput.isNotBlank()) append(normalizeStreamedTerminalOutput(externalOutput).trimEnd())
-        if (packageOutput.isNotBlank()) {
-            if (isNotEmpty()) append("\n\n")
-            val cleanPackages = cleanTerminalDisplayText(packageOutput)
-                .replace(Regex("(?m)^\\[DroidPy(?: [^]]+)?\\] ?"), "")
-            append("[套件管理]\n").append(cleanPackages.trimEnd())
-        }
-    }
-    val scrollState = rememberScrollState()
-    LaunchedEffect(content) {
-        if (content.isNotEmpty()) scrollState.animateScrollTo(scrollState.maxValue)
-    }
-    Column(modifier = modifier.fillMaxSize()) {
-        SelectionContainer {
-        Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState)
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (content.isBlank()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("終端機已就緒", color = MaterialTheme.colorScheme.onBackground,
-                            style = MaterialTheme.typography.bodyMedium)
-                        Text("執行 Python 程式後，輸出會顯示在這裡。",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            } else {
-                content.split(Regex("\\n\\s*\\n")).forEach { block ->
-                    val isError = Regex("(?i)(traceback|\\berror\\b|exception|failed|fatal)").containsMatchIn(block)
-                    val isSystem = Regex("^\\[[0-9]{2}:[0-9]{2}").containsMatchIn(block.trimStart())
-                    // Keep all ordinary terminal output neutral; semantic errors remain distinct.
-                    val color = MaterialTheme.colorScheme.onBackground
-                    if (isError) {
-                        Surface(color = MaterialTheme.colorScheme.error.copy(alpha = 0.09f),
-                            shape = RoundedCornerShape(10.dp)) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("錯誤訊息", color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.labelSmall)
-                                Text(block, color = MaterialTheme.colorScheme.error,
-                                    fontFamily = terminalOutputFont,
-                                    fontSize = 13.sp, lineHeight = 19.5.sp, softWrap = true)
-                            }
-                        }
-                    } else {
-                        Text(block,
-                            color = if (isSystem) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f) else color,
-                            fontFamily = terminalOutputFont,
-                            fontSize = if (isSystem) 12.sp else 13.sp,
-                            lineHeight = if (isSystem) 18.sp else 19.5.sp,
-                            softWrap = true)
-                    }
-                }
-            }
-        }
-        }
-    }
 }
 
 @Composable
