@@ -1,5 +1,5 @@
 name: Android Build
-# Keep the signed Beta build available for UI and interaction regression checks.
+# CI validates icon resources and runs tests first. Signed APKs are built only after CI passes on push/manual dispatch.
 
 on:
   push:
@@ -27,16 +27,77 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: droidpy-android-build-${{ github.ref }}
-  # Keep a validation/build run alive while follow-up commits are pushed.
-  cancel-in-progress: false
+  group: droidpy-android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  validate-and-test:
+    name: Validate resources and run tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate launcher icon assets and references
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check Pillow
+          python - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          from PIL import Image
+
+          asset = Path("app/src/main/res/drawable-nodpi/ic_launcher_foreground_image.webp")
+          if not asset.is_file() or asset.stat().st_size < 16384:
+              raise SystemExit(f"::error::Launcher artwork is missing or suspiciously small: {asset}")
+          try:
+              with Image.open(asset) as image:
+                  image.verify()
+              with Image.open(asset) as image:
+                  if image.size != (1024, 1024):
+                      raise SystemExit(f"::error::Unexpected launcher artwork dimensions: {image.size}")
+                  if "A" not in image.getbands():
+                      raise SystemExit("::error::Launcher artwork must preserve its alpha channel")
+          except Exception as error:
+              raise SystemExit(f"::error::Launcher artwork cannot be decoded: {error}")
+
+          ns = {"android": "http://schemas.android.com/apk/res/android"}
+          checks = {
+              "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml": "@drawable/ic_launcher_foreground",
+              "app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml": "@drawable/ic_launcher_foreground",
+              "app/src/beta/res/mipmap-anydpi-v26/ic_launcher.xml": "@drawable/ic_launcher_beta_foreground",
+              "app/src/beta/res/mipmap-anydpi-v26/ic_launcher_round.xml": "@drawable/ic_launcher_beta_foreground",
+          }
+          for filename, expected in checks.items():
+              root = ET.parse(filename).getroot()
+              foreground = root.find("foreground")
+              actual = foreground.attrib.get("{%s}drawable" % ns["android"]) if foreground is not None else None
+              if actual != expected:
+                  raise SystemExit(f"::error::{filename} points to {actual!r}; expected {expected!r}")
+          print("Launcher icon asset integrity and Stable/Beta adaptive icon references passed.")
+          PY
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Run native regression tests
+        run: gradle --no-daemon :app:testStableReleaseUnitTest :app:testBetaReleaseUnitTest --stacktrace
+
   build:
-    name: Build signed Beta APK
+    name: Build and verify signed Beta APK
+    needs: validate-and-test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -53,7 +114,6 @@ jobs:
         run: |
           set -euo pipefail
           BOOTSTRAP=app/src/main/assets/bootstrap-aarch64.zip
-          # Unit-test executables are not part of the end-user Termux runtime.
           zip -q -d "$BOOTSTRAP" 'libexec/installed-tests/*'
           if unzip -Z1 "$BOOTSTRAP" | grep -q '^libexec/installed-tests/'; then
             echo "::error::Bootstrap test binaries were not fully removed"
@@ -72,12 +132,6 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-
-      - name: Run legacy native regression tests
-        run: |
-          set -euo pipefail
-          gradle --no-daemon :app:testStableReleaseUnitTest :app:testBetaReleaseUnitTest --stacktrace
-
       - name: Restore and verify DroidPy signing key
         env:
           CUSTOM_KS_B64: ${{ secrets.DROIDPY_KEYSTORE_BASE64 }}
@@ -88,7 +142,7 @@ jobs:
           set -euo pipefail
           for name in CUSTOM_KS_B64 CUSTOM_STORE_PASS CUSTOM_KEY_ALIAS CUSTOM_KEY_PASS; do
             if [ -z "${!name:-}" ]; then
-              echo "::error::缺少受保護的 DroidPy 簽名 Secret：$name。請將舊 DroidPy 專案中同名的四項簽名 Secret 安全設定到 DroidPy-2.0。"
+              echo "::error::缺少受保護的 DroidPy 簽名 Secret：$name。"
               exit 1
             fi
           done
@@ -114,29 +168,20 @@ jobs:
             echo "DROIDPY_KEY_PASSWORD=$CUSTOM_KEY_PASS"
           } >> "$GITHUB_ENV"
 
-      - name: Build signed Beta APK only
-        run: |
-          set -euo pipefail
-          gradle --no-daemon :app:assembleBetaRelease
+      - name: Build signed Beta APK
+        run: gradle --no-daemon :app:assembleBetaRelease
 
-      - name: Verify Beta APK signature
+      - name: Verify APK signature and embedded launcher artwork
         run: |
           set -euo pipefail
           APKSIGNER=$(find "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -type f -name apksigner -perm -u+x | sort -V | tail -n1)
+          APK=$(find app/build/outputs/apk/beta/release -maxdepth 1 -name '*.apk' -print -quit)
+          test -n "$APK"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          ACTUAL_CERT=$( "$APKSIGNER" verify --print-certs "$APK" 2>&1 | sed -nE 's/.*certificate SHA-256 digest: *([0-9A-Fa-f:]+).*/\1/ip' | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          test "$ACTUAL_CERT" = "353F581792A659420EAF1E8EC278E7F5F78C8B13F767EA0A9E3DDEA682AEB818"
           mkdir -p release-apk
-          verify_and_copy() {
-            local variant="$1"
-            local expected_name="$2"
-            local apk
-            apk=$(find "app/build/outputs/apk/$variant/release" -maxdepth 1 -name '*.apk' -print -quit)
-            test -n "$apk"
-            "$APKSIGNER" verify --verbose --print-certs "$apk"
-            local actual
-            actual=$("$APKSIGNER" verify --print-certs "$apk" 2>&1 | sed -nE 's/.*certificate SHA-256 digest: *([0-9A-Fa-f:]+).*/\1/ip' | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
-            test "$actual" = "353F581792A659420EAF1E8EC278E7F5F78C8B13F767EA0A9E3DDEA682AEB818"
-            cp "$apk" "release-apk/$expected_name"
-          }
-          verify_and_copy beta DroidPy-arm64-2.0.0-Beta.apk
+          cp "$APK" release-apk/DroidPy-arm64-2.0.0-Beta.apk
 
       - name: Upload Beta APK artifact
         uses: actions/upload-artifact@v4
