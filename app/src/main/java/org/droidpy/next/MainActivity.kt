@@ -313,7 +313,9 @@ class MainActivity : ComponentActivity() {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = Color.Transparent,
-                    contentColor = selectedTheme.onBackground
+                    // Inherit the foreground resolved against the current 3D scene
+                    // and workspace opacity by WorkspaceTheme.
+                    contentColor = MaterialTheme.colorScheme.onBackground
                 ) {
                     WorkspaceFoundation(
                         preset = selectedTheme,
