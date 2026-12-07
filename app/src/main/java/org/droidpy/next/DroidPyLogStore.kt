@@ -114,13 +114,15 @@ internal object DroidPyLogStore {
                 val content = runCatching {
                     file.readText(Charsets.UTF_8).takeLast(1024 * 1024)
                 }.getOrElse { "[無法讀取：${it.message}]" }
-                append(sanitizeDiagnosticLog(redact(content))).append('\n')
+                append(sanitizeForExport(content)).append('\n')
             }
             if (files.isEmpty()) append("\n目前沒有可匯出的日誌。\n")
         }
     }
 
     internal fun redactForExport(value: String): String = redact(value)
+
+    internal fun sanitizeForExport(value: String): String = sanitizeDiagnosticLog(redact(value))
 
     /** Remove sensitive content written by older app versions before it can be exported. */
     private fun sanitizeDiagnosticLog(value: String): String {
