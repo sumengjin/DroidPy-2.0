@@ -15,7 +15,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.util.Log
 import org.droidpy.next.DroidPyLogStore
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,13 +22,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -128,26 +134,41 @@ fun NativeCrawlerBrowserScreen(
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.fillMaxSize().imePadding(),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
+            // Compact native app bar: clear identity, current task and a predictable exit.
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("爬蟲瀏覽器", style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f))
-                TextButton(onClick = onClose) { Text("返回編輯器") }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text("爬蟲工作台", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        if (pageLoading) "網頁載入中 · $pageProgress%" else "互動式登入與工作階段管理",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onClose, enabled = !captureBusy) {
+                    Icon(Icons.Outlined.Close, contentDescription = "返回工作區")
+                }
             }
+
+            // Address bar is the primary control and stays visible on both phone and tablet.
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                Icon(Icons.Outlined.Home, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text("網址") },
+                    label = { Text("網站網址") },
+                    placeholder = { Text("輸入網址或網域") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { navigate(address) })
                 )
@@ -160,115 +181,138 @@ fun NativeCrawlerBrowserScreen(
                                     message = "重新整理失敗：${error.message ?: error.javaClass.simpleName}"
                                     logBrowser("WARN", "Reload failed type=${error.javaClass.simpleName}")
                                 }
-                        } else {
-                            navigate(address)
+                        } else navigate(address)
+                    },
+                    enabled = !captureBusy
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "重新整理")
+                }
+                FilledTonalButton(onClick = { navigate(address) }, enabled = !captureBusy) {
+                    Text("前往")
+                }
+            }
+
+            // Browser navigation and session tools are fixed, not hidden in a horizontal scroller.
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                IconButton(
+                    onClick = {
+                        val current = activeWebView()
+                        if (current?.let { runCatching { it.canGoBack() }.getOrDefault(false) } == true)
+                            runCatching { current.goBack() }
+                        else message = "沒有可返回的頁面"
+                    },
+                    enabled = activeWebView()?.let { runCatching { it.canGoBack() }.getOrDefault(false) } == true
+                ) { Icon(Icons.Outlined.ArrowBack, contentDescription = "上一頁") }
+                IconButton(
+                    onClick = {
+                        val current = activeWebView()
+                        if (current?.let { runCatching { it.canGoForward() }.getOrDefault(false) } == true)
+                            runCatching { current.goForward() }
+                        else message = "沒有下一頁"
+                    },
+                    enabled = activeWebView()?.let { runCatching { it.canGoForward() }.getOrDefault(false) } == true
+                ) { Icon(Icons.Outlined.ArrowForward, contentDescription = "下一頁") }
+                IconButton(
+                    onClick = {
+                        desktopMode = !desktopMode
+                        activeWebView()?.let { view ->
+                            runCatching {
+                                view.settings.userAgentString = if (desktopMode) DESKTOP_CRAWLER_UA else MOBILE_CRAWLER_UA
+                                view.reload()
+                            }
                         }
                     },
                     enabled = !captureBusy
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = "重新整理",
-                        tint = MaterialTheme.colorScheme.onSurface
+                        if (desktopMode) Icons.Outlined.Smartphone else Icons.Outlined.DesktopWindows,
+                        contentDescription = if (desktopMode) "切換手機版" else "切換桌面版"
                     )
                 }
-                TextButton(onClick = { navigate(address) }) { Text("前往") }
-            }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = {
-                    val current = activeWebView()
-                    if (current?.let { runCatching { it.canGoBack() }.getOrDefault(false) } == true) runCatching { current.goBack() }
-                    else message = "沒有可返回的頁面"
-                }) { Text("上一頁") }
-                TextButton(onClick = {
-                    val current = activeWebView()
-                    if (current?.let { runCatching { it.canGoForward() }.getOrDefault(false) } == true) runCatching { current.goForward() }
-                    else message = "沒有下一頁"
-                }) { Text("下一頁") }
-                TextButton(onClick = {
-                    desktopMode = !desktopMode
-                    activeWebView()?.let { view ->
-                        runCatching {
-                            view.settings.userAgentString = if (desktopMode) DESKTOP_CRAWLER_UA else MOBILE_CRAWLER_UA
-                            view.reload()
-                        }
-                    }
-                }) { Text(if (desktopMode) "手機版" else "桌面版") }
-                TextButton(onClick = {
-                    val current = activeWebView()
-                    val target = current?.url ?: address
-                    val parsed = Uri.parse(target)
-                    if ((!parsed.scheme.equals("http", true) && !parsed.scheme.equals("https", true)) ||
-                        parsed.host.isNullOrBlank()
-                    ) {
-                        message = "請先開啟要登入的網站。"
-                    } else {
-                        try {
-                            CookieManager.getInstance().flush()
-                            val rawCookie = CookieManager.getInstance().getCookie(target).orEmpty()
-                            val cookieMap = JSONObject()
-                            var count = 0
-                            rawCookie.split(";").forEach { part ->
-                                val item = part.trim()
-                                val equalsAt = item.indexOf('=')
-                                if (equalsAt > 0) {
-                                    val key = item.substring(0, equalsAt).trim()
-                                    val value = item.substring(equalsAt + 1).trim()
-                                    if (key.isNotEmpty()) {
-                                        cookieMap.put(key, value)
-                                        count++
-                                    }
-                                }
-                            }
-                            if (count == 0) {
-                                message = "目前沒有可擷取的 Cookie；請確認已登入並停留在登入後頁面。"
-                                logBrowser("WARN", "Cookie capture found no cookies host=${parsed.host}")
-                            } else {
-                                val userAgent = current?.settings?.userAgentString ?: MOBILE_CRAWLER_UA
-                                val session = JSONObject()
-                                    .put("url", target)
-                                    .put("headers", JSONObject().put("User-Agent", userAgent))
-                                    .put("cookies", cookieMap)
-                                    .put("cookie_header", rawCookie)
-                                captureBusy = true
-                                message = "正在安全保存 Cookie 工作階段…"
-                                scope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) {
-                                            workspaceDir.mkdirs()
-                                            val destination = File(workspaceDir, "cookies.json")
-                                            val temporary = File(workspaceDir, ".cookies.json.tmp")
-                                            temporary.writeText(session.toString(2), Charsets.UTF_8)
-                                            if (destination.exists() && !destination.delete()) {
-                                                error("無法替換舊的 cookies.json")
-                                            }
-                                            if (!temporary.renameTo(destination)) {
-                                                temporary.copyTo(destination, overwrite = true)
-                                                temporary.delete()
-                                            }
+                Text(
+                    if (desktopMode) "桌面版" else "手機版",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                Button(
+                    onClick = {
+                        val current = activeWebView()
+                        val target = current?.url ?: address
+                        val parsed = Uri.parse(target)
+                        if ((!parsed.scheme.equals("http", true) && !parsed.scheme.equals("https", true)) ||
+                            parsed.host.isNullOrBlank()
+                        ) {
+                            message = "請先開啟要登入的網站。"
+                        } else {
+                            try {
+                                CookieManager.getInstance().flush()
+                                val rawCookie = CookieManager.getInstance().getCookie(target).orEmpty()
+                                val cookieMap = JSONObject()
+                                var count = 0
+                                rawCookie.split(";").forEach { part ->
+                                    val item = part.trim()
+                                    val equalsAt = item.indexOf('=')
+                                    if (equalsAt > 0) {
+                                        val key = item.substring(0, equalsAt).trim()
+                                        val value = item.substring(equalsAt + 1).trim()
+                                        if (key.isNotEmpty()) {
+                                            cookieMap.put(key, value)
+                                            count++
                                         }
-                                        message = "已擷取 $count 筆 Cookie，工作階段已保存。"
-                                        logBrowser(message = "Cookie session exported count=$count host=${parsed.host}")
-                                        onCookiesCaptured(count, parsed.host.orEmpty())
-                                        onClose()
-                                    } catch (error: Exception) {
-                                        message = "Cookie 保存失敗：${error.message ?: error.javaClass.simpleName}"
-                                        logBrowser("ERROR", "Cookie session export failed type=${error.javaClass.simpleName}")
-                                    } finally {
-                                        captureBusy = false
                                     }
                                 }
+                                if (count == 0) {
+                                    message = "目前沒有可擷取的 Cookie；請確認已登入並停留在登入後頁面。"
+                                    logBrowser("WARN", "Cookie capture found no cookies host=${parsed.host}")
+                                } else {
+                                    val userAgent = current?.settings?.userAgentString ?: MOBILE_CRAWLER_UA
+                                    val session = JSONObject()
+                                        .put("url", target)
+                                        .put("headers", JSONObject().put("User-Agent", userAgent))
+                                        .put("cookies", cookieMap)
+                                        .put("cookie_header", rawCookie)
+                                    captureBusy = true
+                                    message = "正在保存登入工作階段…"
+                                    scope.launch {
+                                        try {
+                                            withContext(Dispatchers.IO) {
+                                                workspaceDir.mkdirs()
+                                                val destination = File(workspaceDir, "cookies.json")
+                                                val temporary = File(workspaceDir, ".cookies.json.tmp")
+                                                temporary.writeText(session.toString(2), Charsets.UTF_8)
+                                                if (destination.exists() && !destination.delete()) {
+                                                    error("無法替換舊的 cookies.json")
+                                                }
+                                                if (!temporary.renameTo(destination)) {
+                                                    temporary.copyTo(destination, overwrite = true)
+                                                    temporary.delete()
+                                                }
+                                            }
+                                            message = "已保存 $count 筆 Cookie，工作階段已就緒。"
+                                            logBrowser(message = "Cookie session exported count=$count host=${parsed.host}")
+                                            onCookiesCaptured(count, parsed.host.orEmpty())
+                                            onClose()
+                                        } catch (error: Exception) {
+                                            message = "Cookie 保存失敗：${error.message ?: error.javaClass.simpleName}"
+                                            logBrowser("ERROR", "Cookie session export failed type=${error.javaClass.simpleName}")
+                                        } finally {
+                                            captureBusy = false
+                                        }
+                                    }
+                                }
+                            } catch (error: Exception) {
+                                message = "Cookie 擷取失敗：${error.message ?: error.javaClass.simpleName}"
                             }
-                        } catch (error: Exception) {
-                            message = "Cookie 擷取失敗：${error.message ?: error.javaClass.simpleName}"
                         }
-                    }
-                }, enabled = !captureBusy) {
-                    Text(if (captureBusy) "保存中…" else "擷取 Cookie")
+                    },
+                    enabled = !captureBusy
+                ) {
+                    Text(if (captureBusy) "保存中…" else "保存登入工作階段")
                 }
             }
             if (pageLoading) {
@@ -478,18 +522,24 @@ fun NativeCrawlerBrowserScreen(
                     logBrowser(message = "WebView release complete owner=${System.identityHashCode(released)} attached=${released.isAttachedToWindow}")
                 }
             )
-            Text(
-                pageError ?: message,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                "診斷：$pageDiagnostic · WebView $webViewSize · 載入 $pageProgress%",
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    pageError ?: message,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (pageError != null) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                Text(
+                    if (pageLoading) "$pageProgress%" else "WebView 就緒",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
