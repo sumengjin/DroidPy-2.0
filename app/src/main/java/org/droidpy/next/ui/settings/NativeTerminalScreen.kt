@@ -1139,7 +1139,7 @@ fun NativeTerminalScreen(
                                         "Init",
                                         "PTY initialization still running; elapsedMs=${now - initStartedAtMs}; " +
                                             "shellPid=${activeSession.getPid()}; transcriptChars=${currentTranscript.length}; " +
-                                            "promptGeneration=${nativePromptGeneration}; title=${activeSession.getTitle().orEmpty().take(100)}"
+                                            "promptGeneration=${nativePromptGeneration}"
                                     )
                                     lastProgressLogMs = now
                                 }
