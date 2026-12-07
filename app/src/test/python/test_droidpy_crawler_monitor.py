@@ -31,6 +31,15 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         template_end = kotlin_source.find('""".trimIndent()', template_start)
         self.assertGreaterEqual(template_end, 0, "Could not locate PTY runner template end")
         runner_source = textwrap.dedent(kotlin_source[template_start:template_end])
+        # Resolve Kotlin template expressions to harmless Python literals before parsing.
+        for expression, replacement in (
+            ("${rows.coerceIn(5, 200)}", "24"),
+            ("${columns.coerceIn(20, 300)}", "80"),
+            ("${port}", "8767"),
+            ("${crawlerToken}", "test-token"),
+        ):
+            runner_source = runner_source.replace(expression, replacement)
+        self.assertNotIn("${", runner_source, "Unresolved Kotlin template expression")
         try:
             compile(runner_source, "droidpy-pty-runner.py", "exec")
         except SyntaxError as error:
