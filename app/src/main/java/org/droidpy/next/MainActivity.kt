@@ -578,16 +578,17 @@ private fun WorkspaceTheme(
     sceneColors: List<Color>,
     content: @Composable () -> Unit
 ) {
-    val effectiveBackground = adaptiveWorkspaceBackground(preset, sceneColors, paneTransparency)
     val backgroundSamples = workspaceBackgroundSamples(preset, sceneColors, paneTransparency)
-    val effectiveLight = colorLuminance(effectiveBackground) >= 0.179f
     val foreground = readableThemeForegroundAcross(preset.onBackground, backgroundSamples)
     val adaptiveSurface = preset.surface
     val adaptiveSurfaceVariant = preset.surfaceVariant
     // Standard native screens use opaque theme surfaces; their semantic text colors
     // must be contrasted against their own containers, not the changing scenic backdrop.
     val surfaceForeground = readableThemeForeground(preset.onSurface, adaptiveSurface)
-    val surfaceMuted = readableThemeColor(preset.onSurfaceVariant, adaptiveSurfaceVariant)
+    val surfaceMuted = readableThemeForegroundAcross(
+        preset.onSurfaceVariant,
+        listOf(adaptiveSurface, adaptiveSurfaceVariant)
+    )
     val surfaceOutline = readableThemeColor(preset.outline, adaptiveSurface, 3f)
     val surfaceOutlineVariant = readableThemeColor(
         compositeColor(preset.outline, adaptiveSurface, 0.65f),
@@ -608,7 +609,7 @@ private fun WorkspaceTheme(
     // Resolve its light/dark variant from the actual opaque surface, never the 3D scene.
     val surfaceIsLight = colorLuminance(adaptiveSurface) >= 0.179f
     val errorColor = if (surfaceIsLight) Color(0xFFB3261E) else Color(0xFFFFB4AB)
-    val common = if (effectiveLight) {
+    val common = if (surfaceIsLight) {
         lightColorScheme(
             primary = primary,
             onPrimary = onAccent,
