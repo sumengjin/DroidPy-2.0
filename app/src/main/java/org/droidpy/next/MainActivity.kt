@@ -417,18 +417,26 @@ private fun bestReadableForeground(background: Color): Color =
  * to generic black/white. Only move toward a neutral endpoint when the actual
  * glass-composited scene would otherwise make the text fail WCAG contrast.
  */
-private fun readableThemeForeground(preferred: Color, background: Color): Color {
-    if (contrastRatio(preferred, background) >= 4.5f) return preferred
+private fun readableThemeColor(
+    preferred: Color,
+    background: Color,
+    minimumRatio: Float = 4.5f
+): Color {
+    if (contrastRatio(preferred, background) >= minimumRatio) return preferred
     val target = bestReadableForeground(background)
+    if (contrastRatio(target, background) < minimumRatio) return target
     var low = 0f
     var high = 1f
     repeat(18) {
         val amount = (low + high) / 2f
         val candidate = compositeColor(target, preferred, amount)
-        if (contrastRatio(candidate, background) >= 4.5f) high = amount else low = amount
+        if (contrastRatio(candidate, background) >= minimumRatio) high = amount else low = amount
     }
     return compositeColor(target, preferred, high)
 }
+
+private fun readableThemeForeground(preferred: Color, background: Color): Color =
+    readableThemeColor(preferred, background, 4.5f)
 
 private fun ensureReadableAccent(accent: Color, background: Color, themeForeground: Color): Color {
     if (contrastRatio(accent, background) >= 4.5f) return accent
@@ -575,25 +583,31 @@ private fun WorkspaceTheme(
     val effectiveLight = colorLuminance(effectiveBackground) >= 0.179f
     val foreground = readableThemeForegroundAcross(preset.onBackground, backgroundSamples)
     val adaptiveSurface = preset.surface
+    val adaptiveSurfaceVariant = preset.surfaceVariant
     // Standard native screens use opaque theme surfaces; their semantic text colors
-    // must be contrasted against those surfaces, not the changing scenic backdrop.
+    // must be contrasted against their own containers, not the changing scenic backdrop.
     val surfaceForeground = readableThemeForeground(preset.onSurface, adaptiveSurface)
-    val surfaceMuted = readableThemeForegroundAcross(preset.onSurface, listOf(adaptiveSurface))
+    val surfaceMuted = readableThemeColor(preset.onSurfaceVariant, adaptiveSurfaceVariant)
+    val surfaceOutline = readableThemeColor(preset.outline, adaptiveSurface, 3f)
+    val surfaceOutlineVariant = readableThemeColor(
+        compositeColor(preset.outline, adaptiveSurface, 0.65f),
+        adaptiveSurface,
+        1.5f
+    )
     val primary = ensureReadableAccentAcross(preset.primary, listOf(adaptiveSurface), surfaceForeground)
     val secondary = ensureReadableAccentAcross(preset.secondary, listOf(adaptiveSurface), surfaceForeground)
     val primaryContainerColor = compositeColor(primary, adaptiveSurface, if (!preset.light) 0.28f else 0.16f)
     val secondaryContainerColor = compositeColor(secondary, adaptiveSurface, if (!preset.light) 0.30f else 0.20f)
     val onPrimaryContainerColor = readableThemeForegroundAcross(preset.onSurface, listOf(primaryContainerColor))
     val onSecondaryContainerColor = readableThemeForegroundAcross(preset.onSurface, listOf(secondaryContainerColor))
-    val readableOutline = compositeColor(surfaceForeground, adaptiveSurface, 0.42f)
-    val readableOutlineVariant = compositeColor(surfaceForeground, adaptiveSurface, 0.28f)
-
-    // Define the complete semantic palette instead of relying on Material defaults
-    // for secondary/unselected controls. Every screen inherits the active preset.
-    val outline = readableOutline
-    val outlineVariant = readableOutlineVariant
+    // Preserve each preset's own border colors while enforcing visible contrast.
+    val outline = surfaceOutline
+    val outlineVariant = surfaceOutlineVariant
     val onAccent = bestReadableForeground(primary)
-    val errorColor = if (effectiveLight) Color(0xFFB3261E) else Color(0xFFFFB4AB)
+    // Error text appears on opaque settings/dialog surfaces as well as in the workspace.
+    // Resolve its light/dark variant from the actual opaque surface, never the 3D scene.
+    val surfaceIsLight = colorLuminance(adaptiveSurface) >= 0.179f
+    val errorColor = if (surfaceIsLight) Color(0xFFB3261E) else Color(0xFFFFB4AB)
     val common = if (effectiveLight) {
         lightColorScheme(
             primary = primary,
@@ -612,7 +626,7 @@ private fun WorkspaceTheme(
             onBackground = foreground,
             surface = adaptiveSurface,
             onSurface = surfaceForeground,
-            surfaceVariant = adaptiveSurface,
+            surfaceVariant = adaptiveSurfaceVariant,
             onSurfaceVariant = surfaceMuted,
             surfaceTint = primary,
             inverseSurface = surfaceForeground,
@@ -640,7 +654,7 @@ private fun WorkspaceTheme(
             onBackground = foreground,
             surface = adaptiveSurface,
             onSurface = surfaceForeground,
-            surfaceVariant = adaptiveSurface,
+            surfaceVariant = adaptiveSurfaceVariant,
             onSurfaceVariant = surfaceMuted,
             surfaceTint = primary,
             inverseSurface = surfaceForeground,
@@ -680,8 +694,8 @@ private fun WorkspaceFoundation(
     val terminalSamples = workspaceBackgroundSamples(preset, listOf(terminalSceneColor), paneOpacity)
     val editorForeground = readableThemeForegroundAcross(preset.onBackground, editorSamples)
     val terminalForeground = readableThemeForegroundAcross(preset.onBackground, terminalSamples)
-    val editorMuted = readableThemeForegroundAcross(preset.onSurface, editorSamples)
-    val terminalMuted = readableThemeForegroundAcross(preset.onSurface, terminalSamples)
+    val editorMuted = readableThemeForegroundAcross(preset.onSurfaceVariant, editorSamples)
+    val terminalMuted = readableThemeForegroundAcross(preset.onSurfaceVariant, terminalSamples)
     val baseColorScheme = MaterialTheme.colorScheme
     val editorPrimary = ensureReadableAccentAcross(preset.primary, editorSamples, editorForeground)
     val terminalPrimary = ensureReadableAccentAcross(preset.primary, terminalSamples, terminalForeground)
@@ -692,6 +706,7 @@ private fun WorkspaceFoundation(
         onBackground = editorForeground,
         onSurface = editorForeground,
         onSurfaceVariant = editorMuted,
+        error = ensureReadableAccentAcross(baseColorScheme.error, editorSamples, editorForeground),
         // Workspace paper is rendered separately; editor dialogs must inherit an opaque theme.
         background = preset.surface,
         outline = compositeColor(editorForeground, editorEffectiveBackground, 0.30f),
@@ -704,6 +719,7 @@ private fun WorkspaceFoundation(
         onBackground = terminalForeground,
         onSurface = terminalForeground,
         onSurfaceVariant = terminalMuted,
+        error = ensureReadableAccentAcross(baseColorScheme.error, terminalSamples, terminalForeground),
         // Terminal transparency belongs to the renderer, not MaterialTheme surfaces.
         background = preset.surface,
         outline = compositeColor(terminalForeground, terminalEffectiveBackground, 0.30f),
@@ -1277,7 +1293,7 @@ private fun WorkspaceFoundation(
                     preset.onBackground
                 )
                 val topNavigationUnselected = readableThemeForegroundAcross(
-                    preset.onSurface,
+                    preset.onSurfaceVariant,
                     topNavigationSamples
                 )
                 Row(
@@ -1447,7 +1463,7 @@ private fun WorkspaceFoundation(
                         preset.onBackground
                     )
                     val bottomNavigationUnselected = readableThemeForegroundAcross(
-                        preset.onSurface,
+                        preset.onSurfaceVariant,
                         workspaceBackgroundSamples(preset, listOf(sceneColors.firstOrNull() ?: preset.background), paneOpacity)
                     )
                     Row(

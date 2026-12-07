@@ -1165,7 +1165,7 @@ fun NativeTerminalScreen(
                         else -> "Python disconnected"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (pythonConnected) Color(0xFF35B86B) else Color(0xFFE05A5A),
+                    color = if (pythonConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f)
                 )
                 (visibleTerminalCommandDurationMs ?: visibleScriptDurationMs)?.let { duration ->

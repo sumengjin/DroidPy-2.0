@@ -120,6 +120,7 @@ private data class ThemePalette(
     val background: Color,
     val surface: Color,
     val surfaceVariant: Color,
+    val onBackground: Color,
     val onSurface: Color,
     val onSurfaceVariant: Color,
     val outline: Color,
@@ -133,6 +134,7 @@ private val palettes: Map<String, ThemePalette> = ThemePreset.entries.associate 
         background = preset.background,
         surface = preset.surface,
         surfaceVariant = preset.surfaceVariant,
+        onBackground = preset.onBackground,
         onSurface = preset.onSurface,
         onSurfaceVariant = preset.onSurfaceVariant,
         outline = preset.outline,
@@ -162,8 +164,9 @@ fun DroidPyTheme(
     // Compose component readable across the complete theme catalogue.
     val primary = droidPyReadableTextColor(palette.background, palette.primary)
     val secondary = droidPyReadableTextColor(palette.background, palette.secondary)
+    val backgroundText = droidPyReadableTextColor(palette.background, palette.onBackground)
     val surfaceText = droidPyReadableTextColor(palette.surface, palette.onSurface)
-    val variantText = droidPyReadableTextColor(palette.surface, palette.onSurfaceVariant)
+    val variantText = droidPyReadableTextColor(palette.surfaceVariant, palette.onSurfaceVariant)
     val colors = if (palette.dark) {
         darkColorScheme(
             primary = primary,
@@ -171,7 +174,7 @@ fun DroidPyTheme(
             secondary = secondary,
             onSecondary = bestOnColor(secondary),
             background = palette.background,
-            onBackground = droidPyReadableTextColor(palette.background, palette.onSurface),
+            onBackground = backgroundText,
             surface = palette.surface,
             onSurface = surfaceText,
             surfaceVariant = palette.surfaceVariant,
@@ -179,7 +182,7 @@ fun DroidPyTheme(
             outline = palette.outline,
             outlineVariant = palette.outline.copy(alpha = 0.65f),
             secondaryContainer = palette.surfaceVariant,
-            onSecondaryContainer = droidPyReadableTextColor(palette.surfaceVariant, surfaceText),
+            onSecondaryContainer = variantText,
         )
     } else {
         lightColorScheme(
@@ -188,7 +191,7 @@ fun DroidPyTheme(
             secondary = secondary,
             onSecondary = bestOnColor(secondary),
             background = palette.background,
-            onBackground = droidPyReadableTextColor(palette.background, palette.onSurface),
+            onBackground = backgroundText,
             surface = palette.surface,
             onSurface = surfaceText,
             surfaceVariant = palette.surfaceVariant,
@@ -196,7 +199,7 @@ fun DroidPyTheme(
             outline = palette.outline,
             outlineVariant = palette.outline.copy(alpha = 0.75f),
             secondaryContainer = palette.surfaceVariant,
-            onSecondaryContainer = droidPyReadableTextColor(palette.surfaceVariant, surfaceText),
+            onSecondaryContainer = variantText,
         )
     }
     MaterialTheme(

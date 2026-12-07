@@ -24,7 +24,7 @@ fun NativeAboutScreen(
     Surface(
         modifier = modifier.fillMaxSize(),
         color = settingsContainerColor(),
-        contentColor = MaterialTheme.colorScheme.onBackground
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),

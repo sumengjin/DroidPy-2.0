@@ -58,7 +58,12 @@ fun NativeUpdaterScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(if (zh) "應用程式更新" else "App updates", style = MaterialTheme.typography.titleLarge)
-            Card {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = settingsContainerColor(),
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+            ) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(if (zh) "目前版本" else "Installed version", style = MaterialTheme.typography.labelLarge)
                     Text(currentVersion, style = MaterialTheme.typography.headlineSmall)
@@ -96,7 +101,12 @@ fun NativeUpdaterScreen(
             }
 
             result?.let { checked ->
-                Card {
+                Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = settingsContainerColor(),
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+            ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             when {
@@ -142,7 +152,12 @@ fun NativeUpdaterScreen(
             }
 
             if (downloadState.status.isNotBlank()) {
-                Card {
+                Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = settingsContainerColor(),
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+            ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             when (downloadState.status) {
