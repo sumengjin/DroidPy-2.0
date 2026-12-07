@@ -1562,13 +1562,15 @@ fun NativeTerminalScreen(
                             enabled = !loadingLogs
                         ) { Text("重新整理") }
                     }
-                    TextButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            exportLogsLauncher.launch("DroidPy-Diagnostics-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())}.zip")
-                        },
-                        enabled = !loadingLogs
-                    ) { Text("匯出完整診斷包（含套件清單）") }
+                    if (org.droidpy.next.BuildConfig.FLAVOR != "stable") {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                exportLogsLauncher.launch("DroidPy-Diagnostics-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())}.zip")
+                            },
+                            enabled = !loadingLogs
+                        ) { Text("匯出完整診斷包（含套件清單）") }
+                    }
                 }
             },
             dismissButton = {
