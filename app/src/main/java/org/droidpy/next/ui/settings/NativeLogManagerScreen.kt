@@ -57,11 +57,11 @@ fun NativeLogManagerScreen(
         val logcat = livePayload?.optJSONArray("logcatLines") ?: JSONArray()
         return buildString {
             append(savedLogs)
-            append("\\n==============================\\n")
-            append("目前工作階段 Android Logcat\\n")
-            append("==============================\\n")
-            if (logcat.length() == 0) append("（目前沒有可讀取的 Logcat 紀錄）\\n")
-            for (index in 0 until logcat.length()) append(logcat.optString(index)).append('\\n')
+            append("\n==============================\n")
+            append("目前工作階段 Android Logcat\n")
+            append("==============================\n")
+            if (logcat.length() == 0) append("（目前沒有可讀取的 Logcat 紀錄）\n")
+            for (index in 0 until logcat.length()) append(logcat.optString(index)).append('\n')
         }
     }
 
