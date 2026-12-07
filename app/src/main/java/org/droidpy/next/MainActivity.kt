@@ -1249,11 +1249,15 @@ private fun WorkspaceFoundation(
                 )
             }
         ) {
-            NativeAtmosphereSurface(
-                scenePreset.rendererIndex,
-                Modifier.fillMaxSize(),
-                isVisible = !showSettings && !showCrawlerBrowser && !showExamples && !showProjectFiles
-            )
+            // Do not keep the GLSurfaceView alive underneath native WebView screens.
+            // An INVISIBLE SurfaceView can still retain a separate compositor surface on
+            // some Android builds and interfere with sibling AndroidView rendering.
+            if (!showSettings && !showCrawlerBrowser && !showExamples && !showProjectFiles) {
+                NativeAtmosphereSurface(
+                    scenePreset.rendererIndex,
+                    Modifier.fillMaxSize()
+                )
+            }
             // Lightweight tone layer: sits above the 3D scene but below the
             // adjustable paper and all workspace content. It never tints text/UI.
             Box(
