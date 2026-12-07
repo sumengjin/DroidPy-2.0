@@ -168,14 +168,26 @@ class EmbeddedTermuxBridge(
             .replace(Regex("^[0-9;:]{1,16}m{1,2}", RegexOption.MULTILINE), "")
     }
 
-    /** Clear logs from previous app sessions without touching crash reports or user files. */
+    /** Archive the completed app session, then start with a clean active log. */
     fun clearSessionLogs() {
         synchronized(logLock) {
             try {
                 nativeLogFile.parentFile?.mkdirs()
-                nativeLogFile.writeText("", Charsets.UTF_8)
+                DroidPyLogStore.archiveCurrentSession(appContext, nativeLogFile)
+                if (!nativeLogFile.exists()) nativeLogFile.writeText("", Charsets.UTF_8)
+            } catch (_: Exception) {
+                // Diagnostics are best-effort and must never block runtime startup/shutdown.
+            }
+            try {
+                if (publicNativeLogFile.exists()) publicNativeLogFile.writeText("", Charsets.UTF_8)
             } catch (_: Exception) {
             }
+        }
+    }
+
+    private fun clearAllDiagnosticLogs() {
+        synchronized(logLock) {
+            DroidPyLogStore.clearAll(appContext, nativeLogFile)
             try {
                 if (publicNativeLogFile.exists()) publicNativeLogFile.writeText("", Charsets.UTF_8)
             } catch (_: Exception) {
@@ -2762,13 +2774,7 @@ def clipboard_set(text):
                 }
 
                 method == "POST" && path == "/logs/clear" -> {
-                    try {
-                        synchronized(logLock) {
-                            nativeLogFile.writeText("", Charsets.UTF_8)
-                            if (publicNativeLogFile.exists()) publicNativeLogFile.writeText("", Charsets.UTF_8)
-                        }
-                    } catch (_: Exception) {
-                    }
+                    clearAllDiagnosticLogs()
                     appendNativeLog("Logs", "Native log cleared by user")
                     writeJson(out, 200, JSONObject().put("ok", true))
                 }
