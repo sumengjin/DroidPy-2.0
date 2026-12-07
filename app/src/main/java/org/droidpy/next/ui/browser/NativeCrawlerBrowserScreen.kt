@@ -12,6 +12,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.graphics.Color as AndroidColor
 import android.view.View
+import android.view.ViewGroup
 import android.util.Log
 import org.droidpy.next.DroidPyLogStore
 import androidx.compose.foundation.horizontalScroll
@@ -109,27 +110,14 @@ fun NativeCrawlerBrowserScreen(
         activeWebView()?.let { view -> runCatching { view.loadUrl(target) }.onFailure { logBrowser("WARN", "Navigation dispatch failed type=${it.javaClass.simpleName}") } }
     }
 
-    DisposableEffect(browser) {
-        val owned = browser
-        if (owned != null) {
-            webViewDestroyed = false
-            webViewInvalidated.set(false)
-        }
+    // Screen lifetime is logged separately from the native View lifetime.
+    // The WebView itself is destroyed only by AndroidView.onRelease, after Compose
+    // has removed it from its parent. Disposing a side effect here is too early:
+    // the native View may still be attached to the window.
+    DisposableEffect(Unit) {
+        logBrowser(message = "Browser screen entered composition")
         onDispose {
-            if (owned != null) {
-                // Only invalidate the shared active-view state when this effect still owns it.
-                val wasCurrent = browser === owned
-                if (wasCurrent) {
-                    webViewInvalidated.set(true)
-                    webViewDestroyed = true
-                    browser = null
-                }
-                logBrowser(message = "WebView dispose requested owner=${System.identityHashCode(owned)} current=$wasCurrent")
-                // Avoid stopLoading(): it may schedule asynchronous WebView callbacks during teardown.
-                runCatching { owned.webChromeClient = null }
-                runCatching { owned.webViewClient = WebViewClient() }
-                runCatching { owned.destroy() }
-            }
+            logBrowser(message = "Browser screen left composition")
         }
     }
 
@@ -270,7 +258,17 @@ fun NativeCrawlerBrowserScreen(
                     webViewSize = "${size.width} × ${size.height} px"
                 },
                 factory = { context ->
-                    WebView(context).apply {
+                    object : WebView(context) {
+                        override fun onAttachedToWindow() {
+                            super.onAttachedToWindow()
+                            logBrowser(message = "WebView attached owner=${System.identityHashCode(this)} size=${width}x${height}")
+                        }
+
+                        override fun onDetachedFromWindow() {
+                            logBrowser(message = "WebView detached owner=${System.identityHashCode(this)} parent=${parent?.javaClass?.simpleName ?: "none"}")
+                            super.onDetachedFromWindow()
+                        }
+                    }.apply {
                         val owner = this
                         fun isOwnerActive(): Boolean =
                             browser === owner && !webViewDestroyed && !webViewInvalidated.get()
@@ -423,7 +421,38 @@ fun NativeCrawlerBrowserScreen(
                         }
                     }
                 },
-                update = { view -> if (browser !== view) { webViewDestroyed = false; webViewInvalidated.set(false); browser = view } }
+                update = { view ->
+                    if (browser !== view) {
+                        webViewDestroyed = false
+                        webViewInvalidated.set(false)
+                        browser = view
+                        logBrowser(message = "AndroidView update claimed WebView owner=${System.identityHashCode(view)}")
+                    }
+                },
+                onRelease = { released ->
+                    val wasCurrent = browser === released
+                    val parent = released.parent as? ViewGroup
+                    logBrowser(
+                        message = "WebView release begin owner=${System.identityHashCode(released)} current=$wasCurrent attached=${released.isAttachedToWindow} parent=${parent?.javaClass?.simpleName ?: "none"}"
+                    )
+                    if (wasCurrent) {
+                        webViewInvalidated.set(true)
+                        webViewDestroyed = true
+                        browser = null
+                    }
+                    // Compose normally detaches the View before onRelease. Keep a
+                    // defensive detach for OEM/Compose edge cases so destroy() is
+                    // never called while the WebView is still attached to a window.
+                    if (parent != null) {
+                        runCatching { parent.removeView(released) }
+                            .onFailure { logBrowser("WARN", "WebView detach before destroy failed type=${it.javaClass.simpleName}") }
+                    }
+                    runCatching { released.webChromeClient = null }
+                    runCatching { released.webViewClient = WebViewClient() }
+                    runCatching { released.destroy() }
+                        .onFailure { logBrowser("ERROR", "WebView destroy failed type=${it.javaClass.simpleName}") }
+                    logBrowser(message = "WebView release complete owner=${System.identityHashCode(released)} attached=${released.isAttachedToWindow}")
+                }
             )
             Text(
                 pageError ?: message,
