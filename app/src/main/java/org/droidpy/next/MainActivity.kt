@@ -114,6 +114,7 @@ import org.droidpy.next.ui.settings.NativeStorageManagerScreen
 import org.droidpy.next.ui.settings.performNativeStorageCleanup
 import org.droidpy.next.ui.settings.storageRequest
 import org.droidpy.next.ui.settings.NativeAboutScreen
+import org.droidpy.next.ui.settings.NativeLogManagerScreen
 import org.droidpy.next.ui.settings.NativeUpdaterScreen
 import org.droidpy.next.ui.settings.NativeUpdaterDownloadState
 import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
@@ -1690,6 +1691,11 @@ private fun WorkspaceFoundation(
                 showDiagnostics = org.droidpy.next.BuildConfig.FLAVOR == "beta",
                 modifier = Modifier.fillMaxSize()
             )
+            "logs" -> NativeLogManagerScreen(
+                runtimeGateway = termuxRuntimeManager.gateway,
+                onClose = { settingsTool = null },
+                modifier = Modifier.fillMaxSize()
+            )
             "updater" -> NativeUpdaterScreen(
                 currentVersion = org.droidpy.next.BuildConfig.VERSION_NAME,
                 isBetaBuild = org.droidpy.next.BuildConfig.FLAVOR == "beta",
@@ -1818,6 +1824,7 @@ private fun WorkspaceFoundation(
                     }
                 }
             },
+            onOpenLogs = { settingsTool = "logs" },
             onOpenAbout = { settingsTool = "about" },
             onClose = { settingsTool = null; showSettings = false },
             onCategoryChange = { settingsInitialCategory = it },
