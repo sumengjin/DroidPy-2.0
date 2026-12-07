@@ -3961,11 +3961,6 @@ def clipboard_set(text):
         var clientDisconnected = false
         fun emitOutput(text: String) {
             if (text.isEmpty()) return
-            val cleaned = stripAnsiForLog(text)
-            if (cleaned.isNotEmpty()) {
-                outputTail.append(cleaned)
-                if (outputTail.length > 2400) outputTail.delete(0, outputTail.length - 1600)
-            }
             if (!clientDisconnected) {
                 try {
                     sendEvent("stdout", text)
@@ -4198,8 +4193,8 @@ def clipboard_set(text):
             try { activeProcessPidFile.delete() } catch (_: Exception) {}
         }
 
-        if (exitCode != 0 && exitCode != -1 && outputTail.isNotBlank()) {
-            appendNativeLog("Exec", "PTY non-zero exit (" + exitCode + ") output tail:\n" + outputTail.toString().trim().takeLast(1200))
+        if (exitCode != 0 && exitCode != -1) {
+            appendNativeLog("Exec", "Python execution failed exitCode=" + exitCode)
         }
         appendNativeLog("Exec", "PTY stream completed exitCode=" + exitCode + " durationMs=" + (System.currentTimeMillis() - startedAt))
         sendDone(exitCode)
@@ -4366,7 +4361,6 @@ def clipboard_set(text):
                     appendNativeLog("Exec", "Process output read ended after explicit Stop pid=${proc?.let { processPid(it) } ?: -1} (${e.javaClass.simpleName}: ${e.message})")
                 } else {
                     appendNativeLog("Exec", "Exec exception: ${e.javaClass.simpleName}: ${e.message}")
-                    recordTail("[DroidPy] Exec error: ${e.message}\n")
                     try {
                         sendStdout("[DroidPy] Exec error: ${e.message}\n")
                     } catch (_: Exception) {
@@ -4404,9 +4398,8 @@ def clipboard_set(text):
             val isUninstall = command.contains("uninstall") || command.contains("remove") || command.contains("purge")
             savePackageBackupSnapshot(forceShrink = isUninstall)
         }
-        if (code != 0 && code != -1 && outputTail.isNotBlank()) {
-            val tailCompact = stripAnsiForLog(outputTail.toString()).trim().takeLast(1200)
-            appendNativeLog("Exec", "Non-zero exit ($code) output tail:\n$tailCompact")
+        if (code != 0 && code != -1) {
+            appendNativeLog("Exec", "Operation failed exitCode=$code type=${if (isPkgOrPip) "package-manager" else "shell"}")
         }
 
         val doneLine = JSONObject()
