@@ -2,6 +2,10 @@ package org.droidpy.next
 
 import android.content.Context
 import android.os.Build
+import android.os.Environment
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -67,6 +71,17 @@ internal object DroidPyLogStore {
         runCatching { currentLog.writeText("", Charsets.UTF_8) }
         runCatching { archiveDirectory(context).deleteRecursively() }
         runCatching { File(context.filesDir, "crash-reports").deleteRecursively() }
+        runCatching {
+            val canWriteSharedStorage = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (canWriteSharedStorage && Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED) {
+                File(
+                    Environment.getExternalStorageDirectory(),
+                    "DroidPy/logs/crash-reports/latest.txt"
+                ).delete()
+            }
+        }
     }
 
     /** Build a reviewable plain-text document for manual attachment to GitHub Issues. */
