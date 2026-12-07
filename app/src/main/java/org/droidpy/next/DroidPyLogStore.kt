@@ -23,6 +23,33 @@ internal object DroidPyLogStore {
     private fun archiveDirectory(context: Context) =
         File(context.filesDir, "logs/archive")
 
+    private val appendLock = Any()
+
+    /** Append privacy-filtered browser events to the shared diagnostic log. */
+    fun append(context: Context, tag: String, level: String, message: String) {
+        try {
+            val safeTag = tag.replace(Regex("[^A-Za-z0-9_-]"), "").take(32).ifBlank { "App" }
+            val safeLevel = level.uppercase(Locale.ROOT).takeIf {
+                it in setOf("DEBUG", "INFO", "WARN", "ERROR")
+            } ?: "INFO"
+            val safeMessage = redact(message).replace('\\r', ' ').replace('\\n', ' ').take(1200)
+            val timestamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
+            val line = "[$timestamp] [$safeLevel] [$safeTag] $safeMessage\\n"
+            synchronized(appendLock) {
+                val file = File(context.applicationContext.filesDir, "droidpy_native.log")
+                file.parentFile?.mkdirs()
+                if (file.exists() && file.length() > 220L * 1024L) {
+                    val retained = file.readLines(Charsets.UTF_8).takeLast(250)
+                    file.writeText(retained.joinToString("\\n") + "\\n", Charsets.UTF_8)
+                }
+                file.appendText(line, Charsets.UTF_8)
+            }
+        } catch (_: Exception) {
+            // Diagnostics must never interfere with browser navigation.
+        }
+    }
+
+
     /** Preserve the completed session before the active log is reset. */
     fun archiveCurrentSession(context: Context, currentLog: File) {
         if (!currentLog.isFile || currentLog.length() <= 0L) return

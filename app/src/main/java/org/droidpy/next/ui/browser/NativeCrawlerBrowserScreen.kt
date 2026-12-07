@@ -13,6 +13,7 @@ import android.webkit.WebResourceResponse
 import android.graphics.Color as AndroidColor
 import android.view.View
 import android.util.Log
+import org.droidpy.next.DroidPyLogStore
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,6 +59,10 @@ private const val MOBILE_CRAWLER_UA =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 private const val DESKTOP_CRAWLER_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+private fun crawlerHost(raw: String?): String =
+    runCatching { Uri.parse(raw.orEmpty()).host?.take(180) ?: "unknown-host" }
+        .getOrDefault("unknown-host")
 
 private fun normalizeCrawlerAddress(raw: String): String {
     val value = raw.trim().ifBlank { DEFAULT_CRAWLER_URL }
@@ -75,6 +81,11 @@ fun NativeCrawlerBrowserScreen(
     onCookiesCaptured: (count: Int, host: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val appContext = LocalContext.current.applicationContext
+    fun logBrowser(level: String = "INFO", message: String) {
+        DroidPyLogStore.append(appContext, "Browser", level, message)
+    }
+
     var address by remember { mutableStateOf(DEFAULT_CRAWLER_URL) }
     var browser by remember { mutableStateOf<WebView?>(null) }
     var desktopMode by remember { mutableStateOf(false) }
@@ -90,6 +101,7 @@ fun NativeCrawlerBrowserScreen(
     fun navigate(raw: String) {
         val target = normalizeCrawlerAddress(raw)
         address = target
+        logBrowser(message = "Navigation requested host=${crawlerHost(target)}")
         browser?.loadUrl(target)
     }
 
@@ -183,6 +195,7 @@ fun NativeCrawlerBrowserScreen(
                             }
                             if (count == 0) {
                                 message = "目前沒有可擷取的 Cookie；請確認已登入並停留在登入後頁面。"
+                                logBrowser("WARN", "Cookie capture found no cookies host=${parsed.host}")
                             } else {
                                 val userAgent = current?.settings?.userAgentString ?: MOBILE_CRAWLER_UA
                                 val session = JSONObject()
@@ -208,10 +221,12 @@ fun NativeCrawlerBrowserScreen(
                                             }
                                         }
                                         message = "已擷取 $count 筆 Cookie，工作階段已保存。"
+                                        logBrowser(message = "Cookie session exported count=$count host=${parsed.host}")
                                         onCookiesCaptured(count, parsed.host.orEmpty())
                                         onClose()
                                     } catch (error: Exception) {
                                         message = "Cookie 保存失敗：${error.message ?: error.javaClass.simpleName}"
+                                        logBrowser("ERROR", "Cookie session export failed type=${error.javaClass.simpleName}")
                                     } finally {
                                         captureBusy = false
                                     }
@@ -238,6 +253,7 @@ fun NativeCrawlerBrowserScreen(
                 factory = { context ->
                     WebView(context).apply {
                         Log.i("DroidPyBrowser", "WebView created")
+                        logBrowser(message = "WebView created")
                         pageDiagnostic = "WebView 已建立，等待頁面載入"
                         browser = this
                         settings.javaScriptEnabled = true
@@ -270,12 +286,14 @@ fun NativeCrawlerBrowserScreen(
                                 pageError = null
                                 pageDiagnostic = "已收到 onPageStarted：${url ?: "網址未知"}"
                                 Log.i("DroidPyBrowser", pageDiagnostic)
+                                logBrowser(message = "Navigation started host=${crawlerHost(url)}")
                             }
 
                             override fun onPageCommitVisible(view: WebView?, url: String?) {
                                 pageError = null
                                 pageDiagnostic = "頁面已提交顯示：${url ?: "未知網址"}"
                                 Log.i("DroidPyBrowser", "onPageCommitVisible url=$url size=${view?.width}x${view?.height}")
+                                logBrowser(message = "Page became visible host=${crawlerHost(url)} size=${view?.width}x${view?.height}")
                             }
 
                             override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
@@ -283,6 +301,7 @@ fun NativeCrawlerBrowserScreen(
                                 pageError = "網頁渲染程序已中止（崩潰或系統回收）；請重新整理。"
                                 pageDiagnostic = "RenderProcessGone didCrash=${detail?.didCrash()} priority=${detail?.rendererPriorityAtExit()}"
                                 Log.e("DroidPyBrowser", pageDiagnostic)
+                                logBrowser("ERROR", "WebView renderer exited crashed=${detail?.didCrash()} priority=${detail?.rendererPriorityAtExit()}")
                                 return true
                             }
 
@@ -294,6 +313,8 @@ fun NativeCrawlerBrowserScreen(
                                     pageError = "網頁載入失敗：${error?.description ?: "網路連線錯誤"}"
                                     pageDiagnostic = "MainFrame 網路錯誤 code=${error?.errorCode} url=${request.url}"
                                     Log.e("DroidPyBrowser", pageDiagnostic)
+                                    logBrowser("ERROR", "Main-frame HTTP status=${errorResponse?.statusCode} host=${crawlerHost(request.url.toString())}")
+                                    logBrowser("ERROR", "Main-frame network error code=${error?.errorCode} host=${crawlerHost(request.url.toString())}")
                                 }
                             }
 
@@ -314,6 +335,7 @@ fun NativeCrawlerBrowserScreen(
                                 handler?.cancel()
                                 pageLoading = false
                                 pageError = "網站安全憑證驗證失敗，已安全停止載入。"
+                                logBrowser("ERROR", "TLS certificate validation failed host=${crawlerHost(error?.url)} primaryError=${error?.primaryError}")
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
@@ -323,14 +345,17 @@ fun NativeCrawlerBrowserScreen(
                                 view?.evaluateJavascript("(function(){return JSON.stringify({ready:document.readyState,title:document.title,url:location.href,body:!!document.body,bodyText:document.body?document.body.innerText.length:0,html:document.documentElement?document.documentElement.innerHTML.length:0})})()") { result ->
                                     pageDiagnostic = "頁面完成；尺寸=${view?.width}×${view?.height}；JS=${result ?: "無回傳"}"
                                     Log.i("DroidPyBrowser", pageDiagnostic)
+                                    logBrowser(message = "Page finished host=${crawlerHost(url)} jsProbeReturned=${!result.isNullOrBlank()} view=${view?.width}x${view?.height}")
                                 }
                             }
                         }
+                        var lastLoggedProgressBucket = -1
                         webChromeClient = object : WebChromeClient() {
                             override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
                                 val detail = "JS ${consoleMessage?.messageLevel()}: ${consoleMessage?.message()} @${consoleMessage?.sourceId()}:${consoleMessage?.lineNumber()}"
                                 pageDiagnostic = detail.take(220)
                                 Log.w("DroidPyBrowser", detail)
+                                logBrowser(if (consoleMessage?.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) "WARN" else "DEBUG", "JavaScript console level=${consoleMessage?.messageLevel()} sourceHost=${crawlerHost(consoleMessage?.sourceId())} line=${consoleMessage?.lineNumber()}")
                                 return true
                             }
 
@@ -338,14 +363,27 @@ fun NativeCrawlerBrowserScreen(
                                 pageProgress = newProgress
                                 pageLoading = newProgress < 100
                                 pageDiagnostic = "收到 WebChrome 進度回呼：$newProgress% · url=${view?.url ?: "尚無網址"}"
+                                val bucket = when {
+                                    newProgress >= 100 -> 100
+                                    newProgress >= 75 -> 75
+                                    newProgress >= 50 -> 50
+                                    newProgress >= 25 -> 25
+                                    else -> 0
+                                }
+                                if (bucket != lastLoggedProgressBucket) {
+                                    lastLoggedProgressBucket = bucket
+                                    logBrowser(message = "Load progress=$bucket% host=${crawlerHost(view?.url)}")
+                                }
                             }
                         }
                         val provider = WebView.getCurrentWebViewPackage()
                         pageDiagnostic = "WebView 核心：${provider?.packageName ?: "系統未回報提供者"} ${provider?.versionName ?: ""}；排程載入 $DEFAULT_CRAWLER_URL"
                         Log.i("DroidPyBrowser", pageDiagnostic)
+                        logBrowser(message = "WebView provider=${provider?.packageName ?: "unknown"} version=${provider?.versionName ?: "unknown"}")
                         post {
                             pageDiagnostic = "WebView 已附著並執行 loadUrl：$DEFAULT_CRAWLER_URL"
                             Log.i("DroidPyBrowser", pageDiagnostic)
+                            logBrowser(message = "Initial loadUrl dispatched host=${crawlerHost(DEFAULT_CRAWLER_URL)}")
                             loadUrl(DEFAULT_CRAWLER_URL)
                         }
                     }
