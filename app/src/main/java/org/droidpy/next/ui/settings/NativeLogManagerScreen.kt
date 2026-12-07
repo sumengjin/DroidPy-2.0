@@ -124,7 +124,7 @@ fun NativeLogManagerScreen(
 
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.surface
+        color = settingsContainerColor()
     ) {
         Column(
             Modifier.fillMaxSize().padding(20.dp),
@@ -148,7 +148,7 @@ fun NativeLogManagerScreen(
             )
             Surface(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                color = settingsContainerColor(),
                 shape = MaterialTheme.shapes.medium
             ) {
                 androidx.compose.foundation.text.selection.SelectionContainer {

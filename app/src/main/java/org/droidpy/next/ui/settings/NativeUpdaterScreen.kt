@@ -52,7 +52,7 @@ fun NativeUpdaterScreen(
     var result by remember { mutableStateOf<NativeUpdateCheckResult?>(null) }
     WorkspaceBackHandler(onBack = onClose)
 
-    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    Surface(modifier.fillMaxSize(), color = settingsContainerColor()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)

@@ -67,7 +67,7 @@ fun NativeSettingsHub(
     Surface(
         modifier.fillMaxSize(),
         // Settings is isolated from workspace transparency and the 3D scene.
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+        color = settingsContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -131,7 +131,7 @@ private fun CategoryList(selected: String?, onSelect: (String) -> Unit, modifier
             val active = selected == item.title
             Surface(
                 color = if (active) MaterialTheme.colorScheme.secondaryContainer
-                    else MaterialTheme.colorScheme.surface,
+                    else settingsContainerColor(),
                 modifier = Modifier.fillMaxWidth().clickable { onSelect(item.title) }
             ) {
                 Row(

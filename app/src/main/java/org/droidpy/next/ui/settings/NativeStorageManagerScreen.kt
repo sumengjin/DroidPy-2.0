@@ -144,7 +144,7 @@ fun NativeStorageManagerScreen(
         } else onClose()
     }
 
-    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    Surface(modifier.fillMaxSize(), color = settingsContainerColor()) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(screenTitle ?: if (zh) "原生儲存管理" else "Native storage manager", style = MaterialTheme.typography.titleLarge)
             Text(rootPath + if (currentPath.isBlank()) "" else "/$currentPath", style = MaterialTheme.typography.bodySmall)

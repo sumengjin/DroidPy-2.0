@@ -77,7 +77,7 @@ fun NativePythonEnvironmentScreen(
     LaunchedEffect(endpoint, token) { refresh() }
     WorkspaceBackHandler(onBack = onClose)
 
-    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    Surface(modifier.fillMaxSize(), color = settingsContainerColor()) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (zh) "Python 環境管理" else "Python environment", style = MaterialTheme.typography.titleLarge)
             Text(
@@ -115,7 +115,7 @@ fun NativePythonEnvironmentScreen(
                 }
             }) { Text(if (zh) "檢查並清理卡住的 Python 程序" else "Check and clean stuck Python processes") }
             Text(if (zh) "診斷輸出" else "Diagnostics", style = MaterialTheme.typography.titleMedium)
-            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
+            Surface(color = settingsContainerColor(), shape = MaterialTheme.shapes.medium) {
                 Text(output.ifBlank { if (zh) "尚無診斷資料。" else "No diagnostics yet." }, Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodySmall)
             }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())

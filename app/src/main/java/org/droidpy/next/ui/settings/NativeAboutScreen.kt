@@ -2,6 +2,8 @@ package org.droidpy.next.ui.settings
 
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -21,17 +23,17 @@ fun NativeAboutScreen(
     WorkspaceBackHandler(onBack = onClose)
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background.copy(alpha = 1f),
+        color = settingsContainerColor(),
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
         Column(
-            Modifier.fillMaxSize().padding(20.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(if (zh) "關於 DroidPy" else "About DroidPy", style = MaterialTheme.typography.titleLarge)
             Card(
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+                    containerColor = settingsContainerColor(),
                     contentColor = MaterialTheme.colorScheme.onSurface
                 )
             ) {

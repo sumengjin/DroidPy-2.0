@@ -125,7 +125,7 @@ jobs:
         run: gradle --no-daemon :app:testStableReleaseUnitTest :app:testBetaReleaseUnitTest --stacktrace
 
   build:
-    name: Build and verify signed Stable and Beta APKs
+    name: Build and verify signed Beta APK
     needs: validate-and-test
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -200,10 +200,10 @@ jobs:
             echo "DROIDPY_KEY_PASSWORD=$CUSTOM_KEY_PASS"
           } >> "$GITHUB_ENV"
 
-      - name: Build signed Stable and Beta APKs
-        run: gradle --no-daemon :app:assembleStableRelease :app:assembleBetaRelease
+      - name: Build signed Beta APK
+        run: gradle --no-daemon :app:assembleBetaRelease
 
-      - name: Verify APK package, signature, and embedded original artwork
+      - name: Verify Beta APK package, signature, and embedded original artwork
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
@@ -214,32 +214,20 @@ jobs:
           mkdir -p release-apk
           SOURCE_ICON=app/src/main/res/drawable-nodpi/ic_launcher_foreground_image.png
           test -s "$SOURCE_ICON"
-          for variant in stable beta; do
-            APK=$(find "app/build/outputs/apk/$variant/release" -maxdepth 1 -name '*.apk' -print -quit)
-            test -n "$APK"
-            "$APKSIGNER" verify --verbose --print-certs "$APK"
-            ACTUAL_CERT=$( "$APKSIGNER" verify --print-certs "$APK" 2>&1 | sed -nE 's/.*certificate SHA-256 digest: *([0-9A-Fa-f:]+).*/\1/ip' | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
-            test "$ACTUAL_CERT" = "353F581792A659420EAF1E8EC278E7F5F78C8B13F767EA0A9E3DDEA682AEB818"
-            if [ "$variant" = stable ]; then
-              EXPECTED_PACKAGE="org.droidpy.next"
-            else
-              EXPECTED_PACKAGE="org.droidpy.next.beta"
-            fi
-            "$AAPT" dump badging "$APK" | grep -F "package: name='$EXPECTED_PACKAGE'"
-            RESOURCE_DUMP=$( "$AAPT" dump resources "$APK" )
-            if ! printf '%s\n' "$RESOURCE_DUMP" | grep -F 'ic_launcher_foreground_image' >/dev/null; then
-              echo "::error::$variant APK resource table does not contain the approved launcher artwork resource"
-              exit 1
-            fi
-            if [ "$variant" = beta ] && ! printf '%s\n' "$RESOURCE_DUMP" | grep -F 'ic_launcher_beta_badge' >/dev/null; then
-              echo "::error::Beta APK resource table does not contain the Beta badge resource"
-              exit 1
-            fi
-            cp "$APK" "release-apk/DroidPy-$variant-arm64-2.0.0.apk"
-          done
-          echo "Stable and Beta APK signatures, package IDs, and compiled launcher resources verified."
+          variant=beta
+          APK=$(find "app/build/outputs/apk/$variant/release" -maxdepth 1 -name '*.apk' -print -quit)
+          test -n "$APK"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          ACTUAL_CERT=$( "$APKSIGNER" verify --print-certs "$APK" 2>&1 | sed -nE 's/.*certificate SHA-256 digest: *([0-9A-Fa-f:]+).*/\1/ip' | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          test "$ACTUAL_CERT" = "353F581792A659420EAF1E8EC278E7F5F78C8B13F767EA0A9E3DDEA682AEB818"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='org.droidpy.next.beta'"
+          RESOURCE_DUMP=$( "$AAPT" dump resources "$APK" )
+          printf '%s\n' "$RESOURCE_DUMP" | grep -F 'ic_launcher_foreground_image' >/dev/null
+          printf '%s\n' "$RESOURCE_DUMP" | grep -F 'ic_launcher_beta_badge' >/dev/null
+          cp "$APK" "release-apk/DroidPy-beta-arm64-2.0.0.apk"
+          echo "Beta APK signature, package ID, and compiled launcher resources verified."
 
-      - name: Upload verified Stable and Beta APK artifacts
+      - name: Upload verified Beta APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: DroidPy-Android-v2.0.0-r${{ github.run_number }}-a${{ github.run_attempt }}

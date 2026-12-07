@@ -302,10 +302,10 @@ fun NativePackageManagerScreen(
     val validPackage = packageName.trim().matches(packageNamePattern)
     val catalogMatches = remember(packageName, category) { searchNativePackageCatalog(packageName, category) }
 
-    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(modifier.fillMaxSize(), color = settingsContainerColor()) {
         Column(Modifier.fillMaxSize()) {
             // Navigation uses Android's system Back action/gesture; keep the app bar focused on content.
-            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+            Surface(color = settingsContainerColor(), tonalElevation = 2.dp) {
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 60.dp)
                         .padding(horizontal = 16.dp, vertical = 6.dp),
@@ -343,7 +343,7 @@ fun NativePackageManagerScreen(
             ) {
                 // Compact runtime status card, using the active theme's native Material surface.
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    colors = CardDefaults.cardColors(containerColor = settingsContainerColor()),
                     shape = RoundedCornerShape(20.dp)
                 ) {
                     Column(
@@ -860,7 +860,7 @@ fun NativePackageManagerScreen(
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        color = settingsContainerColor(),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Column(Modifier.verticalScroll(operationOutputScroll).padding(14.dp)) {
