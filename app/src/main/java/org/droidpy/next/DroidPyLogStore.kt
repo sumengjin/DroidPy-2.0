@@ -103,6 +103,9 @@ internal object DroidPyLogStore {
                 SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())
             ).append('\n')
             append("日誌檔案數：").append(files.size).append("\n")
+            append("內容：App／Android 版本、執行環境、套件操作摘要、檔案操作結果與錯誤資訊。\n")
+            append("隱私：不包含裝置型號、程式碼、執行指令、終端機輸入／輸出或一般檔名。\n")
+            append("執行紀錄只保留操作類型、結果、退出碼與耗時；閃退報告保留系統堆疊資訊。\n")
             append("注意：提交前請檢查內容，確認沒有不想分享的資訊。\n")
             files.forEach { file ->
                 append("\n==============================\n")
