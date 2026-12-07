@@ -130,12 +130,13 @@ private suspend fun fetchBridgeLogs(runtimeGateway: org.droidpy.next.runtime.Run
     val payload = runtimeGateway.logs()
     val native = payload.optJSONArray("nativeLines") ?: JSONArray()
     val logcat = payload.optJSONArray("logcatLines") ?: JSONArray()
-    return buildString {
+    val combined = buildString {
         append("【DroidPy 原生日誌】\n")
         for (i in 0 until native.length()) append(native.optString(i)).append('\n')
         append("\n【Android Logcat】\n")
         for (i in 0 until logcat.length()) append(logcat.optString(i)).append('\n')
     }.takeLast(80000)
+    return DroidPyLogStore.sanitizeForExport(combined)
 }
 
 
@@ -183,7 +184,7 @@ private suspend fun writeDiagnosticArchive(
     ZipOutputStream(output.buffered()).use { zip ->
         fun addText(name: String, content: String) {
             zip.putNextEntry(ZipEntry(name))
-            zip.write(redactDiagnosticText(content).toByteArray(Charsets.UTF_8))
+            zip.write(DroidPyLogStore.sanitizeForExport(redactDiagnosticText(content)).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
         }
         addText("DroidPy-logs/live-logs.txt", liveLogs)
