@@ -837,7 +837,7 @@ fun NativePackageManagerScreen(
     if (showOperationDialog) {
         AlertDialog(
             onDismissRequest = { if (!busy) showOperationDialog = false },
-            colors = AlertDialogDefaults.colors(containerColor = settingsContainerColor()),
+            containerColor = settingsContainerColor(),
             title = {
                 Text(
                     if (busy) {
@@ -892,7 +892,7 @@ fun NativePackageManagerScreen(
     if (confirmUpgradeApt) {
         AlertDialog(
             onDismissRequest = { if (!busy) confirmUpgradeApt = false },
-            colors = AlertDialogDefaults.colors(containerColor = settingsContainerColor()),
+            containerColor = settingsContainerColor(),
             title = { Text(if (zh) "更新所有系統套件？" else "Upgrade all system packages?") },
             text = {
                 Text(if (zh)
@@ -922,7 +922,7 @@ fun NativePackageManagerScreen(
     if (confirmRemove) {
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
-            colors = AlertDialogDefaults.colors(containerColor = settingsContainerColor()),
+            containerColor = settingsContainerColor(),
             title = { Text(if (zh) "確認移除套件" else "Confirm package removal") },
             text = {
                 Text(
