@@ -606,8 +606,6 @@ fun NativeTerminalScreen(
     locale: String,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    workspaceTransparency: Int = 35,
-    enable3dBg: Boolean = true,
     isScriptRunning: Boolean = false,
     isScriptPaused: Boolean = false,
     showExecutionControls: Boolean = true,
@@ -964,8 +962,8 @@ fun NativeTerminalScreen(
         onDispose { sessionToRelease?.let(terminalHost::finishSession) }
     }
 
-    LaunchedEffect(session, terminalForeground, workspaceTransparency, enable3dBg) {
-        // Re-apply colors when the user switches theme or glass transparency.
+    LaunchedEffect(session, terminalForeground) {
+        // Re-apply transparent terminal colors when the session or theme changes.
         enforceTransparentTerminalBackground(session)
     }
 

@@ -105,6 +105,7 @@ import org.droidpy.next.data.files.NativeWorkspaceSession
 import org.droidpy.next.data.files.LegacyWorkspaceStorageKeys
 import org.droidpy.next.runtime.TermuxRuntimeManager
 import org.droidpy.next.ui.DroidPyTypography
+import org.droidpy.next.ui.theme.workspaceSurfaceColor
 import org.droidpy.next.ui.settings.NativeTerminalScreen
 import org.droidpy.next.ui.settings.NativeSettingsHub
 import org.droidpy.next.ui.settings.NativeWorkspaceFilesScreen
@@ -445,7 +446,7 @@ private fun workspaceBackgroundSamples(
     sceneColors: List<Color>,
     paneOpacity: Float
 ): List<Color> {
-    val opacity = paneOpacity.coerceIn(0f, 100f) / 100f
+    val opacity = workspaceSurfaceColor(preset.surface, paneOpacity.toInt(), true).alpha
     val backdrops = sceneColors.ifEmpty { listOf(preset.background) }
     return backdrops.map { compositeColor(preset.surface, it, opacity) }
 }
@@ -555,7 +556,7 @@ private fun adaptiveWorkspaceBackground(preset: ThemePreset, sceneColors: List<C
             )
         }
     }
-    val paperOpacity = paneOpacity.coerceIn(0f, 100f) / 100f
+    val paperOpacity = workspaceSurfaceColor(preset.surface, paneOpacity.toInt(), true).alpha
     return compositeColor(preset.surface, backdrop, paperOpacity)
 }
 
@@ -1248,7 +1249,7 @@ private fun WorkspaceFoundation(
                     .background(Color(0x38120518))
             )
             // One adjustable translucent paper sheet spans the entire workspace.
-            Box(Modifier.fillMaxSize().background(preset.surface.copy(alpha = (paneOpacity / 100f).coerceIn(0f, 1f))))
+            Box(Modifier.fillMaxSize().background(workspaceSurfaceColor(preset.surface, paneOpacity.toInt(), true)))
             Column(
                 modifier = Modifier.fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -1375,7 +1376,6 @@ private fun WorkspaceFoundation(
                             source = source,
                             fileName = workspaceState?.draft?.fileName ?: "main.py",
                             onSourceChange = { source = it },
-                            opacity = paneOpacity,
                             modifier = Modifier.fillMaxSize(),
                             editorFontSize = editorFontSize,
                             editorTabSize = editorTabSize,
@@ -1401,7 +1401,6 @@ private fun WorkspaceFoundation(
                             runtimeManager = termuxRuntimeManager,
                             runtimeStatus = termuxRuntimeStatus,
                             externalOutput = terminal,
-                            transparency = paneOpacity,
                             isScriptRunning = isRunning,
                             isScriptPaused = isPaused,
                             onRunOrStopScript = onRunOrStopScript,
@@ -2094,7 +2093,6 @@ private fun EditorPane(
     source: String,
     fileName: String = "main.py",
     onSourceChange: (String) -> Unit,
-    opacity: Float,
     modifier: Modifier = Modifier,
     editorFontSize: Int = 14,
     editorTabSize: Int = 4,
@@ -2167,7 +2165,7 @@ private fun EditorPane(
         )
     }
 
-    WorkspacePane(title = "編輯器", opacity = opacity, modifier = modifier) {
+    WorkspacePane(title = "編輯器", modifier = modifier) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // Match the terminal toolbar: 36dp touch targets, 12dp clipping, outline glyphs and muted theme tint.
             Row(
@@ -2461,7 +2459,6 @@ private fun RuntimeTerminalPane(
     runtimeManager: TermuxRuntimeManager,
     runtimeStatus: String,
     externalOutput: String,
-    transparency: Float,
     modifier: Modifier = Modifier,
     onClose: () -> Unit = {},
     isScriptRunning: Boolean = false,
@@ -2496,8 +2493,6 @@ private fun RuntimeTerminalPane(
             locale = "zh-TW",
             onClose = onClose,
             modifier = modifier,
-            workspaceTransparency = transparency.toInt().coerceIn(0, 100),
-            enable3dBg = true,
             isScriptRunning = isScriptRunning,
             isScriptPaused = isScriptPaused,
             onRunOrStopScript = onRunOrStopScript,
@@ -2535,7 +2530,6 @@ private fun AppearanceChoice(
 @Composable
 private fun WorkspacePane(
     title: String,
-    opacity: Float,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
