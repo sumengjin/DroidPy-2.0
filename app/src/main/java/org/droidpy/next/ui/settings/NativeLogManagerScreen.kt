@@ -61,7 +61,9 @@ fun NativeLogManagerScreen(
             append("目前工作階段 Android Logcat\n")
             append("==============================\n")
             if (logcat.length() == 0) append("（目前沒有可讀取的 Logcat 紀錄）\n")
-            for (index in 0 until logcat.length()) append(logcat.optString(index)).append('\n')
+            for (index in 0 until logcat.length()) {
+                append(DroidPyLogStore.redactForExport(logcat.optString(index))).append('\n')
+            }
         }
     }
 
