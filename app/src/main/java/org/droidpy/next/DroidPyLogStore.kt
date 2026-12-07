@@ -133,7 +133,7 @@ internal object DroidPyLogStore {
                 "TerminalTitle|DroidPyFont.*stage=apply"
         )
         val privatePath = Regex("/data/(?:user/0|data)/[^/\s]+/files/[^\s]+")
-        val processId = Regex("(?i)\b(?:shellPid|pid)=\d+")
+        val processId = Regex("(?i)\\b(?:shellPid|helperPid|rootPid|processPid|pid)=\\d+")
         var skipContinuation = false
         return value.lineSequence().mapNotNull { originalLine ->
             val startsNewLogEntry = timestamp.containsMatchIn(originalLine)
