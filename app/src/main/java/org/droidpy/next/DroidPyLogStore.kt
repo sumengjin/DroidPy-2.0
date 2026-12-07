@@ -117,6 +117,8 @@ internal object DroidPyLogStore {
         }
     }
 
+    internal fun redactForExport(value: String): String = redact(value)
+
     private fun redact(value: String): String {
         val sensitive = Regex(
             "(?i)(authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|api[_-]?key|password|passwd|secret)(\\s*[:=]\\s*)([^\\r\\n]*)"
