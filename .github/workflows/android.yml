@@ -93,8 +93,13 @@ jobs:
                   raise SystemExit(f"::error::{filename} points to {actual!r}; expected {expected!r}")
 
           stable = parse("app/src/main/res/drawable/ic_launcher_foreground.xml")
-          if stable.attrib.get("{%s}src" % ns["android"]) != "@drawable/ic_launcher_foreground_image":
-              raise SystemExit("::error::Stable launcher bitmap does not reference the original artwork")
+          bitmap = stable.find(".//bitmap")
+          if bitmap is None or bitmap.attrib.get("{%s}src" % ns["android"]) != "@drawable/ic_launcher_foreground_image":
+              raise SystemExit("::error::Stable launcher inset does not reference the original artwork")
+          expected_inset = {"insetLeft": "21dp", "insetTop": "21dp", "insetRight": "21dp", "insetBottom": "21dp"}
+          for attribute, expected in expected_inset.items():
+              if stable.attrib.get("{%s}%s" % (ns["android"], attribute)) != expected:
+                  raise SystemExit(f"::error::Launcher safe-zone {attribute} must be {expected}")
           beta = parse("app/src/beta/res/drawable/ic_launcher_beta_foreground.xml")
           beta_items = [item.attrib.get("{%s}drawable" % ns["android"]) for item in beta.findall("item")]
           if beta_items != ["@drawable/ic_launcher_foreground", "@drawable/ic_launcher_beta_badge"]:
