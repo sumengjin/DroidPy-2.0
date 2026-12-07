@@ -197,7 +197,7 @@ class EmbeddedTermuxBridge(
 
     private fun appendNativeLog(tag: String, msg: String) {
         try {
-            val cleanMsg = stripAnsiForLog(msg)
+            val cleanMsg = DroidPyLogStore.redactForExport(stripAnsiForLog(msg))
             android.util.Log.i("DroidPy", "[$tag] $cleanMsg")
             val ts = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date())
             val line = "[$ts] [$tag] $cleanMsg\n"
@@ -3086,7 +3086,7 @@ def clipboard_set(text):
                         try {
                             val sourceBytes = target.readBytes()
                             val sourceContent = String(sourceBytes, Charsets.UTF_8)
-                            appendNativeLog("Storage", "SD-card file read name=${target.name} ${fileWriteDiagnostic(sourceBytes)}")
+                            appendNativeLog("Storage", "SD-card file read ${fileWriteDiagnostic(sourceBytes)}")
                             writeJson(
                                 out,
                                 200,
@@ -3124,11 +3124,11 @@ def clipboard_set(text):
                                             val target = File(destDir, name)
                                             val bytes = item.optString("content", "").toByteArray(Charsets.UTF_8)
                                             val committed = writeFileAtomically(target, bytes)
-                                            appendNativeLog("Storage", "SD-card file committed name=$name ${fileWriteDiagnostic(committed)}")
+                                            appendNativeLog("Storage", "SD-card file committed ${fileWriteDiagnostic(committed)}")
                                             count++
                                         }
                                     }
-                                    appendNativeLog("Storage", "SD-card backup completed files=$count durationMs=${System.currentTimeMillis() - backupStartedAt} path=${destDir.absolutePath}")
+                                    appendNativeLog("Storage", "SD-card backup completed files=$count durationMs=${System.currentTimeMillis() - backupStartedAt}")
                                     writeJson(out, 200, JSONObject().put("ok", true).put("count", count).put("dir", destDir.absolutePath))
                                 }
                             } else {
@@ -3139,7 +3139,7 @@ def clipboard_set(text):
                                 } else {
                                     val bytes = bodyJson.optString("content", "").toByteArray(Charsets.UTF_8)
                                     val committed = writeFileAtomically(target, bytes)
-                                    appendNativeLog("Storage", "SD-card file committed name=${target.name} ${fileWriteDiagnostic(committed)}")
+                                    appendNativeLog("Storage", "SD-card file committed ${fileWriteDiagnostic(committed)}")
                                     writeJson(out, 200, JSONObject().put("ok", true).put("path", target.absolutePath))
                                 }
                             }
@@ -3221,7 +3221,7 @@ def clipboard_set(text):
                             val arr = bodyJson.optJSONArray("files") ?: JSONArray()
                             runFiles = arr
                             val entry = File(bodyJson.optString("entry", "main.py")).name.ifBlank { "main.py" }
-                            appendNativeLog("Exec", "Run script requested: $entry")
+                            appendNativeLog("Exec", "Python script execution requested")
                             val safeEntrySh = entry.replace("'", "'\\''")
                             val pyPath = File(usrDir, "bin/python").absolutePath
                             val py3Path = File(usrDir, "bin/python3").absolutePath
@@ -3288,7 +3288,7 @@ def clipboard_set(text):
                                 val target = File(workspaceDir, name)
                                 val bytes = f.optString("content", "").toByteArray(Charsets.UTF_8)
                                 val committedBytes = writeFileAtomically(target, bytes)
-                                appendNativeLog("Exec", "Workspace file committed name=$name ${fileWriteDiagnostic(committedBytes)}")
+                                appendNativeLog("Exec", "Workspace file staged ${fileWriteDiagnostic(committedBytes)}")
                             }
                         }
                     } else null
@@ -4147,7 +4147,7 @@ def clipboard_set(text):
                 }
                 if (stopImmediately) killProcessTree(started)
                 activeProcessStartedAt.set(System.currentTimeMillis())
-                appendNativeLog("Exec", "PTY Python process started helperPid=" + processPid(started) + " entry=" + entry)
+                appendNativeLog("Exec", "Python PTY process started helperPid=" + processPid(started))
 
                 val reader = InputStreamReader(started.inputStream, Charsets.UTF_8).buffered()
                 var doneEventReceived = false
@@ -4212,7 +4212,7 @@ def clipboard_set(text):
         val shFile = File(usrDir, "bin/sh")
         val isPkgOrPip = Regex("""(^|[;&|]\s*)(?:pkg|apt|apt-get|pip|python(?:3)?\s+-m\s+pip)\b""")
             .containsMatchIn(normalizedCommand)
-        appendNativeLog("Exec", "Stream shell start: ${normalizedCommand.take(180)}")
+        appendNativeLog("Exec", "Stream operation started type=${if (isPkgOrPip) "package-manager" else "shell"}")
 
         val reserved = synchronized(activeProcessLock) {
             if (activeProcess != null || activeProcessStarting) {
@@ -4349,7 +4349,7 @@ def clipboard_set(text):
                     killProcessTree(startedProcess)
                 }
                 activeProcessStartedAt.set(System.currentTimeMillis())
-                appendNativeLog("Exec", "Process started pid=${processPid(startedProcess)} command=${normalizedCommand.take(120)}")
+                appendNativeLog("Exec", "Process started pid=${processPid(startedProcess)} type=${if (isPkgOrPip) "package-manager" else "shell"}")
                 var clientDisconnected = false
                 val charBuf = CharArray(1024)
                 val inpReader = InputStreamReader(startedProcess.inputStream, Charsets.UTF_8)
