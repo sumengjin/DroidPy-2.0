@@ -626,6 +626,7 @@ fun NativeTerminalScreen(
     val terminalCodeFontFamily = remember(terminalTypeface) { androidx.compose.ui.text.font.FontFamily(terminalTypeface) }
     val terminalTextSizePx = (editorFontSizeSp.coerceIn(12, 14) * context.resources.displayMetrics.scaledDensity)
         .toInt().coerceAtLeast(1)
+    val fontDiagnosticState = remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     fun applyTerminalTypography(view: TerminalView?) {
         view ?: return
         // Termux calculates its fixed-cell metrics from the renderer Paint.
@@ -648,84 +649,16 @@ fun NativeTerminalScreen(
         if (rendererFields().first != terminalTypeface) view.setTypeface(terminalTypeface)
         val (rendererTypeface, textPaint) = rendererFields()
         val paintTypeface = textPaint?.typeface
-        val metrics = textPaint?.fontMetrics
-        val metricSummary = if (metrics == null || textPaint == null) {
-            "paintMetrics=unavailable"
+        val fontMatches = rendererTypeface == terminalTypeface && paintTypeface == terminalTypeface
+        val fontStatus = if (fontMatches) {
+            "終端機字型套用成功"
         } else {
-            "textSizePx=${textPaint.textSize}; textScaleX=${textPaint.textScaleX}; " +
-                "fontSpacing=${textPaint.fontSpacing}; top=${metrics.top}; ascent=${metrics.ascent}; " +
-                "descent=${metrics.descent}; bottom=${metrics.bottom}; leading=${metrics.leading}"
+            "終端機字型套用異常，渲染器未使用指定字型"
         }
-        val baseCellWidth = runCatching { textPaint?.measureText("W") }.getOrNull() ?: 0f
-        val glyphs = listOf("中", "文", "測", "試", "國", "A", "W", "i", " ").joinToString(";") { glyph ->
-            val cp = glyph.codePointAt(0)
-            val measured = runCatching { textPaint?.measureText(glyph) }.getOrNull()
-            val cells = WcWidth.width(cp)
-            val expectedCellWidth = baseCellWidth * cells
-            val scaleToCell = if (measured != null && measured > 0f) expectedCellWidth / measured else null
-            val bounds = android.graphics.Rect()
-            val boundsText = runCatching {
-                textPaint?.getTextBounds(glyph, 0, glyph.length, bounds)
-                "bounds=${bounds.left},${bounds.top},${bounds.right},${bounds.bottom};ink=${bounds.width()}x${bounds.height()}"
-            }.getOrDefault("bounds=unavailable")
-            val hasGlyph = runCatching { textPaint?.hasGlyph(glyph) }.getOrNull()
-            "${glyph}(U+${cp.toString(16).uppercase(Locale.US)}):measured=${measured};cells=${cells};cellTarget=${expectedCellWidth};scaleToCell=${scaleToCell};${boundsText};hasGlyph=${hasGlyph}"
-        }
-        // Use Termux's public metric accessors. Private field names are changed by R8
-        // in release builds, so reflection against mFontWidth/mFontLineSpacing is unreliable.
-        val rendererFontWidth = runCatching { view.mRenderer?.getFontWidth() }.getOrNull()
-        val rendererLineSpacing = runCatching { view.mRenderer?.getFontLineSpacing() }.getOrNull()
-        // R8 can rename Termux renderer fields in release builds. Record only
-        // primitive numeric fields so the real cell metrics remain inspectable
-        // without dumping renderer objects or unrelated application data.
-        val rendererNumericFields = runCatching {
-            val values = mutableListOf<String>()
-            var type: Class<*>? = view.mRenderer?.javaClass
-            while (type != null && type != Any::class.java) {
-                type.declaredFields.forEach { field ->
-                    val fieldType = field.type
-                    if (fieldType == java.lang.Float.TYPE || fieldType == java.lang.Double.TYPE ||
-                        fieldType == java.lang.Integer.TYPE || fieldType == java.lang.Long.TYPE ||
-                        Number::class.java.isAssignableFrom(fieldType)
-                    ) {
-                        runCatching {
-                            field.isAccessible = true
-                            values += "${type?.simpleName}.${field.name}=${field.get(view.mRenderer)}"
-                        }
-                    }
-                }
-                type = type.superclass
-            }
-            values.joinToString(",").ifBlank { "none" }
-        }.getOrElse { "unavailable:${it.javaClass.simpleName}" }
-        val candidateWidths = listOf(
-            "requested" to terminalTypeface,
-            "default" to android.graphics.Typeface.DEFAULT,
-            "sans-serif" to android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL),
-            "system-ui" to android.graphics.Typeface.create("system-ui", android.graphics.Typeface.NORMAL),
-            "monospace" to android.graphics.Typeface.MONOSPACE
-        ).joinToString(";") { (name, typeface) ->
-            val paint = android.graphics.Paint(textPaint ?: android.graphics.Paint()).apply { this.typeface = typeface }
-            "$name:i=${paint.measureText("iiiiiiiiii")};W=${paint.measureText("WWWWWWWWWW")};" +
-                "CJK=${paint.measureText("中文測試")};typeface=${typeface};style=${typeface.style}"
-        }
-        val renderer = view.mRenderer
-        val fontSource = if (terminalTypeface == Typeface.MONOSPACE) "system-monospace-fallback" else "SarasaTermTC-Regular.ttf"
-        val diagnostic = "stage=apply; view=${view.width}x${view.height}; fontSource=${fontSource}; rendererClass=${renderer?.javaClass?.name}; " +
-            "rendererTypeface=${rendererTypeface}; paintTypeface=${paintTypeface}; " +
-            "requestedTypeface=${terminalTypeface}; rendererMatch=${rendererTypeface == terminalTypeface}; " +
-            "paintMatch=${paintTypeface == terminalTypeface}; rendererFontWidth=${rendererFontWidth}; " +
-            "rendererLineSpacing=${rendererLineSpacing}; " +
-            "rendererNumericFields=[$rendererNumericFields]; baseCellWidth=${baseCellWidth}; " +
-            "$metricSummary; glyphs=[$glyphs]; candidates=[$candidateWidths]"
-        android.util.Log.i("DroidPyFont", diagnostic)
-        // Also persist in DroidPy's own native log so users do not need a separate
-        // Android Logcat filter to provide font diagnostics.
-        terminalHost.logDiagnostic("DroidPyFont", diagnostic)
-        if (rendererTypeface != terminalTypeface || paintTypeface != terminalTypeface) {
-            val warning = "PTY renderer/Canvas Paint does not hold the requested system typeface"
-            android.util.Log.e("DroidPyFont", warning)
-            terminalHost.logDiagnostic("DroidPyFont", "WARNING: $warning")
+        if (fontDiagnosticState.value != fontStatus) {
+            fontDiagnosticState.value = fontStatus
+            terminalHost.logDiagnostic("Font", fontStatus)
+            if (!fontMatches) android.util.Log.w("DroidPyFont", fontStatus)
         }
     }
     val terminalForeground = MaterialTheme.colorScheme.onBackground
@@ -875,13 +808,6 @@ fun NativeTerminalScreen(
             }
             override fun onTitleChanged(changedSession: TerminalSession) {
                 val terminalTitle = changedSession.getTitle().orEmpty()
-                if (pythonInitializeBusy || terminalTitle.startsWith("DROIDPY_PROMPT:")) {
-                    terminalHost.logDiagnostic(
-                        "TerminalTitle",
-                        "Terminal title event; promptMarker=${terminalTitle.startsWith("DROIDPY_PROMPT:")}; " +
-                            "pid=${changedSession.getPid()}; promptGeneration=$nativePromptGeneration; initBusy=$pythonInitializeBusy"
-                    )
-                }
                 if (terminalTitle.startsWith("DROIDPY_PROMPT:")) {
                     nativePromptExitCode = terminalTitle.substringAfterLast(':').toIntOrNull() ?: -1
                     nativePromptGeneration += 1L
@@ -903,8 +829,7 @@ fun NativeTerminalScreen(
                     pythonConnected = health?.optBoolean("hasPython") == true
                     terminalHost.logDiagnostic(
                         "PythonStatus",
-                        "Terminal shell ended; pythonReady=$pythonConnected; " +
-                            "healthResponse=${health != null}; shellPid=${finishedSession.getPid()}"
+                        "Terminal shell ended; pythonReady=$pythonConnected"
                     )
                 }
             }
@@ -1036,10 +961,9 @@ fun NativeTerminalScreen(
                     pythonConnected = health.optBoolean("hasPython")
                     terminalHost.logDiagnostic(
                         "PythonStatus",
-                        "Startup health: pythonReady=$pythonConnected; pythonVersion=${health.optString("pythonVersion")}; " +
-                            "shellPid=${activeSession.getPid()}; requested=$initializePythonOnDemand"
+                        "Startup health: pythonReady=$pythonConnected; pythonVersion=${health.optString("pythonVersion")}"
                     )
-                    Log.i("DroidPyInit", "Terminal health check hasPython=${health.optBoolean("hasPython")} connected=$pythonConnected requested=$initializePythonOnDemand pid=${activeSession.getPid()}")
+                    Log.i("DroidPyInit", "Terminal health check pythonReady=$pythonConnected")
                     suspend fun inspectBackupAndPrompt(): Boolean {
                         val backup = try {
                             runtimeGateway.packageBackupStatus()
@@ -1113,11 +1037,9 @@ fun NativeTerminalScreen(
                             val activeEmulator = activeSession.getEmulator()
                             terminalHost.logDiagnostic(
                                 "Init",
-                                "PTY dispatch preflight: bytes=${commandBytes.size}; shellPid=${activeSession.getPid()}; " +
-                                    "sessionPidMatches=${activeSession === session}; emulatorReady=${activeEmulator != null}; " +
-                                    "promptGeneration=$nativePromptGeneration"
+                                "PTY dispatch preflight: emulatorReady=${activeEmulator != null}"
                             )
-                            Log.i("DroidPyInit", "Initialization command prepared bytes=${commandBytes.size}; shellPid=${activeSession.getPid()}; emulatorReady=${activeEmulator != null}; timeoutMs=900000")
+                            Log.i("DroidPyInit", "Initialization command prepared; emulatorReady=${activeEmulator != null}; timeoutMs=900000")
                             terminalHost.logDiagnostic("Init", "Writing initialization command to attached native PTY")
                             activeSession.write(commandBytes, 0, commandBytes.size)
                             terminalHost.logDiagnostic("Init", "PTY write call returned; awaiting terminal output and prompt marker")
@@ -1137,9 +1059,7 @@ fun NativeTerminalScreen(
                                 } else if (now - lastProgressLogMs >= 10_000L) {
                                     terminalHost.logDiagnostic(
                                         "Init",
-                                        "PTY initialization still running; elapsedMs=${now - initStartedAtMs}; " +
-                                            "shellPid=${activeSession.getPid()}; transcriptChars=${currentTranscript.length}; " +
-                                            "promptGeneration=${nativePromptGeneration}"
+                                        "PTY initialization still running; elapsedMs=${now - initStartedAtMs}"
                                     )
                                     lastProgressLogMs = now
                                 }
@@ -1148,8 +1068,7 @@ fun NativeTerminalScreen(
                                 val elapsed = System.currentTimeMillis() - initStartedAtMs
                                 terminalHost.logDiagnostic(
                                     "Init",
-                                    "Initialization timed out after ${elapsed}ms; shellPid=${activeSession.getPid()}; " +
-                                        "promptGenerationBefore=$promptGenerationBefore; currentGeneration=$nativePromptGeneration"
+                                    "Initialization timed out after ${elapsed}ms"
                                 )
                                 error("等待 Termux Shell 完成初始化逾時；PTY 仍保留，沒有啟動第二個輸出程序")
                             }
@@ -1157,16 +1076,14 @@ fun NativeTerminalScreen(
                             val elapsed = System.currentTimeMillis() - initStartedAtMs
                             terminalHost.logDiagnostic(
                                 "Init",
-                                "Initialization shell returned; exitCode=$exitCode; durationMs=${elapsed}; " +
-                                    "shellPid=${activeSession.getPid()}; promptGenerationBefore=$promptGenerationBefore; " +
-                                    "promptGenerationAfter=$nativePromptGeneration"
+                                "Initialization shell returned; exitCode=$exitCode; durationMs=${elapsed}"
                             )
                             Log.i("DroidPyInit", "Native PTY prompt received exitCode=$exitCode durationMs=${elapsed}")
                             val initialized = runtimeGateway.pythonHealth()
                             terminalHost.logDiagnostic(
                                 "Init",
                                 "Post-init health: hasPython=${initialized.optBoolean("hasPython")}; " +
-                                    "shellPid=${activeSession.getPid()}; pythonVersion=${initialized.optString("pythonVersion")}"
+                                    "pythonVersion=${initialized.optString("pythonVersion")}"
                             )
                             // Do not couple Python readiness to the interactive shell PID.
                             // The health endpoint verifies the marker, dpkg state and a real interpreter launch.
@@ -1174,8 +1091,7 @@ fun NativeTerminalScreen(
                             terminalHost.logDiagnostic(
                                 "PythonStatus",
                                 "Initialization result: exitCode=$exitCode; pythonReady=$pythonConnected; " +
-                                    "pythonVersion=${initialized.optString("pythonVersion")}; " +
-                                    "shellPid=${activeSession.getPid()}; shellAlive=${activeSession.getPid() > 0}"
+                                    "pythonVersion=${initialized.optString("pythonVersion")}"
                             )
                             if (exitCode != 0 || !pythonConnected) error("初始化未完成（exit code $exitCode）")
                             terminalHost.logDiagnostic("Init", "Python initialization succeeded")
