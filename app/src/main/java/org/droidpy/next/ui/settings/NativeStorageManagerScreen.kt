@@ -85,14 +85,13 @@ fun NativeStorageManagerScreen(
     val zh = locale.startsWith("zh")
     val scope = rememberCoroutineScope()
     var currentPath by remember(initialPath) { mutableStateOf(initialPath) }
-    val canMutateCurrentPath = true
+    val canMutateCurrentPath = currentPathIsInsideDroidPy(currentPath)
     var entries by remember { mutableStateOf(emptyList<StorageEntry>()) }
     var rootPath by remember { mutableStateOf("") }
     var granted by remember { mutableStateOf(false) }
     var totalBytes by remember { mutableStateOf(0L) }
     var freeBytes by remember { mutableStateOf(0L) }
     var appUsage by remember { mutableStateOf("—") }
-    var fileName by remember { mutableStateOf("") }
     var editorPath by remember { mutableStateOf<String?>(null) }
     var editorText by remember { mutableStateOf("") }
     var newFolder by remember { mutableStateOf("") }
@@ -206,10 +205,12 @@ fun NativeStorageManagerScreen(
                                 Text((if (entry.directory) "📁 " else "📄 ") + entry.name)
                                 if (!entry.directory) Text(storageBytes(entry.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            TextButton(
-                                enabled = !busy && entry.path.isNotBlank(),
-                                onClick = { deleteTarget = entry }
-                            ) { Text(if (zh) "刪除" else "Delete") }
+                            if (canMutateCurrentPath) {
+                                TextButton(
+                                    enabled = !busy && entry.path.isNotBlank(),
+                                    onClick = { deleteTarget = entry }
+                                ) { Text(if (zh) "刪除" else "Delete") }
+                            }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
@@ -247,10 +248,19 @@ fun NativeStorageManagerScreen(
                     ) { Text(if (zh) "備份目前工作區" else "Back up current workspace") }
                 }
             } else {
+                val canSaveEditorFile = currentPathIsInsideDroidPy(editorPath.orEmpty())
                 Text(editorPath ?: "", style = MaterialTheme.typography.titleSmall)
+                if (!canSaveEditorFile) {
+                    Text(
+                        if (zh) "外部儲存空間的檔案目前僅供瀏覽；請將檔案存入 DroidPy 資料夾後再編輯。"
+                        else "Files outside DroidPy are read-only here. Move the file into the DroidPy folder to edit it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 OutlinedTextField(editorText, { editorText = it }, Modifier.weight(1f).fillMaxWidth(), minLines = 8)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(enabled = !busy && !editorPath.isNullOrBlank(), onClick = {
+                    TextButton(enabled = !busy && canSaveEditorFile, onClick = {
                         val path = editorPath ?: return@TextButton
                         scope.launch { perform("/sdcard/write", JSONObject().put("path", path).put("content", editorText), if (zh) "檔案已儲存" else "File saved") }
                     }) { Text(if (zh) "儲存" else "Save") }
