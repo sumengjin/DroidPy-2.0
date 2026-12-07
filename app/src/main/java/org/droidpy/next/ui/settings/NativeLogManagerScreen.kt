@@ -120,7 +120,7 @@ fun NativeLogManagerScreen(
                         Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sumengjin/DroidPy-2.0/issues/new/choose"))
                     )
                 } catch (error: Exception) {
-                    message = "準備回報失敗：\${error.message ?: "未知錯誤"}"
+                    message = "準備回報失敗：${error.message ?: "未知錯誤"}"
                 } finally {
                     busy = false
                 }
@@ -133,7 +133,7 @@ fun NativeLogManagerScreen(
             context.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sumengjin/DroidPy-2.0/issues/new/choose"))
             )
-        }.onFailure { message = "無法開啟 GitHub Issues：\${it.message ?: "未知錯誤"}" }
+        }.onFailure { message = "無法開啟 GitHub Issues：${it.message ?: "未知錯誤"}" }
     }
 
     Surface(
