@@ -343,7 +343,7 @@ class EmbeddedTermuxBridge(
                         null
                     }
                 } catch (error: Exception) {
-                    appendNativeLog("Terminal", "Embedded shell exec probe denied name=${candidate.name}: ${error.message}")
+                    appendNativeLog("Terminal", "Embedded shell exec probe denied: ${error.javaClass.simpleName}")
                     null
                 }
             } ?: File("/system/bin/sh").also {
@@ -455,7 +455,7 @@ class EmbeddedTermuxBridge(
         }
         if (released) {
             try { activeTerminalPidFile.delete() } catch (_: Exception) {}
-            appendNativeLog("Terminal", "Native PTY session released pid=${session.getPid()}")
+            appendNativeLog("Terminal", "Native PTY session released")
         }
     }
 
@@ -548,7 +548,7 @@ class EmbeddedTermuxBridge(
                     appendNativeLog("Runtime", "Required shell is unavailable")
                 }
             } catch (error: Exception) {
-                appendNativeLog("Runtime", "Shell permission repair failed name=$shellName: ${error.javaClass.simpleName}: ${error.message}")
+                appendNativeLog("Runtime", "Shell permission repair failed: ${error.javaClass.simpleName}")
             }
         }
         val shLink = File(binDir, "sh")
@@ -2911,7 +2911,7 @@ def clipboard_set(text):
                         }
                         val proc = snapshot.first
                         if (proc != null) {
-                            appendNativeLog("Exec", "Stop request: force stopping process tree pid=" + processPid(proc))
+                            appendNativeLog("Exec", "Stop request: force stopping process tree")
                             killProcessTree(proc)
                             try { if (proc.isAlive) proc.waitFor(2, TimeUnit.SECONDS) } catch (_: Exception) {}
                             val cleanupDeadline = System.currentTimeMillis() + 2500L
@@ -2939,7 +2939,7 @@ def clipboard_set(text):
                                 try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
                             }
                             if (terminalSession.getPid() > 0) {
-                                appendNativeLog("Terminal", "Stopping native PTY session pid=${terminalSession.getPid()}")
+                                appendNativeLog("Terminal", "Stopping native PTY session")
                                 if (!signalProcessTree(activeTerminalPidFile, 9)) terminalSession.finishIfRunning()
                             }
                             val cleanupDeadline = System.currentTimeMillis() + 3000L
@@ -3798,7 +3798,7 @@ def clipboard_set(text):
                 } catch (_: Exception) {
                 }
             }
-            appendNativeLog("Exec", "Process-tree signal=$signal rootPid=$rootPid descendants=${descendants.size} signaled=$signaled")
+            appendNativeLog("Exec", "Process-tree signal=$signal descendants=${descendants.size} signaled=$signaled")
             signaled > 0
         } catch (error: Exception) {
             appendNativeLog("Exec", "Process-tree signal failed: ${error.message}")
@@ -3844,11 +3844,11 @@ def clipboard_set(text):
                 configure(builder)
                 try {
                     val process = builder.start()
-                    appendNativeLog("Runtime", "$operation process started shell=${shell.absolutePath} cwd=${directory.absolutePath}")
+                    appendNativeLog("Runtime", "$operation process started")
                     return process
                 } catch (error: java.io.IOException) {
                     lastError = error
-                    appendNativeLog("Runtime", "$operation launch failed shell=${shell.absolutePath} cwd=${directory.absolutePath}: ${error.message}")
+                    appendNativeLog("Runtime", "$operation launch failed: ${error.javaClass.simpleName}")
                 }
             }
         }
@@ -4166,7 +4166,7 @@ def clipboard_set(text):
                 }
                 if (stopImmediately) killProcessTree(started)
                 activeProcessStartedAt.set(System.currentTimeMillis())
-                appendNativeLog("Exec", "Python PTY process started helperPid=" + processPid(started))
+                appendNativeLog("Exec", "Python PTY process started")
 
                 val reader = InputStreamReader(started.inputStream, Charsets.UTF_8).buffered()
                 var doneEventReceived = false
@@ -4354,11 +4354,11 @@ def clipboard_set(text):
                     activeProcessStopRequested
                 }
                 if (stopImmediately) {
-                    appendNativeLog("Exec", "Stop arrived during process launch; terminating pid=" + processPid(startedProcess))
+                    appendNativeLog("Exec", "Stop arrived during process launch; terminating process")
                     killProcessTree(startedProcess)
                 }
                 activeProcessStartedAt.set(System.currentTimeMillis())
-                appendNativeLog("Exec", "Process started pid=${processPid(startedProcess)} type=${if (isPkgOrPip) "package-manager" else "shell"}")
+                appendNativeLog("Exec", "Process started type=${if (isPkgOrPip) "package-manager" else "shell"}")
                 var clientDisconnected = false
                 val charBuf = CharArray(1024)
                 val inpReader = InputStreamReader(startedProcess.inputStream, Charsets.UTF_8)
@@ -4372,18 +4372,18 @@ def clipboard_set(text):
                                 sendStdout(s)
                             } catch (e: Exception) {
                                 clientDisconnected = true
-                                appendNativeLog("Exec", "Stream client disconnected; continuing process pid=${processPid(startedProcess)} (${e.javaClass.simpleName}: ${e.message})")
+                                appendNativeLog("Exec", "Stream client disconnected; process continues (${e.javaClass.simpleName})")
                             }
                         }
                     }
                 }
                 code = startedProcess.waitFor()
                 if (activeProcessStopRequested) code = -1
-                appendNativeLog("Exec", "Process exited pid=${processPid(startedProcess)} exitCode=$code")
+                appendNativeLog("Exec", "Process exited exitCode=$code")
             } catch (e: Exception) {
                 if (activeProcessStopRequested) {
                     code = -1
-                    appendNativeLog("Exec", "Process output read ended after explicit Stop pid=${proc?.let { processPid(it) } ?: -1} (${e.javaClass.simpleName}: ${e.message})")
+                    appendNativeLog("Exec", "Process output read ended after explicit Stop (${e.javaClass.simpleName})")
                 } else {
                     appendNativeLog("Exec", "Exec exception: ${e.javaClass.simpleName}: ${e.message}")
                     try {
