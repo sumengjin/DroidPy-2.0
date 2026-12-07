@@ -40,7 +40,7 @@ jobs:
           import xml.etree.ElementTree as ET
           from PIL import Image
 
-          asset = Path("app/src/main/res/drawable-nodpi/ic_launcher_foreground_image.webp")
+          asset = Path("app/src/main/res/drawable-nodpi/ic_launcher_foreground_image.png")
           if not asset.is_file():
               raise SystemExit(f"::error::Launcher artwork is missing: {asset}")
           size = asset.stat().st_size
@@ -51,8 +51,8 @@ jobs:
               with Image.open(asset) as image:
                   image.verify()
               with Image.open(asset) as image:
-                  if image.format != "WEBP":
-                      raise SystemExit(f"::error::Expected WEBP launcher resource, got {image.format}")
+                  if image.format != "PNG":
+                      raise SystemExit(f"::error::Expected PNG launcher resource, got {image.format}")
                   if image.size != (1024, 1024):
                       raise SystemExit(f"::error::Unexpected launcher artwork dimensions: {image.size}")
                   if "A" not in image.getbands():
@@ -207,7 +207,7 @@ jobs:
           test -n "$APKSIGNER"
           test -n "$AAPT"
           mkdir -p release-apk
-          SOURCE_ICON=app/src/main/res/drawable-nodpi/ic_launcher_foreground_image.webp
+          SOURCE_ICON=app/src/main/res/drawable-nodpi/ic_launcher_foreground_image.png
           for variant in stable beta; do
             APK=$(find "app/build/outputs/apk/$variant/release" -maxdepth 1 -name '*.apk' -print -quit)
             test -n "$APK"
@@ -226,7 +226,7 @@ jobs:
           expected = hashlib.sha256(open(source, "rb").read()).hexdigest()
           with zipfile.ZipFile(apk) as archive:
               matches = [name for name in archive.namelist()
-                         if name.lower().endswith((".webp", ".png"))
+                         if name.lower().endswith((".png",))
                          and hashlib.sha256(archive.read(name)).hexdigest() == expected]
           if not matches:
               raise SystemExit(f"::error::{variant} APK does not contain the exact approved launcher artwork bytes")
