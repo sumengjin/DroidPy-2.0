@@ -96,9 +96,9 @@ internal object DroidPyLogStore {
         return buildString {
             append("DroidPy 診斷日誌\n")
             append("版本：").append(BuildConfig.VERSION_NAME).append('\n')
+            append("版本通道：").append(BuildConfig.FLAVOR.uppercase(Locale.ROOT)).append('\n')
             append("Android：").append(Build.VERSION.RELEASE)
                 .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
-            append("裝置：").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
             append("匯出時間：").append(
                 SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())
             ).append('\n')
