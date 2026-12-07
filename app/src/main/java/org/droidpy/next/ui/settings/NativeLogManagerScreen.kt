@@ -1,6 +1,5 @@
 package org.droidpy.next.ui.settings
 
-import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,7 +33,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.droidpy.next.DroidPyLogStore
 import org.droidpy.next.runtime.RuntimeGateway
-import java.io.File
+import org.droidpy.next.ui.interaction.WorkspaceBackHandler
+import org.json.JSONArray
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,15 +45,28 @@ fun NativeLogManagerScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    WorkspaceBackHandler(onBack = onClose)
     var logDocument by remember { mutableStateOf("正在讀取日誌…") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var showClearConfirmation by remember { mutableStateOf(false) }
 
-    suspend fun refreshLogs() {
-        logDocument = withContext(Dispatchers.IO) {
-            DroidPyLogStore.buildDocument(context)
+    suspend fun buildCurrentDocument(): String {
+        val savedLogs = withContext(Dispatchers.IO) { DroidPyLogStore.buildDocument(context) }
+        val livePayload = runCatching { runtimeGateway.logs() }.getOrNull()
+        val logcat = livePayload?.optJSONArray("logcatLines") ?: JSONArray()
+        return buildString {
+            append(savedLogs)
+            append("\\n==============================\\n")
+            append("目前工作階段 Android Logcat\\n")
+            append("==============================\\n")
+            if (logcat.length() == 0) append("（目前沒有可讀取的 Logcat 紀錄）\\n")
+            for (index in 0 until logcat.length()) append(logcat.optString(index)).append('\\n')
         }
+    }
+
+    suspend fun refreshLogs() {
+        logDocument = buildCurrentDocument()
     }
 
     LaunchedEffect(Unit) {
@@ -70,7 +82,7 @@ fun NativeLogManagerScreen(
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
-                        val document = DroidPyLogStore.buildDocument(context)
+                        val document = buildCurrentDocument()
                         context.contentResolver.openOutputStream(destination, "w")?.bufferedWriter(Charsets.UTF_8)?.use {
                             it.write(document)
                         } ?: error("無法建立日誌文件")
