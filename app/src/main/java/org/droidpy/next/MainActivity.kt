@@ -755,6 +755,21 @@ private fun WorkspaceFoundation(
     var saveDialogBusy by remember { mutableStateOf(false) }
     var saveDialogMessage by remember { mutableStateOf("") }
     var showCrawlerBrowser by remember { mutableStateOf(false) }
+    var pendingCrawlerInterventionId by remember { mutableStateOf<String?>(null) }
+    var crawlerBrowserInitialUrl by remember { mutableStateOf<String?>(null) }
+    var crawlerBrowserReason by remember { mutableStateOf<String?>(null) }
+    val closeCrawlerBrowser: () -> Unit = {
+        val requestId = pendingCrawlerInterventionId
+        if (requestId != null) {
+            saveScope.launch {
+                runCatching { termuxRuntimeManager.gateway.respondCrawlerIntervention(requestId, null) }
+            }
+        }
+        pendingCrawlerInterventionId = null
+        crawlerBrowserInitialUrl = null
+        crawlerBrowserReason = null
+        showCrawlerBrowser = false
+    }
     var showExamples by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showProjectFiles by remember { mutableStateOf(false) }
@@ -1019,8 +1034,19 @@ private fun WorkspaceFoundation(
                             committed.draft.fileName,
                             staged,
                             columns = terminalColumns,
-                            rows = terminalRows
-                        ) { output -> terminal = (terminal + output).takeLast(120000) }
+                            rows = terminalRows,
+                            onOutput = { output -> terminal = (terminal + output).takeLast(120000) },
+                            onBrowserRequest = { request ->
+                                val requestId = request.optString("requestId")
+                                if (requestId.isNotBlank()) {
+                                    pendingCrawlerInterventionId = requestId
+                                    crawlerBrowserInitialUrl = request.optString("url").takeIf { it.isNotBlank() }
+                                    crawlerBrowserReason = request.optString("reason").takeIf { it.isNotBlank() }
+                                    showCrawlerBrowser = true
+                                    terminal = (terminal + "\nDroidPy 偵測到網站需要人工登入或驗證，已暫停等待並開啟爬蟲工作台。\n").takeLast(120000)
+                                }
+                            }
+                        )
                         val resultLabel = when (exitCode) {
                             -1 -> "程式已停止"
                             0 -> "程式執行完成"
@@ -1179,7 +1205,7 @@ private fun WorkspaceFoundation(
                 showNewFileDialog -> { showNewFileDialog = false; rootExitGate.reset() }
                 showExamples -> { showExamples = false; rootExitGate.reset() }
                 showProjectFiles -> { showProjectFiles = false; rootExitGate.reset() }
-                showCrawlerBrowser -> { showCrawlerBrowser = false; rootExitGate.reset() }
+                showCrawlerBrowser -> { closeCrawlerBrowser(); rootExitGate.reset() }
                 settingsTool != null -> { settingsTool = null; rootExitGate.reset() }
                 showSettings -> { showSettings = false; rootExitGate.reset() }
                 !useLandscapeSplit && !showEditor -> { showEditor = true; rootExitGate.reset() }
@@ -1538,10 +1564,30 @@ private fun WorkspaceFoundation(
     if (showCrawlerBrowser) {
         NativeCrawlerBrowserScreen(
             workspaceDir = termuxRuntimeManager.workspaceDir,
-            onClose = { showCrawlerBrowser = false },
-            onCookiesCaptured = { count, host ->
-                terminal = (terminal + "\nDroidPy 已擷取 $count 筆 Cookie（$host），cookies.json 已保存至 Termux 工作目錄。\n").takeLast(120000)
-                showEditor = true
+            onClose = closeCrawlerBrowser,
+            initialUrl = crawlerBrowserInitialUrl,
+            interventionReason = crawlerBrowserReason,
+            onCookiesCaptured = { count, host, session ->
+                val requestId = pendingCrawlerInterventionId
+                if (requestId != null) {
+                    try {
+                        termuxRuntimeManager.gateway.respondCrawlerIntervention(requestId, session)
+                        pendingCrawlerInterventionId = null
+                        crawlerBrowserInitialUrl = null
+                        crawlerBrowserReason = null
+                        showCrawlerBrowser = false
+                        terminal = (terminal + "\nDroidPy 已擷取 $count 筆 Cookie（$host），登入工作階段已交還原爬蟲，正在恢復執行。\n").takeLast(120000)
+                        true
+                    } catch (error: Exception) {
+                        terminal = (terminal + "\nDroidPy 工作階段交接失敗：${error.message ?: error.javaClass.simpleName}\n").takeLast(120000)
+                        false
+                    }
+                } else {
+                    terminal = (terminal + "\nDroidPy 已擷取 $count 筆 Cookie（$host），cookies.json 已保存至 Termux 工作目錄。\n").takeLast(120000)
+                    showCrawlerBrowser = false
+                    showEditor = true
+                    true
+                }
             },
             modifier = Modifier.fillMaxSize()
         )

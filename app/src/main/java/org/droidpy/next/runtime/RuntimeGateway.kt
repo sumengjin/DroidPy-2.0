@@ -22,6 +22,8 @@ interface RuntimeGateway {
         files: JSONArray,
         columns: Int = 80,
         rows: Int = 24,
-        onOutput: (String) -> Unit
+        onOutput: (String) -> Unit,
+        onBrowserRequest: (JSONObject) -> Unit = {}
     ): Int
+    suspend fun respondCrawlerIntervention(requestId: String, session: JSONObject?): JSONObject
 }

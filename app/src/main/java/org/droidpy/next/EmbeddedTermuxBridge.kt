@@ -41,6 +41,9 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.CountDownLatch
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 class EmbeddedTermuxBridge(
     private val appContext: Context,
@@ -68,6 +71,14 @@ class EmbeddedTermuxBridge(
     @Volatile private var activeProcessPaused: Boolean = false
     @Volatile private var activeProcessStopRequested: Boolean = false
     private val activeProcessStartedAt = AtomicLong(0L)
+    private data class PendingCrawlerIntervention(
+        val requestId: String,
+        val latch: CountDownLatch = CountDownLatch(1),
+        @Volatile var response: JSONObject? = null
+    )
+    private val pendingCrawlerInterventions = java.util.concurrent.ConcurrentHashMap<String, PendingCrawlerIntervention>()
+    @Volatile private var activeCrawlerEventSink: ((JSONObject) -> Boolean)? = null
+    private val activeCrawlerStreamWriteLock = Any()
     private val logLock = Any()
     @Volatile private var sessionStartedAtEpochSeconds: Double = 0.0
     @Volatile private var lastLoggedPythonVersion: String? = null
@@ -288,6 +299,15 @@ class EmbeddedTermuxBridge(
         }
     }
 
+    private fun cancelPendingCrawlerInterventions(reason: String) {
+        pendingCrawlerInterventions.values.forEach { pending ->
+            if (pending.response == null) {
+                pending.response = JSONObject().put("approved", false).put("reason", reason)
+                pending.latch.countDown()
+            }
+        }
+    }
+
     fun isRunning(): Boolean = running
 
     /**
@@ -457,6 +477,7 @@ class EmbeddedTermuxBridge(
     }
 
     fun stop() {
+        cancelPendingCrawlerInterventions("bridge_stopped")
         running = false
         appendNativeLog("Bridge", "EmbeddedTermuxBridge stopping")
         // Bridge shutdown must never terminate an active user Python process.
@@ -942,6 +963,14 @@ class EmbeddedTermuxBridge(
             setReadable(true, false)
             setExecutable(true, false)
         }
+        try {
+            appContext.assets.open("python/droidpy_crawler_monitor.py").use { input ->
+                File(droidLibDir, "droidpy_crawler_monitor.py").outputStream().use { output -> input.copyTo(output) }
+            }
+            File(droidLibDir, "droidpy_crawler_monitor.py").setReadable(true, false)
+        } catch (error: Exception) {
+            appendNativeLog("Crawler", "Crawler monitor asset unavailable: ${error.javaClass.simpleName}")
+        }
 
         // Seed the local Frostwork provider ahead of site-packages so w3lib 2.6+
         // resolves its Python API without downloading or compiling the upstream Rust extension.
@@ -1303,6 +1332,13 @@ class _DroidPySslImportHook(importlib.abc.MetaPathFinder):
         finally:
             self._in_progress.discard(fullname)
         return None
+
+if os.environ.get("DROIDPY_CRAWLER_MONITOR") == "1":
+    try:
+        import droidpy_crawler_monitor
+        droidpy_crawler_monitor.install()
+    except Exception:
+        pass
 
 _droidpy_prepare_ca()
 _droidpy_patch_ssl()
@@ -2461,6 +2497,8 @@ def clipboard_set(text):
                 "/resume",
                 "/shell",
                 "/run-stream",
+                "/crawler/intervention",
+                "/crawler/intervention/respond",
                 "/initialize-python",
                 "/install-stream",
                 "/shell-stream",
@@ -2519,6 +2557,61 @@ def clipboard_set(text):
             }
 
             when {
+                method == "POST" && path == "/crawler/intervention" -> {
+                    val requestId = UUID.randomUUID().toString()
+                    val pending = PendingCrawlerIntervention(requestId)
+                    val sink = activeCrawlerEventSink
+                    if (sink == null) {
+                        writeJson(out, 409, JSONObject().put("approved", false).put("reason", "no_active_run"))
+                    } else {
+                        pendingCrawlerInterventions[requestId] = pending
+                        val event = JSONObject()
+                            .put("type", "browser_request")
+                            .put("requestId", requestId)
+                            .put("url", bodyJson.optString("url", ""))
+                            .put("reason", bodyJson.optString("reason", "需要人工登入或驗證"))
+                            .put("status", bodyJson.optInt("status", 0))
+                            .put("host", bodyJson.optString("host", ""))
+                        val delivered = runCatching { sink(event) }.getOrDefault(false)
+                        if (!delivered) {
+                            pendingCrawlerInterventions.remove(requestId)
+                            writeJson(out, 409, JSONObject().put("approved", false).put("reason", "ui_unavailable"))
+                        } else {
+                            val completed = try { pending.latch.await(10, TimeUnit.MINUTES) }
+                                catch (_: InterruptedException) { Thread.currentThread().interrupt(); false }
+                            val result = pending.response ?: JSONObject()
+                                .put("approved", false)
+                                .put("reason", if (completed) "cancelled" else "timeout")
+                            pendingCrawlerInterventions.remove(requestId)
+                            writeJson(out, 200, result)
+                        }
+                    }
+                }
+
+                method == "POST" && path == "/crawler/intervention/respond" -> {
+                    val requestId = bodyJson.optString("requestId", "")
+                    val pending = pendingCrawlerInterventions[requestId]
+                    if (pending == null) {
+                        writeJson(out, 404, JSONObject().put("ok", false).put("error", "Intervention request not found"))
+                    } else {
+                        val approved = bodyJson.optBoolean("approved", false)
+                        val result = JSONObject().put("approved", approved)
+                        if (approved) {
+                            val session = bodyJson.optJSONObject("session")
+                            if (session == null) {
+                                writeJson(out, 400, JSONObject().put("ok", false).put("error", "Missing browser session"))
+                                return
+                            }
+                            result.put("session", session)
+                        } else {
+                            result.put("reason", bodyJson.optString("reason", "user_cancelled"))
+                        }
+                        pending.response = result
+                        pending.latch.countDown()
+                        writeJson(out, 200, JSONObject().put("ok", true))
+                    }
+                }
+
                 method == "GET" && path == "/health" -> {
                     // A runnable binary alone is not proof that DroidPy's Python
                     // environment has been initialized. Require both a registered,
@@ -2877,6 +2970,7 @@ def clipboard_set(text):
                 }
 
                 method == "POST" && path == "/stop" -> {
+                    cancelPendingCrawlerInterventions("stopped")
                     val stopSource = bodyJson.optString("source", "unknown").take(40)
                     val stopOperation = bodyJson.optString("operation", "unknown").take(40)
                     appendNativeLog("Exec", "Stop endpoint invoked source=$stopSource operation=$stopOperation")
@@ -3922,23 +4016,26 @@ def clipboard_set(text):
                 ).toByteArray())
             out.flush()
         }
-        fun sendEvent(type: String, data: String) {
-            val line = JSONObject().put("type", type).put("data", data).toString() + "\n"
-            out.write(line.toByteArray(Charsets.UTF_8))
-            out.flush()
-        }
-        fun sendDone(exitCode: Int) {
-            val line = JSONObject()
-                .put("type", "done")
-                .put("exitCode", exitCode)
-                .put("durationMs", System.currentTimeMillis() - startedAt)
-                .toString() + "\n"
+        val clientDisconnected = AtomicBoolean(false)
+        fun sendJsonEvent(event: JSONObject): Boolean = synchronized(activeCrawlerStreamWriteLock) {
+            if (clientDisconnected.get()) return@synchronized false
             try {
-                out.write(line.toByteArray(Charsets.UTF_8))
+                out.write((event.toString() + "\n").toByteArray(Charsets.UTF_8))
                 out.flush()
+                true
             } catch (_: Exception) {
+                clientDisconnected.set(true)
+                false
             }
         }
+        fun sendEvent(type: String, data: String) {
+            sendJsonEvent(JSONObject().put("type", type).put("data", data))
+        }
+        fun sendDone(exitCode: Int) {
+            sendJsonEvent(JSONObject().put("type", "done").put("exitCode", exitCode)
+                .put("durationMs", System.currentTimeMillis() - startedAt))
+        }
+        val eventSink: (JSONObject) -> Boolean = { event -> sendJsonEvent(event) }
 
         if (!reserved) {
             try {
@@ -3952,21 +4049,16 @@ def clipboard_set(text):
 
         var process: Process? = null
         var exitCode = 1
-        var clientDisconnected = false
         fun emitOutput(text: String) {
             if (text.isEmpty()) return
-            if (!clientDisconnected) {
-                try {
-                    sendEvent("stdout", text)
-                } catch (error: Exception) {
-                    clientDisconnected = true
-                    appendNativeLog("Exec", "PTY stream client disconnected; process will continue (" + error.javaClass.simpleName + ")")
-                }
+            if (!sendJsonEvent(JSONObject().put("type", "stdout").put("data", text))) {
+                appendNativeLog("Exec", "PTY stream client disconnected; process will continue")
             }
         }
 
         try {
             sendHeaders()
+            activeCrawlerEventSink = eventSink
             for (i in 0 until files.length()) {
                 val item = files.optJSONObject(i) ?: continue
                 val name = File(item.optString("name", "")).name
@@ -4026,6 +4118,9 @@ def clipboard_set(text):
                                 child_env = os.environ.copy()
                                 child_env["TERM"] = "xterm-256color"
                                 child_env["COLORTERM"] = "truecolor"
+                    child_env["DROIDPY_CRAWLER_MONITOR"] = "1"
+                    child_env["DROIDPY_BRIDGE_URL"] = "http://127.0.0.1:${port}"
+                    child_env["DROIDPY_BRIDGE_TOKEN"] = "${token}"
                                 os.execve(python_bin, [python_bin, "-u", entry], child_env)
                             except BaseException:
                                 traceback.print_exc()
@@ -4174,6 +4269,7 @@ def clipboard_set(text):
                 exitCode = 1
             }
         } finally {
+            if (activeCrawlerEventSink === eventSink) activeCrawlerEventSink = null
             try { process?.outputStream?.close() } catch (_: Exception) {}
             try { process?.inputStream?.close() } catch (_: Exception) {}
             synchronized(activeProcessLock) {

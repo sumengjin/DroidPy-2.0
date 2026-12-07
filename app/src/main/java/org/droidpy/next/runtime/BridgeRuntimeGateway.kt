@@ -50,7 +50,8 @@ class BridgeRuntimeGateway(
         files: JSONArray,
         columns: Int,
         rows: Int,
-        onOutput: (String) -> Unit
+        onOutput: (String) -> Unit,
+        onBrowserRequest: (JSONObject) -> Unit
     ): Int = withContext(Dispatchers.IO) {
         val connection = openConnection("/run-stream", "POST", 0).apply {
             connectTimeout = 10000
@@ -81,12 +82,39 @@ class BridgeRuntimeGateway(
                         if (output.isNotEmpty()) {
                             withContext(Dispatchers.Main) { onOutput(output) }
                         }
+                    } else if (event.optString("type") == "browser_request") {
+                        withContext(Dispatchers.Main) { onBrowserRequest(event) }
                     } else if (event.optString("type") == "done") {
                         exitCode = event.optInt("exitCode", -1)
                     }
                 }
             }
             exitCode
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    override suspend fun respondCrawlerIntervention(requestId: String, session: JSONObject?): JSONObject =
+        postJson(
+            "/crawler/intervention/respond",
+            JSONObject().put("requestId", requestId).put("approved", session != null)
+                .put("session", session ?: JSONObject())
+                .put("reason", if (session == null) "user_cancelled" else "")
+        )
+
+    private suspend fun postJson(path: String, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val connection = openConnection(path, "POST", 12000).apply {
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            doOutput = true
+        }
+        try {
+            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) error("瀏覽器工作階段交接失敗（HTTP $code）：$raw")
+            JSONObject(raw)
         } finally {
             connection.disconnect()
         }

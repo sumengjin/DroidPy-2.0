@@ -89,7 +89,9 @@ private fun normalizeCrawlerAddress(raw: String): String {
 fun NativeCrawlerBrowserScreen(
     workspaceDir: File,
     onClose: () -> Unit,
-    onCookiesCaptured: (count: Int, host: String) -> Unit,
+    initialUrl: String? = null,
+    interventionReason: String? = null,
+    onCookiesCaptured: suspend (count: Int, host: String, session: JSONObject) -> Boolean,
     modifier: Modifier = Modifier
 ) {
     val appContext = LocalContext.current.applicationContext
@@ -97,7 +99,8 @@ fun NativeCrawlerBrowserScreen(
         DroidPyLogStore.append(appContext, "Browser", level, message)
     }
 
-    var address by remember { mutableStateOf(DEFAULT_CRAWLER_URL) }
+    val initialAddress = initialUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: DEFAULT_CRAWLER_URL
+    var address by remember(initialAddress) { mutableStateOf(initialAddress) }
     var browser by remember { mutableStateOf<WebView?>(null) }
     var webViewDestroyed by remember { mutableStateOf(false) }
     val webViewInvalidated = remember { AtomicBoolean(false) }
@@ -110,7 +113,7 @@ fun NativeCrawlerBrowserScreen(
     var pageDiagnostic by remember { mutableStateOf("WebView 等待建立") }
     var webViewSize by remember { mutableStateOf("0 × 0") }
     var captureBusy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("登入網站後，按「擷取 Cookie」即可保存至爬蟲工作目錄。") }
+    var message by remember(interventionReason) { mutableStateOf(interventionReason?.let { "爬蟲需要人工介入：$it。完成登入或驗證後，保存工作階段即可繼續原程序。" } ?: "登入網站後，按「保存登入工作階段」即可保存至爬蟲工作目錄。") }
     val scope = rememberCoroutineScope()
 
     fun navigate(raw: String) {
@@ -295,8 +298,9 @@ fun NativeCrawlerBrowserScreen(
                                             }
                                             message = "已保存 $count 筆 Cookie，工作階段已就緒。"
                                             logBrowser(message = "Cookie session exported count=$count host=${parsed.host}")
-                                            onCookiesCaptured(count, parsed.host.orEmpty())
-                                            onClose()
+                                            val handedOff = onCookiesCaptured(count, parsed.host.orEmpty(), session)
+                                            if (handedOff) onClose()
+                                            else message = "工作階段尚未交接成功；請保持此頁面，稍後重試。"
                                         } catch (error: Exception) {
                                             message = "Cookie 保存失敗：${error.message ?: error.javaClass.simpleName}"
                                             logBrowser("ERROR", "Cookie session export failed type=${error.javaClass.simpleName}")
@@ -484,8 +488,8 @@ fun NativeCrawlerBrowserScreen(
                             if (!isOwnerActive()) return@post
                             pageDiagnostic = "WebView 已附著並執行 loadUrl：$DEFAULT_CRAWLER_URL"
                             Log.i("DroidPyBrowser", pageDiagnostic)
-                            logBrowser(message = "Initial loadUrl dispatched host=${crawlerHost(DEFAULT_CRAWLER_URL)}")
-                            loadUrl(DEFAULT_CRAWLER_URL)
+                            logBrowser(message = "Initial loadUrl dispatched host=${crawlerHost(initialAddress)}")
+                            loadUrl(initialAddress)
                         }
                     }
                 },
