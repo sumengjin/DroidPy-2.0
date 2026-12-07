@@ -137,7 +137,7 @@ private suspend fun fetchBridgeLogs(runtimeGateway: org.droidpy.next.runtime.Run
         val logcatPrefix = Regex("^(\\d+\\.\\d+)\\s+\\d+\\s+\\d+\\s+([VDIWEF])\\s+([^:]+):\\s?(.*)$")
         for (i in 0 until logcat.length()) {
             val line = logcatPrefix.replace(logcat.optString(i)) { match ->
-                "\${match.groupValues[1]} \${match.groupValues[2]} \${match.groupValues[3]}: \${match.groupValues[4]}"
+                "${match.groupValues[1]} ${match.groupValues[2]} ${match.groupValues[3]}: ${match.groupValues[4]}"
             }
             append(line).append('\n')
         }
