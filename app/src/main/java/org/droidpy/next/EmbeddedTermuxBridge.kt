@@ -73,6 +73,7 @@ class EmbeddedTermuxBridge(
     private val activeProcessStartedAt = AtomicLong(0L)
     private val logLock = Any()
     @Volatile private var sessionStartedAtEpochSeconds: Double = 0.0
+    @Volatile private var lastLoggedPythonVersion: String? = null
     private val nativeLogFile: File
         get() = File(appContext.filesDir, "droidpy_native.log")
     // User-visible mirror: /storage/emulated/0/DroidPy/logs/
@@ -253,7 +254,8 @@ class EmbeddedTermuxBridge(
         serverSocket = localServer
         executor = localExecutor
         running = true
-        appendNativeLog("Bridge", "EmbeddedTermuxBridge started on 127.0.0.1:$port (usr=${usrDir.absolutePath})")
+        appendNativeLog("App", "Session started version=${BuildConfig.VERSION_NAME} channel=${BuildConfig.FLAVOR} Android=${Build.VERSION.RELEASE} API=${Build.VERSION.SDK_INT}")
+        appendNativeLog("Bridge", "EmbeddedTermuxBridge started on 127.0.0.1:$port")
         Thread({
             while (running && serverSocket === localServer) {
                 try {
@@ -2542,6 +2544,10 @@ def clipboard_set(text):
                     val pythonInitialized = isPythonEnvironmentInitialized()
                     val pythonPackageInstalled = pythonInitialized && isPythonPackageInstalled()
                     val pythonVersion = if (pythonPackageInstalled) probePythonVersion() else null
+                    if (pythonVersion != null && lastLoggedPythonVersion != pythonVersion) {
+                        lastLoggedPythonVersion = pythonVersion
+                        appendNativeLog("Python", "Embedded Python runtime ready version=$pythonVersion")
+                    }
                     val hasPython = pythonInitialized && pythonPackageInstalled && pythonVersion != null
 
                     val pipInventory = collectInstalledPipInventory()
