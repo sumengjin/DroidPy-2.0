@@ -1,4 +1,3 @@
-import re
 import textwrap
 import unittest
 from pathlib import Path
@@ -24,13 +23,14 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             "app/src/main/java/org/droidpy/next/EmbeddedTermuxBridge.kt"
         )
         kotlin_source = source_path.read_text(encoding="utf-8")
-        match = re.search(
-            r"runner\\.writeText\\(\\s*\\\"\\\"\\\"(.*?)\\\"\\\"\\\"\\.trimIndent\\(\\)",
-            kotlin_source,
-            re.DOTALL,
-        )
-        self.assertIsNotNone(match, "Could not locate embedded PTY runner template")
-        runner_source = textwrap.dedent(match.group(1))
+        write_start = kotlin_source.find("runner.writeText(")
+        self.assertGreaterEqual(write_start, 0, "Could not locate PTY runner writer")
+        template_start = kotlin_source.find('"""', write_start)
+        self.assertGreaterEqual(template_start, 0, "Could not locate PTY runner template start")
+        template_start += 3
+        template_end = kotlin_source.find('""".trimIndent()', template_start)
+        self.assertGreaterEqual(template_end, 0, "Could not locate PTY runner template end")
+        runner_source = textwrap.dedent(kotlin_source[template_start:template_end])
         try:
             compile(runner_source, "droidpy-pty-runner.py", "exec")
         except SyntaxError as error:
