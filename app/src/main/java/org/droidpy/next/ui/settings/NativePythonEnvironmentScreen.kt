@@ -2,6 +2,7 @@ package org.droidpy.next.ui.settings
 
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -79,22 +80,32 @@ fun NativePythonEnvironmentScreen(
 
     Surface(modifier.fillMaxSize(), color = settingsContainerColor()) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(if (zh) "Python 環境管理" else "Python environment", style = MaterialTheme.typography.titleLarge)
+            Text(if (zh) "Python 環境管理" else "Python environment", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 if (zh) "管理 DroidPy 內嵌 Termux Python 執行環境。這裡顯示實際橋接狀態，不會把瀏覽器沙盒誤認為原生 Python。"
                 else "Manage DroidPy's embedded Termux Python runtime. This reports the native bridge state, not the browser sandbox.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Card {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (zh) "執行環境狀態" else "Runtime status", style = MaterialTheme.typography.titleMedium)
-                    Text((if (zh) "Python：" else "Python: ") + version)
-                    Text((if (zh) "CPU 架構：" else "Architecture: ") + arch)
-                    Text((if (zh) "Python 可執行：" else "Python executable: ") + if (hasPython) (if (zh) "已就緒" else "Ready") else (if (zh) "未就緒" else "Not ready"))
-                    HorizontalDivider()
-                    Text((if (zh) "Clang：" else "Clang: ") + if (clang) (if (zh) "可用" else "Available") else (if (zh) "未安裝" else "Not installed"))
-                    Text((if (zh) "FFmpeg：" else "FFmpeg: ") + if (ffmpeg) (if (zh) "可用" else "Available") else (if (zh) "未安裝" else "Not installed"))
-                    Text((if (zh) "工作目錄：" else "Workspace: ") + workspace, style = MaterialTheme.typography.bodySmall)
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = settingsContainerColor(),
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text(if (zh) "執行環境狀態" else "Runtime status", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                    EnvironmentInfoLine(if (zh) "Python 版本" else "Python version", version, emphasized = true)
+                    EnvironmentInfoLine(if (zh) "CPU 架構" else "Architecture", arch, emphasized = true)
+                    EnvironmentInfoLine(
+                        if (zh) "Python 可執行" else "Python executable",
+                        if (hasPython) (if (zh) "已就緒" else "Ready") else (if (zh) "未就緒" else "Not ready"),
+                        status = hasPython
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    EnvironmentInfoLine("Clang", if (clang) (if (zh) "可用" else "Available") else (if (zh) "未安裝" else "Not installed"), status = clang)
+                    EnvironmentInfoLine("FFmpeg", if (ffmpeg) (if (zh) "可用" else "Available") else (if (zh) "未安裝" else "Not installed"), status = ffmpeg)
+                    Text((if (zh) "工作目錄：" else "Workspace: ") + workspace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton(enabled = !loading, onClick = { scope.launch { refresh() } }) {
                         Text(if (zh) "重新檢查環境" else "Refresh environment")
                     }
@@ -114,11 +125,41 @@ fun NativePythonEnvironmentScreen(
                     } finally { loading = false }
                 }
             }) { Text(if (zh) "檢查並清理卡住的 Python 程序" else "Check and clean stuck Python processes") }
-            Text(if (zh) "診斷輸出" else "Diagnostics", style = MaterialTheme.typography.titleMedium)
-            Surface(color = settingsContainerColor(), shape = MaterialTheme.shapes.medium) {
-                Text(output.ifBlank { if (zh) "尚無診斷資料。" else "No diagnostics yet." }, Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodySmall)
+            Text(if (zh) "診斷輸出" else "Diagnostics", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Surface(
+                color = settingsContainerColor(),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+            ) {
+                Text(
+                    output.ifBlank { if (zh) "尚無診斷資料。" else "No diagnostics yet." },
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
+    }
+}
+
+ 
+@Composable
+private fun EnvironmentInfoLine(
+    label: String,
+    value: String,
+    emphasized: Boolean = false,
+    status: Boolean? = null
+) {
+    val valueColor = when {
+        status == true -> MaterialTheme.colorScheme.primary
+        status == false -> MaterialTheme.colorScheme.error
+        emphasized -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = valueColor)
     }
 }
