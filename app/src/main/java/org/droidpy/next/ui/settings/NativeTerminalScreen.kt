@@ -134,7 +134,13 @@ private suspend fun fetchBridgeLogs(runtimeGateway: org.droidpy.next.runtime.Run
         append("【DroidPy 原生日誌】\n")
         for (i in 0 until native.length()) append(native.optString(i)).append('\n')
         append("\n【Android Logcat】\n")
-        for (i in 0 until logcat.length()) append(logcat.optString(i)).append('\n')
+        val logcatPrefix = Regex("^(\\d+\\.\\d+)\\s+\\d+\\s+\\d+\\s+([VDIWEF])\\s+([^:]+):\\s?(.*)$")
+        for (i in 0 until logcat.length()) {
+            val line = logcatPrefix.replace(logcat.optString(i)) { match ->
+                "\${match.groupValues[1]} \${match.groupValues[2]} \${match.groupValues[3]}: \${match.groupValues[4]}"
+            }
+            append(line).append('\n')
+        }
     }.takeLast(80000)
     return DroidPyLogStore.sanitizeForExport(combined)
 }
