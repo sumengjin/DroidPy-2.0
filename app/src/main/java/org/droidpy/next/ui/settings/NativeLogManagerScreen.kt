@@ -1,6 +1,7 @@
 package org.droidpy.next.ui.settings
 
 import android.net.Uri
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -100,6 +101,41 @@ fun NativeLogManagerScreen(
         }
     }
 
+    val issueReportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { destination: Uri? ->
+        if (destination != null) {
+            busy = true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val document = buildCurrentDocument()
+                        context.contentResolver.openOutputStream(destination, "w")?.bufferedWriter(Charsets.UTF_8)?.use {
+                            it.write(document)
+                        } ?: error("無法建立日誌文件")
+                    }
+                    message = "日誌已保存。請在 GitHub 新問題頁面手動附加剛才保存的 TXT，再檢查內容並提交。"
+                    refreshLogs()
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sumengjin/DroidPy-2.0/issues/new/choose"))
+                    )
+                } catch (error: Exception) {
+                    message = "準備回報失敗：\${error.message ?: "未知錯誤"}"
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+
+    fun openIssueChooser() {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sumengjin/DroidPy-2.0/issues/new/choose"))
+            )
+        }.onFailure { message = "無法開啟 GitHub Issues：\${it.message ?: "未知錯誤"}" }
+    }
+
     Surface(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.surface
@@ -167,6 +203,22 @@ fun NativeLogManagerScreen(
                         )
                     }
                 ) { Text("匯出 TXT") }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy,
+                    onClick = {
+                        issueReportLauncher.launch(
+                            "DroidPy-Report-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())}.txt"
+                        )
+                    }
+                ) { Text("準備日誌並回報") }
+                TextButton(
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy,
+                    onClick = { openIssueChooser() }
+                ) { Text("只提交問題") }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(
