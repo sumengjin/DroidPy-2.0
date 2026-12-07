@@ -266,6 +266,7 @@ fun NativeStorageManagerScreen(
         val target = deleteTarget!!
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
+            colors = AlertDialogDefaults.colors(containerColor = settingsContainerColor()),
             title = { Text(if (zh) "確認刪除" else "Confirm deletion") },
             text = { Text(if (zh) "確定刪除「" + target.name + "」嗎？資料夾內的內容也會一併刪除。" else "Delete '" + target.name + "'? Folder contents will also be deleted.") },
             confirmButton = {

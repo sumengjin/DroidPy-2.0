@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -224,6 +225,7 @@ fun NativeLogManagerScreen(
     if (showClearConfirmation) {
         AlertDialog(
             onDismissRequest = { showClearConfirmation = false },
+            colors = AlertDialogDefaults.colors(containerColor = settingsContainerColor()),
             title = { Text("清除所有診斷日誌？") },
             text = {
                 Text("只會清除 DroidPy 的原生日誌、歷史日誌及閃退報告，不會影響 Python、已安裝套件、程式碼、備份或工作區文件。")

@@ -436,7 +436,7 @@ fun NativePackageManagerScreen(
                 }
 
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    colors = CardDefaults.cardColors(containerColor = settingsContainerColor()),
                     shape = RoundedCornerShape(18.dp)
                 ) {
                     Column(Modifier.fillMaxWidth().padding(14.dp),
@@ -620,7 +620,7 @@ fun NativePackageManagerScreen(
                         )
                     } else {
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            colors = CardDefaults.cardColors(containerColor = settingsContainerColor()),
                             shape = RoundedCornerShape(18.dp)
                         ) {
                             Column {
@@ -758,7 +758,7 @@ fun NativePackageManagerScreen(
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     } else if (filteredInstalled.isEmpty()) {
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            colors = CardDefaults.cardColors(containerColor = settingsContainerColor()),
                             shape = RoundedCornerShape(16.dp)
                         ) {
                             Text(
@@ -774,7 +774,7 @@ fun NativePackageManagerScreen(
                         }
                     } else {
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            colors = CardDefaults.cardColors(containerColor = settingsContainerColor()),
                             shape = RoundedCornerShape(18.dp)
                         ) {
                             Column {
@@ -837,6 +837,7 @@ fun NativePackageManagerScreen(
     if (showOperationDialog) {
         AlertDialog(
             onDismissRequest = { if (!busy) showOperationDialog = false },
+            colors = AlertDialogDefaults.colors(containerColor = settingsContainerColor()),
             title = {
                 Text(
                     if (busy) {
@@ -891,6 +892,7 @@ fun NativePackageManagerScreen(
     if (confirmUpgradeApt) {
         AlertDialog(
             onDismissRequest = { if (!busy) confirmUpgradeApt = false },
+            colors = AlertDialogDefaults.colors(containerColor = settingsContainerColor()),
             title = { Text(if (zh) "更新所有系統套件？" else "Upgrade all system packages?") },
             text = {
                 Text(if (zh)
@@ -920,6 +922,7 @@ fun NativePackageManagerScreen(
     if (confirmRemove) {
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
+            colors = AlertDialogDefaults.colors(containerColor = settingsContainerColor()),
             title = { Text(if (zh) "確認移除套件" else "Confirm package removal") },
             text = {
                 Text(
