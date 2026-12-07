@@ -1,5 +1,7 @@
 package org.droidpy.next.ui.settings
 
+import org.droidpy.next.DroidPyLogStore
+
 import android.util.Log
 import android.content.ClipData
 import android.content.ClipboardManager
