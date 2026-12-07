@@ -198,9 +198,18 @@ class EmbeddedTermuxBridge(
     private fun appendNativeLog(tag: String, msg: String) {
         try {
             val cleanMsg = DroidPyLogStore.redactForExport(stripAnsiForLog(msg))
-            android.util.Log.i("DroidPy", "[$tag] $cleanMsg")
+            val level = when {
+                Regex("(?i)(failed|failure|exception|denied|error|rejected)").containsMatchIn(cleanMsg) -> "ERROR"
+                Regex("(?i)(warning|fallback|timeout|retry|unavailable)").containsMatchIn(cleanMsg) -> "WARN"
+                else -> "INFO"
+            }
+            when (level) {
+                "ERROR" -> android.util.Log.e("DroidPy", "[$tag] $cleanMsg")
+                "WARN" -> android.util.Log.w("DroidPy", "[$tag] $cleanMsg")
+                else -> android.util.Log.i("DroidPy", "[$tag] $cleanMsg")
+            }
             val ts = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date())
-            val line = "[$ts] [$tag] $cleanMsg\n"
+            val line = "[$ts] [$level] [$tag] $cleanMsg\n"
             synchronized(logLock) {
                 val f = nativeLogFile
                 f.parentFile?.mkdirs()
@@ -3215,6 +3224,19 @@ def clipboard_set(text):
 
                 method == "POST" && (path == "/run-stream" || path == "/initialize-python" || path == "/install-stream" || path == "/shell-stream") -> {
                     var runFiles: JSONArray? = null
+                    when (path) {
+                        "/initialize-python" -> appendNativeLog("Python", "Python runtime initialization requested")
+                        "/install-stream" -> {
+                            val mode = bodyJson.optString("mode", "pip")
+                            val target = bodyJson.optString("target", "").trim()
+                            val safeTarget = target.takeIf { Regex("[A-Za-z0-9][A-Za-z0-9_.+:-]{0,127}").matches(it) }
+                            if (safeTarget != null) {
+                                appendNativeLog("Package", "Package operation requested mode=$mode package=$safeTarget")
+                            } else {
+                                appendNativeLog("Package", "Rejected invalid package operation request")
+                            }
+                        }
+                    }
                     val shellCmd = when (path) {
                         "/initialize-python" -> "pkg update -y && pkg install -y python python-pip && python --version && python -m pip --version && mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/python-initialized\"; droidpy_init_status=\$?; if [ \"\$droidpy_init_status\" -ne 0 ]; then printf '\\n--- DroidPy APT diagnostics ---\\n'; apt-get check 2>&1; printf '\\n--- APT candidate versions ---\\n'; apt-cache policy python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo; printf '\\n--- Installed package records ---\\n'; dpkg-query --admindir=\"\$PREFIX/var/lib/dpkg\" -W python python-pip clang lld llvm ndk-sysroot libllvm fontconfig ttf-dejavu freetype libpng glib libcairo 2>&1; printf '\\n--- Configured repositories ---\\n'; cat \"\$PREFIX/etc/apt/sources.list\" \"\$PREFIX\"/etc/apt/sources.list.d/*.list 2>&1; fi; if [ \"\$droidpy_init_status\" -eq 0 ]; then true; else false; fi"
                         "/run-stream" -> {
@@ -3979,7 +4001,7 @@ def clipboard_set(text):
                 if (name.isBlank() || name == "." || name == "..") continue
                 val bytes = item.optString("content", "").toByteArray(Charsets.UTF_8)
                 val written = writeFileAtomically(File(workspaceDir, name), bytes)
-                appendNativeLog("Exec", "PTY workspace file committed name=" + name + " " + fileWriteDiagnostic(written))
+                appendNativeLog("Exec", "PTY workspace file committed " + fileWriteDiagnostic(written))
             }
 
             val python = listOf(File(usrDir, "bin/python"), File(usrDir, "bin/python3"))
