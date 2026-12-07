@@ -19,6 +19,11 @@ _INSTALLED = False
 _LOCAL = threading.local()
 _LAST_PROMPT = {}
 _PROMPT_LOCK = threading.Lock()
+_SESSION_LOCK = threading.RLock()
+_BROWSER_SESSIONS = {}
+_INTERVENTION_LOCK = threading.Lock()
+_PAUSE_EVENT = threading.Event()
+_PAUSE_EVENT.set()
 _LOGIN_PATH = re.compile(r"/(?:login|log-in|signin|sign-in|authenticate|auth)(?:/|$)", re.I)
 _CHALLENGE_MARKERS = (
     "cf-chl-", "cf-mitigated", "captcha", "hcaptcha", "recaptcha",
@@ -28,7 +33,8 @@ _CHALLENGE_MARKERS = (
 )
 _LOGIN_MARKERS = (
     'type="password"', "type='password'", "name=\"password\"",
-    "name='password'", "sign in", "log in", "login to continue",
+    "name='password'", "sign in to continue", "log in to continue",
+    "please sign in", "please log in", "authentication required",
     "session expired", "your session has expired",
 )
 
@@ -40,7 +46,7 @@ def _host(url):
         return ""
 
 
-def _classify(response):
+def _classify(response, inspect_body=True):
     status = int(getattr(response, "status_code", 0) or 0)
     url = str(getattr(response, "url", "") or "")
     host = _host(url)
@@ -54,12 +60,14 @@ def _classify(response):
         return "請求被重新導向登入頁"
     headers = getattr(response, "headers", {}) or {}
     mitigated = str(headers.get("cf-mitigated", "")).lower()
-    try:
-        body = bytes(getattr(response, "content", b"") or b"")[:65536].decode(
-            getattr(response, "encoding", None) or "utf-8", errors="ignore"
-        ).lower()
-    except Exception:
-        body = ""
+    body = ""
+    if inspect_body:
+        try:
+            body = bytes(getattr(response, "content", b"") or b"")[:65536].decode(
+                getattr(response, "encoding", None) or "utf-8", errors="ignore"
+            ).lower()
+        except Exception:
+            body = ""
     challenge = mitigated == "challenge" or any(marker in body for marker in _CHALLENGE_MARKERS)
     login_form = any(marker in body for marker in _LOGIN_MARKERS)
     if challenge and status in (200, 403, 429, 503):
@@ -94,6 +102,33 @@ def _request_browser_session(url, reason, status):
         return None
 
 
+def _apply_browser_state(session, request, create_cookie):
+    host = _host(getattr(request, "url", ""))
+    if not host:
+        return
+    with _SESSION_LOCK:
+        state = _BROWSER_SESSIONS.get(host)
+    if not state:
+        return
+    for name, value in state.get("cookies", {}).items():
+        try:
+            session.cookies.set_cookie(
+                create_cookie(name=str(name), value=str(value), domain=host, path="/")
+            )
+        except Exception:
+            continue
+    user_agent = state.get("user_agent")
+    if user_agent:
+        session.headers["User-Agent"] = str(user_agent)
+    request.headers.pop("Cookie", None)
+    try:
+        request.prepare_cookies(session.cookies)
+    except Exception:
+        pass
+    if user_agent:
+        request.headers["User-Agent"] = str(user_agent)
+
+
 def _install_requests():
     try:
         import requests
@@ -106,49 +141,50 @@ def _install_requests():
         return True
 
     def monitored_send(session, request, **kwargs):
+        # Other request threads wait while one challenge is handed to the user.
+        _PAUSE_EVENT.wait()
+        if not getattr(_LOCAL, "inside", False):
+            _apply_browser_state(session, request, create_cookie)
         response = original_send(session, request, **kwargs)
         if getattr(_LOCAL, "inside", False):
             return response
         method = str(getattr(request, "method", "GET") or "GET").upper()
         if method not in ("GET", "HEAD", "OPTIONS"):
             return response
-        decision = _classify(response)
+        decision = _classify(response, inspect_body=not bool(kwargs.get("stream", False)))
         if not decision:
             return response
-        _LOCAL.inside = True
-        try:
-            handoff = _request_browser_session(
-                str(getattr(response, "url", "") or ""), decision,
-                getattr(response, "status_code", 0),
-            )
-        finally:
-            _LOCAL.inside = False
+
+        with _INTERVENTION_LOCK:
+            _PAUSE_EVENT.clear()
+            _LOCAL.inside = True
+            try:
+                handoff = _request_browser_session(
+                    str(getattr(response, "url", "") or ""), decision,
+                    getattr(response, "status_code", 0),
+                )
+            finally:
+                _LOCAL.inside = False
+                _PAUSE_EVENT.set()
+
         if not handoff or not handoff.get("approved"):
             return response
         session_data = handoff.get("session") or {}
-        cookies = session_data.get("cookies") or {}
         host = _host(str(session_data.get("url") or response.url))
-        if host and isinstance(cookies, dict):
-            for name, value in cookies.items():
-                try:
-                    session.cookies.set_cookie(
-                        create_cookie(name=str(name), value=str(value), domain=host, path="/")
-                    )
-                except Exception:
-                    continue
+        cookies = session_data.get("cookies") or {}
         headers = session_data.get("headers") or {}
         user_agent = headers.get("User-Agent") if isinstance(headers, dict) else None
-        if user_agent:
-            session.headers["User-Agent"] = str(user_agent)
-        # Replay only idempotent retrieval methods; never repeat POST/PUT/PATCH/DELETE.
+        if host:
+            with _SESSION_LOCK:
+                _BROWSER_SESSIONS[host] = {
+                    "cookies": dict(cookies) if isinstance(cookies, dict) else {},
+                    "user_agent": str(user_agent) if user_agent else None,
+                }
+
+        # Apply the new browser session to this request and future Requests sessions.
         retry = request.copy()
         retry.headers.pop("Cookie", None)
-        try:
-            retry.prepare_cookies(session.cookies)
-        except Exception:
-            pass
-        if user_agent:
-            retry.headers["User-Agent"] = str(user_agent)
+        _apply_browser_state(session, retry, create_cookie)
         try:
             response.close()
         except Exception:

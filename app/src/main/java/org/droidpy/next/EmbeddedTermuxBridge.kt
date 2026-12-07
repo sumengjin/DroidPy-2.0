@@ -78,6 +78,7 @@ class EmbeddedTermuxBridge(
     )
     private val pendingCrawlerInterventions = java.util.concurrent.ConcurrentHashMap<String, PendingCrawlerIntervention>()
     @Volatile private var activeCrawlerEventSink: ((JSONObject) -> Boolean)? = null
+    @Volatile private var activeCrawlerInterventionToken: String? = null
     private val activeCrawlerStreamWriteLock = Any()
     private val logLock = Any()
     @Volatile private var sessionStartedAtEpochSeconds: Double = 0.0
@@ -2522,7 +2523,10 @@ def clipboard_set(text):
                 return
             }
 
-            if (headers["x-droidpy-token"] != token) {
+            val suppliedToken = headers["x-droidpy-token"]
+            val crawlerMonitorAuthorized = path == "/crawler/intervention" &&
+                suppliedToken != null && suppliedToken == activeCrawlerInterventionToken
+            if (suppliedToken != token && !crawlerMonitorAuthorized) {
                 writeJson(out, 401, JSONObject().put("error", "Invalid token"))
                 return
             }
@@ -2565,13 +2569,15 @@ def clipboard_set(text):
                         writeJson(out, 409, JSONObject().put("approved", false).put("reason", "no_active_run"))
                     } else {
                         pendingCrawlerInterventions[requestId] = pending
+                        val safeHost = bodyJson.optString("host", "").replace(Regex("[^A-Za-z0-9.-]"), "").take(253)
                         val event = JSONObject()
                             .put("type", "browser_request")
                             .put("requestId", requestId)
                             .put("url", bodyJson.optString("url", ""))
                             .put("reason", bodyJson.optString("reason", "需要人工登入或驗證"))
                             .put("status", bodyJson.optInt("status", 0))
-                            .put("host", bodyJson.optString("host", ""))
+                            .put("host", safeHost)
+                        appendNativeLog("Crawler", "Browser intervention requested host=$safeHost status=${bodyJson.optInt("status", 0)}")
                         val delivered = runCatching { sink(event) }.getOrDefault(false)
                         if (!delivered) {
                             pendingCrawlerInterventions.remove(requestId)
@@ -2608,6 +2614,7 @@ def clipboard_set(text):
                         }
                         pending.response = result
                         pending.latch.countDown()
+                        appendNativeLog("Crawler", if (approved) "Browser session returned to active crawler" else "Browser intervention cancelled")
                         writeJson(out, 200, JSONObject().put("ok", true))
                     }
                 }
@@ -3996,6 +4003,7 @@ def clipboard_set(text):
 
     private fun streamPythonPtyCommand(out: OutputStream, entry: String, files: JSONArray, columns: Int, rows: Int) {
         val startedAt = System.currentTimeMillis()
+        val crawlerToken = UUID.randomUUID().toString()
         val reserved = synchronized(activeProcessLock) {
             if (activeProcess != null || activeProcessStarting) {
                 false
@@ -4058,6 +4066,7 @@ def clipboard_set(text):
 
         try {
             sendHeaders()
+            activeCrawlerInterventionToken = crawlerToken
             activeCrawlerEventSink = eventSink
             for (i in 0 until files.length()) {
                 val item = files.optJSONObject(i) ?: continue
@@ -4120,7 +4129,7 @@ def clipboard_set(text):
                                 child_env["COLORTERM"] = "truecolor"
                     child_env["DROIDPY_CRAWLER_MONITOR"] = "1"
                     child_env["DROIDPY_BRIDGE_URL"] = "http://127.0.0.1:${port}"
-                    child_env["DROIDPY_BRIDGE_TOKEN"] = "${token}"
+                    child_env["DROIDPY_BRIDGE_TOKEN"] = "${crawlerToken}"
                                 os.execve(python_bin, [python_bin, "-u", entry], child_env)
                             except BaseException:
                                 traceback.print_exc()
@@ -4270,6 +4279,7 @@ def clipboard_set(text):
             }
         } finally {
             if (activeCrawlerEventSink === eventSink) activeCrawlerEventSink = null
+            if (activeCrawlerInterventionToken == crawlerToken) activeCrawlerInterventionToken = null
             try { process?.outputStream?.close() } catch (_: Exception) {}
             try { process?.inputStream?.close() } catch (_: Exception) {}
             synchronized(activeProcessLock) {
