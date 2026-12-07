@@ -863,14 +863,6 @@ fun NativeTerminalScreen(
                 enforceTransparentTerminalBackground(changedSession)
                 changedSession.getEmulator()?.let { emulator ->
                     val updatedTranscript = emulator.screen.transcriptText.orEmpty()
-                    if (pythonInitializeBusy && updatedTranscript != terminalTranscript) {
-                        val delta = if (updatedTranscript.startsWith(terminalTranscript)) {
-                            updatedTranscript.substring(terminalTranscript.length)
-                        } else {
-                            updatedTranscript.takeLast(4000)
-                        }
-                        if (delta.isNotBlank()) terminalHost.logDiagnostic("InitOutput", redactDiagnosticText(delta.takeLast(4000)))
-                    }
                     if (updatedTranscript != terminalTranscript) {
                         // Output is activity too: commands, interactive programs and
                         // background PTY output must all activate the toolbar timer.
@@ -886,8 +878,8 @@ fun NativeTerminalScreen(
                 if (pythonInitializeBusy || terminalTitle.startsWith("DROIDPY_PROMPT:")) {
                     terminalHost.logDiagnostic(
                         "TerminalTitle",
-                        "title=${terminalTitle.take(180)}; pid=${changedSession.getPid()}; " +
-                            "promptGeneration=$nativePromptGeneration; initBusy=$pythonInitializeBusy"
+                        "Terminal title event; promptMarker=${terminalTitle.startsWith("DROIDPY_PROMPT:")}; " +
+                            "pid=${changedSession.getPid()}; promptGeneration=$nativePromptGeneration; initBusy=$pythonInitializeBusy"
                     )
                 }
                 if (terminalTitle.startsWith("DROIDPY_PROMPT:")) {
@@ -1103,7 +1095,6 @@ fun NativeTerminalScreen(
                             // PROMPT_COMMAND reports completion and the real shell exit code through an OSC title.
                             val promptGenerationBefore = nativePromptGeneration
                             val initStartedAtMs = System.currentTimeMillis()
-                            val transcriptBefore = activeSession.getEmulator()?.screen?.transcriptText.orEmpty()
                             terminalHost.logDiagnostic(
                                 "Init",
                                 "Python initialization started; transport=RuntimeGateway; shellPid=${activeSession.getPid()}; " +
@@ -1146,9 +1137,6 @@ fun NativeTerminalScreen(
                                     } else {
                                         currentTranscript.takeLast(4000)
                                     }
-                                    if (delta.isNotBlank()) {
-                                        terminalHost.logDiagnostic("InitOutput", redactDiagnosticText(delta.takeLast(4000)))
-                                    }
                                     lastObservedTranscript = currentTranscript
                                     lastProgressLogMs = now
                                 } else if (now - lastProgressLogMs >= 10_000L) {
@@ -1169,31 +1157,22 @@ fun NativeTerminalScreen(
                                     "Initialization timed out after ${elapsed}ms; shellPid=${activeSession.getPid()}; " +
                                         "promptGenerationBefore=$promptGenerationBefore; currentGeneration=$nativePromptGeneration"
                                 )
-                                terminalHost.logDiagnostic("InitOutput", redactDiagnosticText(snapshot.takeLast(12000)))
                                 error("等待 Termux Shell 完成初始化逾時；PTY 仍保留，沒有啟動第二個輸出程序")
                             }
                             val exitCode = nativePromptExitCode
                             val elapsed = System.currentTimeMillis() - initStartedAtMs
-                            val transcriptAfter = activeSession.getEmulator()?.screen?.transcriptText.orEmpty()
-                            val newOutput = if (transcriptAfter.length >= transcriptBefore.length &&
-                                transcriptAfter.startsWith(transcriptBefore)
-                            ) transcriptAfter.substring(transcriptBefore.length) else transcriptAfter
-                            val diagnosticOutput = redactDiagnosticText(newOutput.takeLast(18000))
                             terminalHost.logDiagnostic(
                                 "Init",
                                 "Initialization shell returned; exitCode=$exitCode; durationMs=${elapsed}; " +
                                     "shellPid=${activeSession.getPid()}; promptGenerationBefore=$promptGenerationBefore; " +
                                     "promptGenerationAfter=$nativePromptGeneration"
                             )
-                            terminalHost.logDiagnostic("InitOutput", diagnosticOutput.ifBlank {
-                                "Terminal produced no capturable initialization output"
-                            })
-                            Log.i("DroidPyInit", "Native PTY prompt received exitCode=$exitCode durationMs=${elapsed} outputChars=${diagnosticOutput.length}")
+                            Log.i("DroidPyInit", "Native PTY prompt received exitCode=$exitCode durationMs=${elapsed}")
                             val initialized = runtimeGateway.pythonHealth()
                             terminalHost.logDiagnostic(
                                 "Init",
                                 "Post-init health: hasPython=${initialized.optBoolean("hasPython")}; " +
-                                    "shellPid=${activeSession.getPid()}; healthPayload=${initialized}"
+                                    "shellPid=${activeSession.getPid()}; pythonVersion=${initialized.optString("pythonVersion")}"
                             )
                             // Do not couple Python readiness to the interactive shell PID.
                             // The health endpoint verifies the marker, dpkg state and a real interpreter launch.
