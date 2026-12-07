@@ -35,7 +35,6 @@ import kotlinx.coroutines.withContext
 import org.droidpy.next.DroidPyLogStore
 import org.droidpy.next.runtime.RuntimeGateway
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
-import org.json.JSONArray
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,21 +51,8 @@ fun NativeLogManagerScreen(
     var message by remember { mutableStateOf("") }
     var showClearConfirmation by remember { mutableStateOf(false) }
 
-    suspend fun buildCurrentDocument(): String {
-        val savedLogs = withContext(Dispatchers.IO) { DroidPyLogStore.buildDocument(context) }
-        val livePayload = runCatching { runtimeGateway.logs() }.getOrNull()
-        val logcat = livePayload?.optJSONArray("logcatLines") ?: JSONArray()
-        return buildString {
-            append(savedLogs)
-            append("\n==============================\n")
-            append("目前工作階段 Android Logcat\n")
-            append("==============================\n")
-            if (logcat.length() == 0) append("（目前沒有可讀取的 Logcat 紀錄）\n")
-            for (index in 0 until logcat.length()) {
-                append(DroidPyLogStore.redactForExport(logcat.optString(index))).append('\n')
-            }
-        }
-    }
+    suspend fun buildCurrentDocument(): String =
+        withContext(Dispatchers.IO) { DroidPyLogStore.buildDocument(context) }
 
     suspend fun refreshLogs() {
         logDocument = buildCurrentDocument()
@@ -146,7 +132,7 @@ fun NativeLogManagerScreen(
         ) {
             TopAppBar(title = { Text("日誌管理") })
             Text(
-                "日誌只保存在本機。匯出前可先檢查內容，再自行附加到 GitHub Issues；DroidPy 不會自動上傳。",
+                "日誌只保存在本機。匯出前可先檢查內容，再自行附加到 GitHub Issues；不收集裝置型號、程式碼或終端機輸入／輸出，也不會自動上傳。",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
