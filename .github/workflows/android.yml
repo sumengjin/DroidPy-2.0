@@ -100,7 +100,7 @@ jobs:
           if beta_items != ["@drawable/ic_launcher_foreground", "@drawable/ic_launcher_beta_badge"]:
               raise SystemExit(f"::error::Unexpected Beta icon layer order: {beta_items}")
           badge = parse("app/src/beta/res/drawable/ic_launcher_beta_badge.xml")
-          if badge.tag != "{" + "http://schemas.android.com/apk/res/android" + "}vector":
+          if badge.tag != "vector":
               raise SystemExit("::error::Beta badge is not a vector drawable")
           print(f"Launcher artwork validated: {size} bytes, 1024x1024, alpha={alpha_min}..{alpha_max}; Stable/Beta icon references passed.")
           PY
