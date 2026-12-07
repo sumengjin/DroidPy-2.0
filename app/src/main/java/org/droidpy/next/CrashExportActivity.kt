@@ -74,7 +74,8 @@ class CrashExportActivity : ComponentActivity() {
                 files.forEach { (entryName, file) ->
                     if (file.isFile) {
                         zip.putNextEntry(ZipEntry(entryName))
-                        file.inputStream().buffered().use { it.copyTo(zip) }
+                        val safeText = DroidPyLogStore.redactForExport(file.readText(Charsets.UTF_8))
+                        zip.write(safeText.toByteArray(Charsets.UTF_8))
                         zip.closeEntry()
                         included++
                     }
