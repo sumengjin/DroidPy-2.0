@@ -309,7 +309,7 @@ class MainActivity : ComponentActivity() {
                     delay(60_000L)
                 }
             }
-            DroidPyTheme(selectedTheme, paneOpacity, sceneLightingColors) {
+            WorkspaceTheme(selectedTheme, paneOpacity, sceneLightingColors) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = Color.Transparent,
@@ -562,7 +562,7 @@ private fun adaptiveWorkspaceBackground(preset: ThemePreset, sceneColors: List<C
 }
 
 @Composable
-private fun DroidPyTheme(
+private fun WorkspaceTheme(
     preset: ThemePreset,
     paneTransparency: Float,
     sceneColors: List<Color>,
