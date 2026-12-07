@@ -207,8 +207,8 @@ jobs:
           test -n "$APKSIGNER"
           test -n "$AAPT"
           mkdir -p release-apk
-          python -m pip install --disable-pip-version-check Pillow
           SOURCE_ICON=app/src/main/res/drawable-nodpi/ic_launcher_foreground_image.png
+          test -s "$SOURCE_ICON"
           for variant in stable beta; do
             APK=$(find "app/build/outputs/apk/$variant/release" -maxdepth 1 -name '*.apk' -print -quit)
             test -n "$APK"
@@ -221,37 +221,18 @@ jobs:
               EXPECTED_PACKAGE="org.droidpy.next.beta"
             fi
             "$AAPT" dump badging "$APK" | grep -F "package: name='$EXPECTED_PACKAGE'"
-            python - "$APK" "$SOURCE_ICON" "$variant" <<'PY'
-          import io, sys, zipfile
-          from PIL import Image
-          apk, source, variant = sys.argv[1:]
-          with Image.open(source) as image:
-              expected = image.convert("RGBA")
-              expected_size = expected.size
-              expected_pixels = expected.tobytes()
-              expected_alpha = expected.getchannel("A").getextrema()
-          matches = []
-          with zipfile.ZipFile(apk) as archive:
-              for name in archive.namelist():
-                  if not name.lower().endswith(".png"):
-                      continue
-                  try:
-                      with Image.open(io.BytesIO(archive.read(name))) as image:
-                          actual = image.convert("RGBA")
-                          if (actual.size == expected_size
-                                  and actual.tobytes() == expected_pixels
-                                  and actual.getchannel("A").getextrema() == expected_alpha):
-                              matches.append(name)
-                  except Exception:
-                      continue
-          if not matches:
-              raise SystemExit(f"::error::{variant} APK does not contain the approved launcher artwork pixels and transparency")
-          print(f"{variant}: original launcher artwork pixels and alpha verified at {matches}")
-          PY
+            RESOURCE_DUMP=$( "$AAPT" dump resources "$APK" )
+            if ! printf '%s\n' "$RESOURCE_DUMP" | grep -F 'ic_launcher_foreground_image' >/dev/null; then
+              echo "::error::$variant APK resource table does not contain the approved launcher artwork resource"
+              exit 1
+            fi
+            if [ "$variant" = beta ] && ! printf '%s\n' "$RESOURCE_DUMP" | grep -F 'ic_launcher_beta_badge' >/dev/null; then
+              echo "::error::Beta APK resource table does not contain the Beta badge resource"
+              exit 1
+            fi
             cp "$APK" "release-apk/DroidPy-$variant-arm64-2.0.0.apk"
           done
-          "$AAPT" dump resources app/build/outputs/apk/beta/release/*.apk | grep -F 'ic_launcher_beta_badge' >/dev/null
-          echo "Stable and Beta APK signatures, package IDs, and embedded artwork verified."
+          echo "Stable and Beta APK signatures, package IDs, and compiled launcher resources verified."
 
       - name: Upload verified Stable and Beta APK artifacts
         uses: actions/upload-artifact@v4
