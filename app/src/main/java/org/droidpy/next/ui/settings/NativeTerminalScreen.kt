@@ -41,7 +41,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -1445,33 +1448,48 @@ fun NativeTerminalScreen(
     }
 
     if (showLogsDialog) {
-        AlertDialog(
-            containerColor = settingsContainerColor(),
+        Dialog(
             onDismissRequest = { showLogsDialog = false },
-            title = { Text("日誌") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SelectionContainer {
-                        Text(
-                            if (loadingLogs) "正在讀取日誌…" else logContent,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 420.dp)
-                                .verticalScroll(rememberScrollState()),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = terminalCodeFontFamily
-                        )
+            properties = DialogProperties(usePlatformDefaultWidth = true)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = settingsContainerColor(),
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp).padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("日誌", style = MaterialTheme.typography.titleLarge)
+
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                            .heightIn(min = 180.dp, max = 360.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp)
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                if (loadingLogs) "正在讀取日誌…" else logContent,
+                                modifier = Modifier.fillMaxWidth(),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp
+                                ),
+                                fontFamily = terminalCodeFontFamily
+                            )
+                        }
                     }
+
                     Text(
                         "可長按選取文字；也可直接複製全部日誌。",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall
+                        style = MaterialTheme.typography.labelMedium
                     )
-                }
-            },
-            confirmButton = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1487,7 +1505,8 @@ fun NativeTerminalScreen(
                                 }
                             },
                             enabled = logContent.isNotBlank() && !loadingLogs
-                        ) { Text("複製全部日誌") }
+                        ) { Text("複製全部日誌", maxLines = 1) }
+
                         TextButton(
                             modifier = Modifier.weight(1f),
                             onClick = {
@@ -1499,8 +1518,9 @@ fun NativeTerminalScreen(
                                 }
                             },
                             enabled = !loadingLogs
-                        ) { Text("重新整理") }
+                        ) { Text("重新整理", maxLines = 1) }
                     }
+
                     if (org.droidpy.next.BuildConfig.FLAVOR != "stable") {
                         TextButton(
                             modifier = Modifier.fillMaxWidth(),
@@ -1510,24 +1530,30 @@ fun NativeTerminalScreen(
                             enabled = !loadingLogs
                         ) { Text("匯出完整診斷包（含套件清單）") }
                     }
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            try {
-                                runtimeGateway.post("/logs/clear")
-                                logContent = "日誌已清除。"
-                            } catch (error: Exception) {
-                                logContent = "清除日誌失敗：${error.message}"
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                try {
+                                    runtimeGateway.post("/logs/clear")
+                                    logContent = "日誌已清除。"
+                                } catch (error: Exception) {
+                                    logContent = "清除日誌失敗：${error.message}"
+                                }
                             }
-                        }
-                    }) { Text("清除") }
-                    TextButton(onClick = { showLogsDialog = false }) { Text("關閉") }
+                        }) { Text("清除") }
+
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        TextButton(onClick = { showLogsDialog = false }) { Text("關閉") }
+                    }
                 }
             }
-        )
+        }
     }
 
     if (showBackupRestoreDialog) {
