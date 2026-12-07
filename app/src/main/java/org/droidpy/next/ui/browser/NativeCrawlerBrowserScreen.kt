@@ -14,7 +14,6 @@ import android.graphics.Color as AndroidColor
 import android.view.View
 import android.util.Log
 import org.droidpy.next.DroidPyLogStore
-import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -110,12 +109,6 @@ fun NativeCrawlerBrowserScreen(
         activeWebView()?.let { view -> runCatching { view.loadUrl(target) }.onFailure { logBrowser("WARN", "Navigation dispatch failed type=${it.javaClass.simpleName}") } }
     }
 
-    WorkspaceBackHandler(enabled = browser != null && !isWebViewDestroyed()) {
-        val current = activeWebView()
-        val canGoBack = current?.let { runCatching { it.canGoBack() }.getOrDefault(false) } == true
-        if (canGoBack) runCatching { current?.goBack() } else onClose()
-    }
-
     DisposableEffect(browser) {
         val owned = browser
         if (owned != null) {
@@ -124,10 +117,14 @@ fun NativeCrawlerBrowserScreen(
         }
         onDispose {
             if (owned != null) {
-                // Invalidate callbacks and remove the stale reference before destroying the native view.
-                webViewInvalidated.set(true)
-                webViewDestroyed = true
-                if (browser === owned) browser = null
+                // Only invalidate the shared active-view state when this effect still owns it.
+                val wasCurrent = browser === owned
+                if (wasCurrent) {
+                    webViewInvalidated.set(true)
+                    webViewDestroyed = true
+                    browser = null
+                }
+                logBrowser(message = "WebView dispose requested owner=${System.identityHashCode(owned)} current=$wasCurrent")
                 // Avoid stopLoading(): it may schedule asynchronous WebView callbacks during teardown.
                 runCatching { owned.webChromeClient = null }
                 runCatching { owned.webViewClient = WebViewClient() }
@@ -274,12 +271,15 @@ fun NativeCrawlerBrowserScreen(
                 },
                 factory = { context ->
                     WebView(context).apply {
+                        val owner = this
+                        fun isOwnerActive(): Boolean =
+                            browser === owner && !webViewDestroyed && !webViewInvalidated.get()
                         webViewDestroyed = false
                         webViewInvalidated.set(false)
+                        browser = owner
                         Log.i("DroidPyBrowser", "WebView created")
                         logBrowser(message = "WebView created")
                         pageDiagnostic = "WebView 已建立，等待頁面載入"
-                        browser = this
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.loadsImagesAutomatically = true
@@ -304,7 +304,7 @@ fun NativeCrawlerBrowserScreen(
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                                if (isWebViewDestroyed()) return
+                                if (!isOwnerActive()) return
                                 if (!url.isNullOrBlank()) address = url
                                 pageLoading = true
                                 pageProgress = 0
@@ -315,7 +315,7 @@ fun NativeCrawlerBrowserScreen(
                             }
 
                             override fun onPageCommitVisible(view: WebView?, url: String?) {
-                                if (isWebViewDestroyed()) return
+                                if (!isOwnerActive()) return
                                 pageError = null
                                 pageDiagnostic = "頁面已提交顯示：${url ?: "未知網址"}"
                                 Log.i("DroidPyBrowser", "onPageCommitVisible url=$url size=${view?.width}x${view?.height}")
@@ -323,7 +323,7 @@ fun NativeCrawlerBrowserScreen(
                             }
 
                             override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
-                                if (isWebViewDestroyed()) return true
+                                if (!isOwnerActive()) return true
                                 pageLoading = false
                                 pageError = "網頁渲染程序已中止（崩潰或系統回收）；請重新整理。"
                                 pageDiagnostic = "RenderProcessGone didCrash=${detail?.didCrash()} priority=${detail?.rendererPriorityAtExit()}"
@@ -335,7 +335,7 @@ fun NativeCrawlerBrowserScreen(
                             override fun onReceivedError(
                                 view: WebView?, request: WebResourceRequest?, error: WebResourceError?
                             ) {
-                                if (isWebViewDestroyed()) return
+                                if (!isOwnerActive()) return
                                 if (request?.isForMainFrame == true) {
                                     pageLoading = false
                                     pageError = "網頁載入失敗：${error?.description ?: "網路連線錯誤"}"
@@ -348,7 +348,7 @@ fun NativeCrawlerBrowserScreen(
                             override fun onReceivedHttpError(
                                 view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?
                             ) {
-                                if (isWebViewDestroyed()) return
+                                if (!isOwnerActive()) return
                                 if (request?.isForMainFrame == true) {
                                     pageLoading = false
                                     pageError = "網站回應 HTTP ${errorResponse?.statusCode ?: "錯誤"}，請確認網址或登入狀態。"
@@ -361,7 +361,7 @@ fun NativeCrawlerBrowserScreen(
                             override fun onReceivedSslError(
                                 view: WebView?, handler: SslErrorHandler?, error: android.net.http.SslError?
                             ) {
-                                if (isWebViewDestroyed()) { handler?.cancel(); return }
+                                if (!isOwnerActive()) { handler?.cancel(); return }
                                 handler?.cancel()
                                 pageLoading = false
                                 pageError = "網站安全憑證驗證失敗，已安全停止載入。"
@@ -369,12 +369,12 @@ fun NativeCrawlerBrowserScreen(
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
-                                if (isWebViewDestroyed()) return
+                                if (!isOwnerActive()) return
                                 if (!url.isNullOrBlank()) address = url
                                 pageLoading = false
                                 pageProgress = 100
                                 view?.evaluateJavascript("(function(){return JSON.stringify({ready:document.readyState,title:document.title,url:location.href,body:!!document.body,bodyText:document.body?document.body.innerText.length:0,html:document.documentElement?document.documentElement.innerHTML.length:0})})()") { result ->
-                                    if (isWebViewDestroyed()) return@evaluateJavascript
+                                    if (!isOwnerActive()) return@evaluateJavascript
                                     pageDiagnostic = "頁面完成；尺寸=${view?.width}×${view?.height}；JS=${result ?: "無回傳"}"
                                     Log.i("DroidPyBrowser", pageDiagnostic)
                                     logBrowser(message = "Page finished host=${crawlerHost(url)} jsProbeReturned=${!result.isNullOrBlank()} view=${view?.width}x${view?.height}")
@@ -384,7 +384,7 @@ fun NativeCrawlerBrowserScreen(
                         var lastLoggedProgressBucket = -1
                         webChromeClient = object : WebChromeClient() {
                             override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
-                                if (isWebViewDestroyed()) return true
+                                if (!isOwnerActive()) return true
                                 val detail = "JS ${consoleMessage?.messageLevel()}: ${consoleMessage?.message()} @${consoleMessage?.sourceId()}:${consoleMessage?.lineNumber()}"
                                 pageDiagnostic = detail.take(220)
                                 Log.w("DroidPyBrowser", detail)
@@ -393,7 +393,7 @@ fun NativeCrawlerBrowserScreen(
                             }
 
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                if (isWebViewDestroyed()) return
+                                if (!isOwnerActive()) return
                                 pageProgress = newProgress
                                 pageLoading = newProgress < 100
                                 pageDiagnostic = "收到 WebChrome 進度回呼：$newProgress% · url=${view?.url ?: "尚無網址"}"
@@ -415,7 +415,7 @@ fun NativeCrawlerBrowserScreen(
                         Log.i("DroidPyBrowser", pageDiagnostic)
                         logBrowser(message = "WebView provider=${provider?.packageName ?: "unknown"} version=${provider?.versionName ?: "unknown"}")
                         post {
-                            if (webViewDestroyed || browser !== this) return@post
+                            if (!isOwnerActive()) return@post
                             pageDiagnostic = "WebView 已附著並執行 loadUrl：$DEFAULT_CRAWLER_URL"
                             Log.i("DroidPyBrowser", pageDiagnostic)
                             logBrowser(message = "Initial loadUrl dispatched host=${crawlerHost(DEFAULT_CRAWLER_URL)}")
