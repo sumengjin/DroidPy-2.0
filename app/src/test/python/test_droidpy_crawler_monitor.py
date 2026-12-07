@@ -1,4 +1,7 @@
+import re
+import textwrap
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 import droidpy_crawler_monitor as monitor
@@ -16,6 +19,26 @@ def response(status=200, url="https://example.test/data", headers=None, body=b""
 
 
 class CrawlerResponseClassifierTests(unittest.TestCase):
+    def test_embedded_pty_runner_template_is_valid_python(self):
+        source_path = Path(
+            "app/src/main/java/org/droidpy/next/EmbeddedTermuxBridge.kt"
+        )
+        kotlin_source = source_path.read_text(encoding="utf-8")
+        match = re.search(
+            r"runner\\.writeText\\(\\s*\\\"\\\"\\\"(.*?)\\\"\\\"\\\"\\.trimIndent\\(\\)",
+            kotlin_source,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, "Could not locate embedded PTY runner template")
+        runner_source = textwrap.dedent(match.group(1))
+        try:
+            compile(runner_source, "droidpy-pty-runner.py", "exec")
+        except SyntaxError as error:
+            self.fail(
+                f"Embedded PTY runner has invalid Python at line {error.lineno}: "
+                f"{error.msg}\\n{error.text or ''}"
+            )
+
     def test_401_requires_login(self):
         self.assertIn("401", monitor._classify(response(status=401)))
 

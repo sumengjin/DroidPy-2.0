@@ -4127,9 +4127,9 @@ def clipboard_set(text):
                                 child_env = os.environ.copy()
                                 child_env["TERM"] = "xterm-256color"
                                 child_env["COLORTERM"] = "truecolor"
-                    child_env["DROIDPY_CRAWLER_MONITOR"] = "1"
-                    child_env["DROIDPY_BRIDGE_URL"] = "http://127.0.0.1:${port}"
-                    child_env["DROIDPY_BRIDGE_TOKEN"] = "${crawlerToken}"
+                                child_env["DROIDPY_CRAWLER_MONITOR"] = "1"
+                                child_env["DROIDPY_BRIDGE_URL"] = "http://127.0.0.1:${port}"
+                                child_env["DROIDPY_BRIDGE_TOKEN"] = "${crawlerToken}"
                                 os.execve(python_bin, [python_bin, "-u", entry], child_env)
                             except BaseException:
                                 traceback.print_exc()
