@@ -1,0 +1,113 @@
+package org.droidpy.next
+
+import android.content.Context
+import android.os.Build
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Small, private rolling store for DroidPy's own diagnostic logs.
+ * It never touches the Termux prefix, installed packages, workspace or user files.
+ */
+internal object DroidPyLogStore {
+    private const val MAX_ARCHIVES = 7
+    private const val MAX_ARCHIVE_BYTES = 2L * 1024L * 1024L
+    private const val MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L
+
+    private fun archiveDirectory(context: Context) =
+        File(context.filesDir, "logs/archive")
+
+    /** Preserve the completed session before the active log is reset. */
+    fun archiveCurrentSession(context: Context, currentLog: File) {
+        if (!currentLog.isFile || currentLog.length() <= 0L) return
+        try {
+            val directory = archiveDirectory(context)
+            if (!directory.exists() && !directory.mkdirs()) return
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())
+            val destination = File(directory, "session-$stamp.log")
+            try {
+                currentLog.copyTo(destination, overwrite = false)
+                currentLog.writeText("", Charsets.UTF_8)
+            } catch (_: Exception) {
+                destination.delete()
+                return
+            }
+            pruneArchives(directory)
+        } catch (_: Exception) {
+            // Logging must never interfere with app shutdown or runtime startup.
+        }
+    }
+
+    private fun pruneArchives(directory: File) {
+        val files = directory.listFiles()
+            ?.filter { it.isFile && it.extension.equals("log", ignoreCase = true) }
+            ?.sortedByDescending { it.lastModified() }
+            ?: return
+        var retainedCount = 0
+        var retainedBytes = 0L
+        val cutoff = System.currentTimeMillis() - MAX_AGE_MS
+        files.forEach { file ->
+            val size = file.length()
+            val expired = file.lastModified() < cutoff
+            val overLimit = retainedCount >= MAX_ARCHIVES ||
+                retainedBytes + size > MAX_ARCHIVE_BYTES
+            if (expired || overLimit) {
+                file.delete()
+            } else {
+                retainedCount++
+                retainedBytes += size
+            }
+        }
+    }
+
+    /** Explicit user cleanup: only DroidPy diagnostic files are removed. */
+    fun clearAll(context: Context, currentLog: File) {
+        runCatching { currentLog.writeText("", Charsets.UTF_8) }
+        runCatching { archiveDirectory(context).deleteRecursively() }
+        runCatching { File(context.filesDir, "crash-reports").deleteRecursively() }
+    }
+
+    /** Build a reviewable plain-text document for manual attachment to GitHub Issues. */
+    fun buildDocument(context: Context): String {
+        val current = File(context.filesDir, "droidpy_native.log")
+        val archives = archiveDirectory(context).listFiles()
+            ?.filter { it.isFile && it.extension.equals("log", ignoreCase = true) }
+            ?.sortedBy { it.lastModified() }
+            .orEmpty()
+        val crash = File(context.filesDir, "crash-reports/latest.txt")
+        val files = archives + listOf(current, crash).filter { it.isFile && it.length() > 0L }
+        return buildString {
+            append("DroidPy 診斷日誌\n")
+            append("版本：").append(BuildConfig.VERSION_NAME).append('\n')
+            append("Android：").append(Build.VERSION.RELEASE)
+                .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
+            append("裝置：").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
+            append("匯出時間：").append(
+                SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())
+            ).append('\n')
+            append("日誌檔案數：").append(files.size).append("\n")
+            append("注意：提交前請檢查內容，確認沒有不想分享的資訊。\n")
+            files.forEach { file ->
+                append("\n==============================\n")
+                append("檔案：").append(file.name).append('\n')
+                append("==============================\n")
+                val content = runCatching {
+                    file.readText(Charsets.UTF_8).takeLast(1024 * 1024)
+                }.getOrElse { "[無法讀取：${it.message}]" }
+                append(redact(content)).append('\n')
+            }
+            if (files.isEmpty()) append("\n目前沒有可匯出的日誌。\n")
+        }
+    }
+
+    private fun redact(value: String): String {
+        val sensitive = Regex(
+            "(?i)(authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|api[_-]?key|password|passwd|secret)(\\\\s*[:=]\\\\s*)([^\\\\s,;]+)"
+        )
+        return sensitive.replace(value) { match ->
+            match.groupValues[1] + match.groupValues[2] + "[REDACTED]"
+        }
+    }
+}
