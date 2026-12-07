@@ -126,15 +126,15 @@ internal object DroidPyLogStore {
 
     /** Remove sensitive content written by older app versions before it can be exported. */
     private fun sanitizeDiagnosticLog(value: String): String {
-        val timestamp = Regex("^\[\d{2}:\d{2}:\d{2}\.\d{3}\]")
+        val timestamp = Regex("^\\[\\d{2}:\\d{2}:\\d{2}\\.\\d{3}\\]")
         val sensitive = Regex(
-            "(?i)\[InitOutput\]|Stream shell start:|Process started .*command=|output tail:|" +
+            "(?i)\\[InitOutput\\]|Stream shell start:|Process started .*command=|output tail:|" +
                 "Run script requested:|Workspace file committed name=|PTY Python process started .*entry=|" +
                 "SD-card file (read|committed) name=|SD-card backup completed .*path=|" +
                 "Shell permission check|pkg launcher permission|Shell command fallback configured rc=|" +
                 "TerminalTitle|DroidPyFont.*stage=apply"
         )
-        val privatePath = Regex("/data/(?:user/0|data)/[^/\s]+/files/[^\s]+")
+        val privatePath = Regex("/data/(?:user/0|data)/[^/\\s]+/files/[^\\s]+")
         val processId = Regex("(?i)\\b(?:shellPid|helperPid|rootPid|processPid|pid)=\\d+")
         var skipContinuation = false
         return value.lineSequence().mapNotNull { originalLine ->
