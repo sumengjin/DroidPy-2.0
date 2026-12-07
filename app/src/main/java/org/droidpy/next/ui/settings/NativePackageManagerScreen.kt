@@ -85,7 +85,7 @@ private suspend fun packageShellCommand(
             exitCode = response.optInt("exitCode", 1)
         )
     } catch (_: Exception) {
-        PackageCommandResult(raw, "", 0)
+        PackageCommandResult(raw, "Invalid shell response", 1)
     }
 }
 
@@ -289,7 +289,11 @@ fun NativePackageManagerScreen(
             showOperationDialog = true
             output = if (zh) "正在檢查 PyPI 套件更新…" else "Checking PyPI package updates…"
             try {
-                val result = packageShellCommand(endpoint, token, "python -m pip list --outdated --format=json")
+                val trustedFlags = if (trustedHost) " --trusted-host pypi.org --trusted-host files.pythonhosted.org" else ""
+                val result = packageShellCommand(
+                    endpoint, token,
+                    "python -m pip list --outdated --format=json$trustedFlags"
+                )
                 output = result.displayText()
                 if (result.exitCode != 0) error("Update check exited with code " + result.exitCode)
                 outdatedPip = parseNativeOutdatedPackages(result.stdout, aptPackages)
@@ -323,7 +327,7 @@ fun NativePackageManagerScreen(
             else "python -m pip install --upgrade --index-url https://pypi.org/simple$hostFlags " + targets.joinToString(" ") { quotePackage(it) }
         scope.launch {
             runOperation(
-                "/shell", JSONObject().put("command", command),
+                "/shell-stream", JSONObject().put("command", command),
                 if (zh) "批次更新 PyPI 套件" else "Upgrade all PyPI packages",
                 timeoutMs = 900000
             )
@@ -564,11 +568,16 @@ fun NativePackageManagerScreen(
                                 scope.launch {
                                     busy = true
                                     output = if (zh) "正在搜尋套件…" else "Searching packages…"
+                                    showOperationDialog = true
                                     try {
+                                        val trustedFlags = if (trustedHost) " --trusted-host pypi.org --trusted-host files.pythonhosted.org" else ""
                                         val command = if (source == "apt") "pkg search " + quotePackage(name)
-                                            else "python -m pip index versions --index-url https://pypi.org/simple " + quotePackage(name)
+                                            else "python -m pip index versions --index-url https://pypi.org/simple$trustedFlags " + quotePackage(name)
                                         val result = packageShellCommand(endpoint, token, command)
-                                        output = result.displayText().ifBlank { "Command exited with code ${result.exitCode}" }
+                                        output = result.displayText().ifBlank {
+                                            if (result.exitCode == 0) "No output." else "Command exited with code ${result.exitCode}"
+                                        }
+                                        if (result.exitCode != 0) output += "\nCommand exited with code ${result.exitCode}"
                                     } catch (e: Exception) {
                                         output = e.message ?: "Request failed"
                                     } finally { busy = false }
