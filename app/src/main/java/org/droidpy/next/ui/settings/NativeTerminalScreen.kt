@@ -945,7 +945,7 @@ fun NativeTerminalScreen(
     }
 
     LaunchedEffect(session, initializePythonOnDemand) {
-        Log.i("DroidPyInit", "Terminal init effect started requested=$initializePythonOnDemand sessionReady=${session != null}")
+        Log.i("DroidPyInit", "Terminal initialization effect started")
         val activeSession = session ?: return@LaunchedEffect
         while (true) {
             val pid = activeSession.getPid()
@@ -1021,8 +1021,7 @@ fun NativeTerminalScreen(
                             val initStartedAtMs = System.currentTimeMillis()
                             terminalHost.logDiagnostic(
                                 "Init",
-                                "Python initialization started; transport=RuntimeGateway; shellPid=${activeSession.getPid()}; " +
-                                    "dpkgStatus=\$PREFIX/var/lib/dpkg/status; promptGeneration=$promptGenerationBefore"
+                                "Python initialization started; transport=RuntimeGateway"
                             )
                             // Show only normal package-manager progress and Python/pip results.
                             // Detailed failure diagnostics remain in the native diagnostic log.
