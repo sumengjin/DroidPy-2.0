@@ -114,13 +114,35 @@ internal object DroidPyLogStore {
                 val content = runCatching {
                     file.readText(Charsets.UTF_8).takeLast(1024 * 1024)
                 }.getOrElse { "[無法讀取：${it.message}]" }
-                append(redact(content)).append('\n')
+                append(sanitizeDiagnosticLog(redact(content))).append('\n')
             }
             if (files.isEmpty()) append("\n目前沒有可匯出的日誌。\n")
         }
     }
 
     internal fun redactForExport(value: String): String = redact(value)
+
+    /** Remove sensitive content written by older app versions before it can be exported. */
+    private fun sanitizeDiagnosticLog(value: String): String {
+        val timestamp = Regex("^\\\\[\\\\d{2}:\\\\d{2}:\\\\d{2}\\\\.\\\\d{3}\\\\]")
+        val sensitive = Regex(
+            "(?i)\\\\[InitOutput\\\\]|Stream shell start:|Process started .*command=|output tail:|" +
+                "Run script requested:|Workspace file committed name=|PTY Python process started .*entry=|" +
+                "SD-card file (read|committed) name=|SD-card backup completed .*path="
+        )
+        var skipContinuation = false
+        return value.lineSequence().mapNotNull { line ->
+            val startsNewLogEntry = timestamp.containsMatchIn(line)
+            if (startsNewLogEntry) skipContinuation = false
+            if (skipContinuation && !startsNewLogEntry) return@mapNotNull null
+            if (sensitive.containsMatchIn(line)) {
+                if (line.contains("output tail:", ignoreCase = true)) skipContinuation = true
+                null
+            } else {
+                line
+            }
+        }.joinToString("\\n")
+    }
 
     private fun redact(value: String): String {
         val sensitive = Regex(
