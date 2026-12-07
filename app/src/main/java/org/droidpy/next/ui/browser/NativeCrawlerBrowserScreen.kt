@@ -6,6 +6,12 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.SslErrorHandler
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.graphics.Color as AndroidColor
+import android.view.View
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -72,6 +78,7 @@ fun NativeCrawlerBrowserScreen(
     var desktopMode by remember { mutableStateOf(false) }
     var pageLoading by remember { mutableStateOf(false) }
     var pageProgress by remember { mutableIntStateOf(0) }
+    var pageError by remember { mutableStateOf<String?>(null) }
     var captureBusy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("登入網站後，按「擷取 Cookie」即可保存至爬蟲工作目錄。") }
     val scope = rememberCoroutineScope()
@@ -228,6 +235,19 @@ fun NativeCrawlerBrowserScreen(
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.loadsImagesAutomatically = true
+                        settings.databaseEnabled = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = false
+                        settings.setSupportZoom(true)
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        settings.mediaPlaybackRequiresUserGesture = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = true
+                        isFocusable = true
+                        isFocusableInTouchMode = true
+                        visibility = View.VISIBLE
+                        setBackgroundColor(AndroidColor.WHITE)
                         settings.javaScriptCanOpenWindowsAutomatically = false
                         settings.setSupportMultipleWindows(false)
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -239,6 +259,37 @@ fun NativeCrawlerBrowserScreen(
                                 if (!url.isNullOrBlank()) address = url
                                 pageLoading = true
                                 pageProgress = 0
+                                pageError = null
+                            }
+
+                            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                                pageError = null
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView?, request: WebResourceRequest?, error: WebResourceError?
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    pageLoading = false
+                                    pageError = "網頁載入失敗：${error?.description ?: "網路連線錯誤"}"
+                                }
+                            }
+
+                            override fun onReceivedHttpError(
+                                view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    pageLoading = false
+                                    pageError = "網站回應 HTTP ${errorResponse?.statusCode ?: "錯誤"}，請確認網址或登入狀態。"
+                                }
+                            }
+
+                            override fun onReceivedSslError(
+                                view: WebView?, handler: SslErrorHandler?, error: android.net.http.SslError?
+                            ) {
+                                handler?.cancel()
+                                pageLoading = false
+                                pageError = "網站安全憑證驗證失敗，已安全停止載入。"
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
@@ -259,7 +310,7 @@ fun NativeCrawlerBrowserScreen(
                 update = { view -> if (browser !== view) browser = view }
             )
             Text(
-                message,
+                pageError ?: message,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
