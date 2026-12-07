@@ -1,20 +1,10 @@
 name: Android Build
-# CI validates icon resources and runs tests first. Signed APKs are built only after CI passes on push/manual dispatch.
+# A single push runs validation first. Signed Stable/Beta APKs are built only after validation succeeds.
+# No pull_request trigger: avoids duplicate full workflows for the same branch commit.
 
 on:
   push:
     branches: [main, fix/terminal-elapsed-duration-format]
-    paths:
-      - "app/**"
-      - "gradle/**"
-      - "build.gradle*"
-      - "settings.gradle*"
-      - "gradle.properties"
-      - "gradlew"
-      - "gradlew.bat"
-      - ".github/workflows/android.yml"
-  pull_request:
-    branches: [main]
     paths:
       - "app/**"
       - "gradle/**"
@@ -35,13 +25,13 @@ permissions:
 
 jobs:
   validate-and-test:
-    name: Validate resources and run tests
+    name: Validate launcher icons and run tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Validate launcher icon assets and references
+      - name: Validate launcher artwork, manifests, and Stable/Beta icon layers
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check Pillow
@@ -51,20 +41,44 @@ jobs:
           from PIL import Image
 
           asset = Path("app/src/main/res/drawable-nodpi/ic_launcher_foreground_image.webp")
-          if not asset.is_file() or asset.stat().st_size < 16384:
-              raise SystemExit(f"::error::Launcher artwork is missing or suspiciously small: {asset}")
+          if not asset.is_file():
+              raise SystemExit(f"::error::Launcher artwork is missing: {asset}")
+          size = asset.stat().st_size
+          if size < 16384:
+              raise SystemExit(f"::error::Launcher artwork is only {size} bytes; expected a complete image, not a truncated resource")
+
           try:
               with Image.open(asset) as image:
                   image.verify()
               with Image.open(asset) as image:
+                  if image.format != "WEBP":
+                      raise SystemExit(f"::error::Expected WEBP launcher resource, got {image.format}")
                   if image.size != (1024, 1024):
                       raise SystemExit(f"::error::Unexpected launcher artwork dimensions: {image.size}")
                   if "A" not in image.getbands():
-                      raise SystemExit("::error::Launcher artwork must preserve its alpha channel")
+                      raise SystemExit("::error::Launcher artwork has no alpha channel")
+                  alpha = image.getchannel("A")
+                  alpha_min, alpha_max = alpha.getextrema()
+                  if alpha_min == 255:
+                      raise SystemExit("::error::Launcher artwork is fully opaque; transparent canvas was lost")
+          except SystemExit:
+              raise
           except Exception as error:
               raise SystemExit(f"::error::Launcher artwork cannot be decoded: {error}")
 
           ns = {"android": "http://schemas.android.com/apk/res/android"}
+          def parse(path):
+              return ET.parse(path).getroot()
+
+          manifest = parse("app/src/main/AndroidManifest.xml")
+          app = manifest.find("application")
+          if app is None:
+              raise SystemExit("::error::AndroidManifest.xml has no application element")
+          if app.attrib.get("{%s}icon" % ns["android"]) != "@mipmap/ic_launcher":
+              raise SystemExit("::error::Manifest android:icon no longer points to @mipmap/ic_launcher")
+          if app.attrib.get("{%s}roundIcon" % ns["android"]) != "@mipmap/ic_launcher_round":
+              raise SystemExit("::error::Manifest android:roundIcon no longer points to @mipmap/ic_launcher_round")
+
           checks = {
               "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml": "@drawable/ic_launcher_foreground",
               "app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml": "@drawable/ic_launcher_foreground",
@@ -72,12 +86,23 @@ jobs:
               "app/src/beta/res/mipmap-anydpi-v26/ic_launcher_round.xml": "@drawable/ic_launcher_beta_foreground",
           }
           for filename, expected in checks.items():
-              root = ET.parse(filename).getroot()
+              root = parse(filename)
               foreground = root.find("foreground")
               actual = foreground.attrib.get("{%s}drawable" % ns["android"]) if foreground is not None else None
               if actual != expected:
                   raise SystemExit(f"::error::{filename} points to {actual!r}; expected {expected!r}")
-          print("Launcher icon asset integrity and Stable/Beta adaptive icon references passed.")
+
+          stable = parse("app/src/main/res/drawable/ic_launcher_foreground.xml")
+          if stable.attrib.get("{%s}src" % ns["android"]) != "@drawable/ic_launcher_foreground_image":
+              raise SystemExit("::error::Stable launcher bitmap does not reference the original artwork")
+          beta = parse("app/src/beta/res/drawable/ic_launcher_beta_foreground.xml")
+          beta_items = [item.attrib.get("{%s}drawable" % ns["android"]) for item in beta.findall("item")]
+          if beta_items != ["@drawable/ic_launcher_foreground", "@drawable/ic_launcher_beta_badge"]:
+              raise SystemExit(f"::error::Unexpected Beta icon layer order: {beta_items}")
+          badge = parse("app/src/beta/res/drawable/ic_launcher_beta_badge.xml")
+          if badge.tag != "{" + "http://schemas.android.com/apk/res/android" + "}vector":
+              raise SystemExit("::error::Beta badge is not a vector drawable")
+          print(f"Launcher artwork validated: {size} bytes, 1024x1024, alpha={alpha_min}..{alpha_max}; Stable/Beta icon references passed.")
           PY
 
       - name: Set up JDK 17
@@ -91,11 +116,11 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Run native regression tests
+      - name: Run Stable and Beta regression tests
         run: gradle --no-daemon :app:testStableReleaseUnitTest :app:testBetaReleaseUnitTest --stacktrace
 
   build:
-    name: Build and verify signed Beta APK
+    name: Build and verify signed Stable and Beta APKs
     needs: validate-and-test
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -110,11 +135,13 @@ jobs:
           curl -fL --retry 3 --retry-delay 2 "https://github.com/termux/termux-packages/releases/latest/download/bootstrap-aarch64.zip" -o app/src/main/assets/bootstrap-aarch64.zip
           test -s app/src/main/assets/bootstrap-aarch64.zip
 
-      - name: Strip bootstrap test-only binaries
+      - name: Remove optional bootstrap test-only binaries
         run: |
           set -euo pipefail
           BOOTSTRAP=app/src/main/assets/bootstrap-aarch64.zip
-          zip -q -d "$BOOTSTRAP" 'libexec/installed-tests/*'
+          if unzip -Z1 "$BOOTSTRAP" | grep -q '^libexec/installed-tests/'; then
+            zip -q -d "$BOOTSTRAP" 'libexec/installed-tests/*'
+          fi
           if unzip -Z1 "$BOOTSTRAP" | grep -q '^libexec/installed-tests/'; then
             echo "::error::Bootstrap test binaries were not fully removed"
             exit 1
@@ -168,25 +195,52 @@ jobs:
             echo "DROIDPY_KEY_PASSWORD=$CUSTOM_KEY_PASS"
           } >> "$GITHUB_ENV"
 
-      - name: Build signed Beta APK
-        run: gradle --no-daemon :app:assembleBetaRelease
+      - name: Build signed Stable and Beta APKs
+        run: gradle --no-daemon :app:assembleStableRelease :app:assembleBetaRelease
 
-      - name: Verify APK signature and embedded launcher artwork
+      - name: Verify APK package, signature, and embedded original artwork
         run: |
           set -euo pipefail
-          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -type f -name apksigner -perm -u+x | sort -V | tail -n1)
-          APK=$(find app/build/outputs/apk/beta/release -maxdepth 1 -name '*.apk' -print -quit)
-          test -n "$APK"
-          "$APKSIGNER" verify --verbose --print-certs "$APK"
-          ACTUAL_CERT=$( "$APKSIGNER" verify --print-certs "$APK" 2>&1 | sed -nE 's/.*certificate SHA-256 digest: *([0-9A-Fa-f:]+).*/\1/ip' | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
-          test "$ACTUAL_CERT" = "353F581792A659420EAF1E8EC278E7F5F78C8B13F767EA0A9E3DDEA682AEB818"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(find "$SDK_ROOT/build-tools" -type f -name apksigner -perm -u+x | sort -V | tail -n1)
+          AAPT=$(find "$SDK_ROOT/build-tools" -type f -name aapt -perm -u+x | sort -V | tail -n1)
+          test -n "$APKSIGNER"
+          test -n "$AAPT"
           mkdir -p release-apk
-          cp "$APK" release-apk/DroidPy-arm64-2.0.0-Beta.apk
+          SOURCE_ICON=app/src/main/res/drawable-nodpi/ic_launcher_foreground_image.webp
+          for variant in stable beta; do
+            APK=$(find "app/build/outputs/apk/$variant/release" -maxdepth 1 -name '*.apk' -print -quit)
+            test -n "$APK"
+            "$APKSIGNER" verify --verbose --print-certs "$APK"
+            ACTUAL_CERT=$( "$APKSIGNER" verify --print-certs "$APK" 2>&1 | sed -nE 's/.*certificate SHA-256 digest: *([0-9A-Fa-f:]+).*/\1/ip' | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')
+            test "$ACTUAL_CERT" = "353F581792A659420EAF1E8EC278E7F5F78C8B13F767EA0A9E3DDEA682AEB818"
+            if [ "$variant" = stable ]; then
+              EXPECTED_PACKAGE="org.droidpy.next"
+            else
+              EXPECTED_PACKAGE="org.droidpy.next.beta"
+            fi
+            "$AAPT" dump badging "$APK" | grep -F "package: name='$EXPECTED_PACKAGE'"
+            python - "$APK" "$SOURCE_ICON" "$variant" <<'PY'
+          import hashlib, sys, zipfile
+          apk, source, variant = sys.argv[1:]
+          expected = hashlib.sha256(open(source, "rb").read()).hexdigest()
+          with zipfile.ZipFile(apk) as archive:
+              matches = [name for name in archive.namelist()
+                         if name.lower().endswith((".webp", ".png"))
+                         and hashlib.sha256(archive.read(name)).hexdigest() == expected]
+          if not matches:
+              raise SystemExit(f"::error::{variant} APK does not contain the exact approved launcher artwork bytes")
+          print(f"{variant}: embedded original artwork verified at {matches}")
+          PY
+            cp "$APK" "release-apk/DroidPy-$variant-arm64-2.0.0.apk"
+          done
+          "$AAPT" dump resources app/build/outputs/apk/beta/release/*.apk | grep -F 'ic_launcher_beta_badge' >/dev/null
+          echo "Stable and Beta APK signatures, package IDs, and embedded artwork verified."
 
-      - name: Upload Beta APK artifact
+      - name: Upload verified Stable and Beta APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DroidPy-Beta-v2.0.0-r${{ github.run_number }}-a${{ github.run_attempt }}
-          path: release-apk/DroidPy-arm64-2.0.0-Beta.apk
+          name: DroidPy-Android-v2.0.0-r${{ github.run_number }}-a${{ github.run_attempt }}
+          path: release-apk/*.apk
           if-no-files-found: error
           retention-days: 90
