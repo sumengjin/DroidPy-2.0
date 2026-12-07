@@ -268,6 +268,8 @@ fun NativeCrawlerBrowserScreen(
                                 pageLoading = true
                                 pageProgress = 0
                                 pageError = null
+                                pageDiagnostic = "已收到 onPageStarted：${url ?: "網址未知"}"
+                                Log.i("DroidPyBrowser", pageDiagnostic)
                             }
 
                             override fun onPageCommitVisible(view: WebView?, url: String?) {
@@ -335,9 +337,17 @@ fun NativeCrawlerBrowserScreen(
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 pageProgress = newProgress
                                 pageLoading = newProgress < 100
+                                pageDiagnostic = "收到 WebChrome 進度回呼：$newProgress% · url=${view?.url ?: "尚無網址"}"
                             }
                         }
-                        loadUrl(DEFAULT_CRAWLER_URL)
+                        val provider = WebView.getCurrentWebViewPackage()
+                        pageDiagnostic = "WebView 核心：${provider?.packageName ?: "系統未回報提供者"} ${provider?.versionName ?: ""}；排程載入 $DEFAULT_CRAWLER_URL"
+                        Log.i("DroidPyBrowser", pageDiagnostic)
+                        post {
+                            pageDiagnostic = "WebView 已附著並執行 loadUrl：$DEFAULT_CRAWLER_URL"
+                            Log.i("DroidPyBrowser", pageDiagnostic)
+                            loadUrl(DEFAULT_CRAWLER_URL)
+                        }
                     }
                 },
                 update = { view -> if (browser !== view) browser = view }
