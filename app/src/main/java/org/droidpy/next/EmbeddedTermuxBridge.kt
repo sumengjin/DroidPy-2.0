@@ -3959,7 +3959,6 @@ def clipboard_set(text):
         var process: Process? = null
         var exitCode = 1
         var clientDisconnected = false
-        val outputTail = StringBuilder()
         fun emitOutput(text: String) {
             if (text.isEmpty()) return
             val cleaned = stripAnsiForLog(text)
@@ -4309,16 +4308,6 @@ def clipboard_set(text):
         }
 
         var code = 1
-        val outputTail = StringBuilder()
-        fun recordTail(chunk: String) {
-            val cleaned = stripAnsiForLog(chunk)
-            if (cleaned.isNotEmpty()) {
-                outputTail.append(cleaned)
-                if (outputTail.length > 2400) {
-                    outputTail.delete(0, outputTail.length - 1600)
-                }
-            }
-        }
         if (activeProcessStopRequested) {
             code = -1
             appendNativeLog("Exec", "Run request canceled before native process launch")
@@ -4358,7 +4347,6 @@ def clipboard_set(text):
                     if (n < 0) break
                     if (n > 0) {
                         val s = String(charBuf, 0, n)
-                        recordTail(s)
                         if (!clientDisconnected) {
                             try {
                                 sendStdout(s)
