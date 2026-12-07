@@ -32,15 +32,15 @@ internal object DroidPyLogStore {
             val safeLevel = level.uppercase(Locale.ROOT).takeIf {
                 it in setOf("DEBUG", "INFO", "WARN", "ERROR")
             } ?: "INFO"
-            val safeMessage = redact(message).replace('\\r', ' ').replace('\\n', ' ').take(1200)
+            val safeMessage = redact(message).replace('\r', ' ').replace('\n', ' ').take(1200)
             val timestamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
-            val line = "[$timestamp] [$safeLevel] [$safeTag] $safeMessage\\n"
+            val line = "[$timestamp] [$safeLevel] [$safeTag] $safeMessage\n"
             synchronized(appendLock) {
                 val file = File(context.applicationContext.filesDir, "droidpy_native.log")
                 file.parentFile?.mkdirs()
                 if (file.exists() && file.length() > 220L * 1024L) {
                     val retained = file.readLines(Charsets.UTF_8).takeLast(250)
-                    file.writeText(retained.joinToString("\\n") + "\\n", Charsets.UTF_8)
+                    file.writeText(retained.joinToString("\n") + "\n, Charsets.UTF_8)
                 }
                 file.appendText(line, Charsets.UTF_8)
             }

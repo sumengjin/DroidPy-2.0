@@ -313,7 +313,6 @@ fun NativeCrawlerBrowserScreen(
                                     pageError = "網頁載入失敗：${error?.description ?: "網路連線錯誤"}"
                                     pageDiagnostic = "MainFrame 網路錯誤 code=${error?.errorCode} url=${request.url}"
                                     Log.e("DroidPyBrowser", pageDiagnostic)
-                                    logBrowser("ERROR", "Main-frame HTTP status=${errorResponse?.statusCode} host=${crawlerHost(request.url.toString())}")
                                     logBrowser("ERROR", "Main-frame network error code=${error?.errorCode} host=${crawlerHost(request.url.toString())}")
                                 }
                             }
@@ -326,6 +325,7 @@ fun NativeCrawlerBrowserScreen(
                                     pageError = "網站回應 HTTP ${errorResponse?.statusCode ?: "錯誤"}，請確認網址或登入狀態。"
                                     pageDiagnostic = "MainFrame HTTP ${errorResponse?.statusCode} url=${request.url}"
                                     Log.e("DroidPyBrowser", pageDiagnostic)
+                                    logBrowser("ERROR", "Main-frame HTTP status=${errorResponse?.statusCode} host=${crawlerHost(request.url.toString())}")
                                 }
                             }
 
