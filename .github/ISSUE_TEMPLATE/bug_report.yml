@@ -1,0 +1,56 @@
+name: 錯誤回報
+description: 回報 DroidPy 的錯誤或異常行為
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感謝協助改善 DroidPy。請先確認沒有重複的問題。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 問題描述
+      description: 清楚描述發生了什麼。
+      placeholder: 我執行……時，出現……
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 重現步驟
+      placeholder: |
+        1. 開啟……
+        2. 點選……
+        3. 出現……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 預期結果
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: DroidPy 版本
+      placeholder: 例如 2.0.0-Beta
+    validations:
+      required: false
+  - type: input
+    id: device
+    attributes:
+      label: 裝置與 Android 版本
+      placeholder: 例如 vivo PA2353 / Android 13
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日誌附件
+      description: |
+        請在 DroidPy「設定 → 日誌管理」點選「準備日誌並回報」，保存 TXT 後回到此頁，將 TXT 拖曳或選取附加。提交前請先檢查日誌，確認沒有不想分享的內容。
+      placeholder: 請附加 DroidPy 日誌 TXT；不要貼上密碼、Token 或私人資料。
+    validations:
+      required: false
