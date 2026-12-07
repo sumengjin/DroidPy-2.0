@@ -26,10 +26,11 @@ _PAUSE_EVENT = threading.Event()
 _PAUSE_EVENT.set()
 _LOGIN_PATH = re.compile(r"/(?:login|log-in|signin|sign-in|authenticate|auth)(?:/|$)", re.I)
 _CHALLENGE_MARKERS = (
-    "cf-chl-", "cf-mitigated", "captcha", "hcaptcha", "recaptcha",
-    "verify you are human", "checking your browser", "challenge-platform",
-    "attention required", "bot detection", "security check", "datadome",
-    "perimeterx", "akamai bot manager",
+    "cf-chl-", "cf-mitigated", "cf-browser-verification", "captcha",
+    "hcaptcha", "recaptcha", "verify you are human", "checking your browser",
+    "just a moment", "challenge-platform", "enable javascript and cookies",
+    "attention required", "bot detection", "automated traffic", "are you a robot",
+    "security check", "datadome", "px-captcha", "perimeterx", "akamai bot manager",
 )
 _LOGIN_MARKERS = (
     'type="password"', "type='password'", "name=\"password\"",
@@ -155,6 +156,7 @@ def _install_requests():
         if not decision:
             return response
 
+        handoff = None
         with _INTERVENTION_LOCK:
             _PAUSE_EVENT.clear()
             _LOCAL.inside = True
@@ -163,23 +165,25 @@ def _install_requests():
                     str(getattr(response, "url", "") or ""), decision,
                     getattr(response, "status_code", 0),
                 )
+                # Publish cookies before releasing other request threads from the gate.
+                if handoff and handoff.get("approved"):
+                    session_data = handoff.get("session") or {}
+                    host = _host(str(session_data.get("url") or response.url))
+                    cookies = session_data.get("cookies") or {}
+                    headers = session_data.get("headers") or {}
+                    user_agent = headers.get("User-Agent") if isinstance(headers, dict) else None
+                    if host:
+                        with _SESSION_LOCK:
+                            _BROWSER_SESSIONS[host] = {
+                                "cookies": dict(cookies) if isinstance(cookies, dict) else {},
+                                "user_agent": str(user_agent) if user_agent else None,
+                            }
             finally:
                 _LOCAL.inside = False
                 _PAUSE_EVENT.set()
 
         if not handoff or not handoff.get("approved"):
             return response
-        session_data = handoff.get("session") or {}
-        host = _host(str(session_data.get("url") or response.url))
-        cookies = session_data.get("cookies") or {}
-        headers = session_data.get("headers") or {}
-        user_agent = headers.get("User-Agent") if isinstance(headers, dict) else None
-        if host:
-            with _SESSION_LOCK:
-                _BROWSER_SESSIONS[host] = {
-                    "cookies": dict(cookies) if isinstance(cookies, dict) else {},
-                    "user_agent": str(user_agent) if user_agent else None,
-                }
 
         # Apply the new browser session to this request and future Requests sessions.
         retry = request.copy()

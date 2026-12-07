@@ -63,6 +63,51 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             body=b"captcha",
         ), inspect_body=False))
 
+    def test_cloudflare_just_a_moment_page(self):
+        result = monitor._classify(response(
+            status=200,
+            body=b"<title>Just a moment...</title>",
+        ))
+        self.assertIn("人機驗證", result)
+
+    def test_browser_session_is_reused_by_new_requests_sessions(self):
+        class CookieJar:
+            def __init__(self):
+                self.values = []
+            def set_cookie(self, cookie):
+                self.values.append(cookie)
+
+        class Session:
+            def __init__(self):
+                self.cookies = CookieJar()
+                self.headers = {}
+
+        class Prepared:
+            url = "https://example.test/data"
+            headers = {"Cookie": "stale=1"}
+            def prepare_cookies(self, jar):
+                self.prepared = jar
+
+        host = "example.test"
+        monitor._BROWSER_SESSIONS[host] = {
+            "cookies": {"session_id": "fresh"},
+            "user_agent": "DroidPy Browser UA",
+        }
+        try:
+            session = Session()
+            request = Prepared()
+            monitor._apply_browser_state(
+                session, request,
+                lambda **kwargs: kwargs,
+            )
+            self.assertEqual(session.cookies.values[0]["name"], "session_id")
+            self.assertEqual(session.cookies.values[0]["value"], "fresh")
+            self.assertEqual(session.headers["User-Agent"], "DroidPy Browser UA")
+            self.assertIs(request.prepared, session.cookies)
+            self.assertEqual(request.headers["User-Agent"], "DroidPy Browser UA")
+        finally:
+            monitor._BROWSER_SESSIONS.pop(host, None)
+
 
 if __name__ == "__main__":
     unittest.main()
