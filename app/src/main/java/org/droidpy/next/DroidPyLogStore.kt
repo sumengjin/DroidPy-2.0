@@ -119,7 +119,7 @@ internal object DroidPyLogStore {
 
     private fun redact(value: String): String {
         val sensitive = Regex(
-            "(?i)(authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|api[_-]?key|password|passwd|secret)(\\s*[:=]\\s*)([^\\s,;]+)"
+            "(?i)(authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|api[_-]?key|password|passwd|secret)(\\s*[:=]\\s*)([^\\r\\n]*)"
         )
         return sensitive.replace(value) { match ->
             match.groupValues[1] + match.groupValues[2] + "[REDACTED]"
