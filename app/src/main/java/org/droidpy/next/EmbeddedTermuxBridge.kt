@@ -2676,7 +2676,7 @@ def clipboard_set(text):
                         val arrP = manifest.optJSONArray("pipPackages")
                         val steps = mutableListOf<String>()
                         if (invalidPkgEntries > 0) {
-                            steps.add("echo '[DroidPy] Skipped invalid APT package names in backup manifest.' >&2")
+                            steps.add("echo 'DroidPy Skipped invalid APT package names in backup manifest.' >&2")
                         }
                         val nativeRestoreTargets = linkedSetOf<String>()
                         val remainingPips = mutableListOf<String>()
@@ -2686,7 +2686,7 @@ def clipboard_set(text):
                                 val name = arrP.optString(i, "").trim()
                                 if (name.isEmpty()) continue
                                 if (!safePipName.matches(name)) {
-                                    steps.add("echo '[DroidPy] Skipped an invalid package name in the backup manifest.' >&2")
+                                    steps.add("echo 'DroidPy Skipped an invalid package name in the backup manifest.' >&2")
                                     continue
                                 }
                                 if (pipInventory.complete && normalizePipPkgName(name) in currentPips) continue
@@ -2703,10 +2703,10 @@ def clipboard_set(text):
                         if (needsTurPolars) {
                             // Refresh the official Termux index before installing tur-repo.
                             // TUR is optional: a TUR outage must not block unrelated package restoration.
-                            steps.add("(pkg update -y && pkg install -y tur-repo && pkg update -y) || echo '[DroidPy] TUR setup failed; continuing without blocking other packages.' >&2")
+                            steps.add("(pkg update -y && pkg install -y tur-repo && pkg update -y) || echo 'DroidPy TUR setup failed; continuing without blocking other packages.' >&2")
                         }
                         if (nativeRestoreTargets.isNotEmpty()) {
-                            steps.add("echo '[DroidPy] Restoring native Termux packages: " + nativeRestoreTargets.joinToString(" ") + "'")
+                            steps.add("echo 'DroidPy Restoring native Termux packages: " + nativeRestoreTargets.joinToString(" ") + "'")
                         }
                         val packagesWithoutTur = missingPkgsOnly.filter { it != "python-polars" }
                         if (packagesWithoutTur.isNotEmpty()) {
@@ -2715,7 +2715,7 @@ def clipboard_set(text):
                         }
                         if (needsTurPolars) {
                             // Install the optional TUR package independently so its failure cannot abort the rest.
-                            steps.add("if pkg install -y python-polars; then echo '[DroidPy] Restored optional TUR package: python-polars.'; else echo '[DroidPy] Could not restore optional TUR package python-polars; all other restore steps will continue.' >&2; fi")
+                            steps.add("if pkg install -y python-polars; then echo 'DroidPy Restored optional TUR package: python-polars.'; else echo 'DroidPy Could not restore optional TUR package python-polars; all other restore steps will continue.' >&2; fi")
                         }
                         // This restore path also bootstraps Python after Android's Clear storage action.
                         // Mark readiness only after both the interpreter and pip are executable.
@@ -2724,11 +2724,11 @@ def clipboard_set(text):
                             val restoreFailureFile = File(workspaceDir, ".droidpy-restore-failed").absolutePath
                             steps.add("rm -f '$restoreFailureFile'")
                             steps.add("if python -m pip install --no-cache-dir --prefer-binary " + remainingPips.joinToString(" ") +
-                                "; then echo '[DroidPy] Remaining pip packages restored.'; else echo '[DroidPy] One or more pip packages failed to restore.' >&2; touch '$restoreFailureFile'; fi")
+                                "; then echo 'DroidPy Remaining pip packages restored.'; else echo 'DroidPy One or more pip packages failed to restore.' >&2; touch '$restoreFailureFile'; fi")
                             steps.add("test ! -f '$restoreFailureFile'")
                         }
                         val restoreCmd = if (steps.isEmpty()) {
-                            "echo '[DroidPy] 所有已備份套件均已存在，無需還原。'"
+                            "echo 'DroidPy 所有已備份套件均已存在，無需還原。'"
                         } else {
                             steps.joinToString(" && ")
                         }
@@ -3241,7 +3241,7 @@ def clipboard_set(text):
                             val pyPath = File(usrDir, "bin/python").absolutePath
                             val py3Path = File(usrDir, "bin/python3").absolutePath
                             val binDirPath = File(usrDir, "bin").absolutePath
-                            "PY_BIN=\"$pyPath\"; [ -x \"${'$'}PY_BIN\" ] || PY_BIN=\"$py3Path\"; if [ ! -x \"${'$'}PY_BIN\" ]; then for c in \"$binDirPath/python3.\"*; do [ -f \"${'$'}c\" ] || continue; case \"${'$'}c\" in *-config) continue ;; esac; chmod 755 \"${'$'}c\" 2>/dev/null || true; PY_BIN=\"${'$'}c\"; break; done; fi; if [ ! -x \"${'$'}PY_BIN\" ]; then echo \"[DroidPy] 尚未初始化 Python。請先在終端機的初始化視窗選擇「開始初始化」，完成後再執行。\"; exit 127; fi; exec \"${'$'}PY_BIN\" -u '$safeEntrySh'"
+                            "PY_BIN=\"$pyPath\"; [ -x \"${'$'}PY_BIN\" ] || PY_BIN=\"$py3Path\"; if [ ! -x \"${'$'}PY_BIN\" ]; then for c in \"$binDirPath/python3.\"*; do [ -f \"${'$'}c\" ] || continue; case \"${'$'}c\" in *-config) continue ;; esac; chmod 755 \"${'$'}c\" 2>/dev/null || true; PY_BIN=\"${'$'}c\"; break; done; fi; if [ ! -x \"${'$'}PY_BIN\" ]; then echo \"DroidPy 尚未初始化 Python。請先在終端機的初始化視窗選擇「開始初始化」，完成後再執行。\"; exit 127; fi; exec \"${'$'}PY_BIN\" -u '$safeEntrySh'"
                         }
                         "/install-stream" -> {
                             val mode = bodyJson.optString("mode", "pip")
@@ -3257,7 +3257,7 @@ def clipboard_set(text):
                                 // Game and science packages have been merged into main; no obsolete repo packages are installed.
                                 val officialRepoSetup = "if [ ! -f \"\$PREFIX/var/lib/droidpy/official-repos-enabled\" ]; then " +
                                     "if pkg install -y root-repo x11-repo; then mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/official-repos-enabled\"; " +
-                                    "else echo '[DroidPy] Optional Termux repositories could not be enabled; continuing with main.' >&2; fi; fi"
+                                    "else echo 'DroidPy Optional Termux repositories could not be enabled; continuing with main.' >&2; fi; fi"
                                 val needsTur = target.equals("python-pandas", true) ||
                                     target.equals("python-scipy", true) || target.equals("python-polars", true)
                                 if (needsTur) {
@@ -3839,7 +3839,7 @@ def clipboard_set(text):
         try {
             val executionEnv = buildEnv()
             if (availableCommandShells().isEmpty()) {
-                stderrText = "[DroidPy] Bootstrap shell 尚未就緒：${shFile.absolutePath}"
+                stderrText = "DroidPy Bootstrap shell 尚未就緒：${shFile.absolutePath}"
             } else {
                 val outputLog = File.createTempFile("droidpy-shell-", ".log", logDir)
                 logFile = outputLog
@@ -3872,7 +3872,7 @@ def clipboard_set(text):
                     }
                 }.orEmpty()
                 stdoutText = if ((logFile?.length() ?: 0L) > 2L * 1024L * 1024L) {
-                    "[DroidPy] 輸出過長，僅保留最後 2 MiB。\n" + output
+                    "DroidPy 輸出過長，僅保留最後 2 MiB。\n" + output
                 } else output
             }
         } catch (e: Exception) {
@@ -3979,10 +3979,10 @@ def clipboard_set(text):
             val python = listOf(File(usrDir, "bin/python"), File(usrDir, "bin/python3"))
                 .firstOrNull { it.isFile && it.canExecute() }
             if (python == null) {
-                emitOutput("[DroidPy] 尚未安裝 Termux 原生 Python，請先初始化 Python 執行環境。\n")
+                emitOutput("DroidPy 尚未安裝 Termux 原生 Python，請先初始化 Python 執行環境。\n")
                 exitCode = 127
             } else if (activeProcessStopRequested) {
-                emitOutput("[DroidPy] 執行工作在啟動前已取消。\n")
+                emitOutput("DroidPy 執行工作在啟動前已取消。\n")
                 exitCode = -1
             } else {
                 val runner = File(usrDir, "tmp/droidpy-pty-runner.py")
@@ -4170,7 +4170,7 @@ def clipboard_set(text):
                     error.javaClass.simpleName + ": " + error.message + ")")
             } else {
                 appendNativeLog("Exec", "PTY Python launch failed: " + error.javaClass.simpleName + ": " + error.message)
-                emitOutput("[DroidPy] PTY 執行失敗：" + (error.message ?: error.javaClass.simpleName) + "\n")
+                emitOutput("DroidPy PTY 執行失敗：" + (error.message ?: error.javaClass.simpleName) + "\n")
                 exitCode = 1
             }
         } finally {
@@ -4258,7 +4258,7 @@ def clipboard_set(text):
         } catch (error: Exception) {
             appendNativeLog("Exec", "Workspace staging failed: ${error.javaClass.simpleName}: ${error.message}")
             try {
-                sendStdout("[DroidPy] 無法安全寫入工作區檔案；原有檔案未被部分覆寫。\n")
+                sendStdout("DroidPy 無法安全寫入工作區檔案；原有檔案未被部分覆寫。\n")
                 val done = JSONObject().put("type", "done").put("exitCode", 1).put("durationMs", System.currentTimeMillis() - t0).toString() + "\n"
                 out.write(done.toByteArray(Charsets.UTF_8))
                 out.flush()
@@ -4280,7 +4280,7 @@ def clipboard_set(text):
         var commandShells = availableCommandShells()
         if (commandShells.isEmpty()) {
             try {
-                sendStdout("[DroidPy] Waiting for Termux bootstrap extraction...\n")
+                sendStdout("DroidPy Waiting for Termux bootstrap extraction...\n")
             } catch (_: Exception) {
                 synchronized(activeProcessLock) {
                     activeProcessStarting = false
@@ -4303,7 +4303,7 @@ def clipboard_set(text):
         } else if (commandShells.isEmpty()) {
             appendNativeLog("Exec", "Bootstrap has no executable shell under ${usrDir.absolutePath} or /system/bin/sh")
             try {
-                sendStdout("[DroidPy] Bootstrap 尚無可執行 Shell：${shFile.absolutePath}\n")
+                sendStdout("DroidPy Bootstrap 尚無可執行 Shell：${shFile.absolutePath}\n")
             } catch (_: Exception) {
             }
         } else {
@@ -4356,7 +4356,7 @@ def clipboard_set(text):
                 } else {
                     appendNativeLog("Exec", "Exec exception: ${e.javaClass.simpleName}: ${e.message}")
                     try {
-                        sendStdout("[DroidPy] Exec error: ${e.message}\n")
+                        sendStdout("DroidPy Exec error: ${e.message}\n")
                     } catch (_: Exception) {
                     }
                 }
