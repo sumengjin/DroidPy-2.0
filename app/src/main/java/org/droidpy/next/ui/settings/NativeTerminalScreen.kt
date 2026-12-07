@@ -790,6 +790,9 @@ fun NativeTerminalScreen(
             // Flattening every indexed color here silently disabled all ANSI colors.
             colors[TextStyle.COLOR_INDEX_BACKGROUND] = android.graphics.Color.TRANSPARENT
             colors[TextStyle.COLOR_INDEX_FOREGROUND] = terminalForeground.toArgb()
+            // Keep the native Termux cursor understated against the translucent
+            // workspace while retaining the active theme's foreground hue.
+            colors[TextStyle.COLOR_INDEX_CURSOR] = terminalForeground.copy(alpha = 0.68f).toArgb()
         }
         terminalView?.invalidate()
     }
@@ -857,7 +860,14 @@ fun NativeTerminalScreen(
                 enforceTransparentTerminalBackground(session)
                 terminalViewRef.value?.postInvalidate()
             }
-            override fun onTerminalCursorStateChange(state: Boolean) { terminalViewRef.value?.postInvalidate() }
+            override fun onTerminalCursorStateChange(state: Boolean) {
+                terminalViewRef.value?.let { view ->
+                    // Mirror Termux's lifecycle handling: cursor visibility changes
+                    // must start/stop the native blink loop, not merely redraw once.
+                    view.setTerminalCursorBlinkerState(state, false)
+                    view.postInvalidate()
+                }
+            }
             override fun getTerminalCursorStyle(): Int = TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR
             override fun logError(tag: String, message: String) {}
             override fun logWarn(tag: String, message: String) {}
@@ -913,6 +923,13 @@ fun NativeTerminalScreen(
                     // Termux may rebuild its renderer when the emulator is attached.
                     // Reapply and verify the Android system typeface only after that rebuild.
                     applyTerminalTypography(activeView)
+                    activeView?.let { view ->
+                        // The app does not use Termux's Activity client, so it must
+                        // explicitly initialize the TerminalView cursor blinker.
+                        // 600 ms gives a calm, readable blink without being distracting.
+                        view.setTerminalCursorBlinkerRate(600)
+                        view.setTerminalCursorBlinkerState(true, true)
+                    }
                     activeView?.mEmulator?.let { emulator ->
                         val columns = emulator.mColumns
                         val rows = emulator.mRows
