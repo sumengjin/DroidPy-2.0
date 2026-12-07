@@ -1446,6 +1446,7 @@ fun NativeTerminalScreen(
 
     if (showLogsDialog) {
         AlertDialog(
+            containerColor = settingsContainerColor(),
             onDismissRequest = { showLogsDialog = false },
             title = { Text("日誌") },
             text = {
@@ -1531,6 +1532,7 @@ fun NativeTerminalScreen(
 
     if (showBackupRestoreDialog) {
         AlertDialog(
+            containerColor = settingsContainerColor(),
             onDismissRequest = {
                 if (!backupRestoreBusy) {
                     showBackupRestoreDialog = false

@@ -260,6 +260,7 @@ fun NativeWorkspaceFilesScreen(
 
     if (nameDialog) {
         AlertDialog(
+            containerColor = settingsContainerColor(),
             onDismissRequest = { if (!mutationBusy) nameDialog = false },
             title = { Text(if (nameDialogFileId == null) { if (isZh) "新增 Python 檔案" else "Create Python file" } else { if (isZh) "重新命名檔案" else "Rename file" }) },
             text = {
@@ -286,6 +287,7 @@ fun NativeWorkspaceFilesScreen(
 
     deleteTarget?.let { target ->
         AlertDialog(
+            containerColor = settingsContainerColor(),
             onDismissRequest = { if (!mutationBusy) deleteTarget = null },
             title = { Text(if (isZh) "刪除專案檔案？" else "Delete project file?") },
             text = { Text(if (isZh) "確定刪除「${target.name}」？此操作無法復原。" else "Delete “${target.name}”? This cannot be undone.") },

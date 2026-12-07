@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import org.droidpy.next.ui.settings.settingsContainerColor
 import androidx.compose.material3.Button
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.focusRequester
@@ -1841,6 +1842,7 @@ private fun WorkspaceFoundation(
 
     if (showSaveDialog) {
         AlertDialog(
+            containerColor = settingsContainerColor(),
             onDismissRequest = { if (!saveDialogBusy) showSaveDialog = false },
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
             tonalElevation = 6.dp,
@@ -1892,6 +1894,7 @@ private fun WorkspaceFoundation(
 
     if (showOverwriteSaveDialog) {
         AlertDialog(
+            containerColor = settingsContainerColor(),
             onDismissRequest = { if (!saveDialogBusy) showOverwriteSaveDialog = false },
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
             tonalElevation = 6.dp,
@@ -1930,6 +1933,7 @@ private fun WorkspaceFoundation(
 
     if (showNewFileDialog) {
         AlertDialog(
+            containerColor = settingsContainerColor(),
             onDismissRequest = { showNewFileDialog = false },
             title = { Text("新增 Python 檔案") },
             text = {
@@ -2396,6 +2400,7 @@ private fun EditorPane(
             } catch (_: Exception) { -1 }
         }
         AlertDialog(
+            containerColor = settingsContainerColor(),
             onDismissRequest = { showSearchReplace = false },
             title = { Text("搜尋與取代") },
             text = {
