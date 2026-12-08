@@ -157,7 +157,7 @@ def _apply_browser_state(session, request, create_cookie):
 
 
 def _response_status(response):
-    for name in ("status_code", "status", "code"):
+    for name in ("status_code", "code", "status"):
         value = getattr(response, name, None)
         if value is not None:
             try:
@@ -206,6 +206,26 @@ class _ReplayReader:
         buffer[:len(data)] = data
         return len(data)
 
+    def readlines(self, hint=-1):
+        lines = []
+        total = 0
+        while hint < 0 or total < hint:
+            line = self.readline()
+            if not line:
+                break
+            lines.append(line)
+            total += len(line)
+        return lines
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        line = self.readline()
+        if not line:
+            raise StopIteration
+        return line
+
     def close(self):
         self._prefix.close()
         close = getattr(self._stream, "close", None)
@@ -230,7 +250,15 @@ def _peek_urllib_body(response, limit=65536):
         return b""
     if isinstance(prefix, str):
         prefix = prefix.encode("utf-8", errors="replace")
-    response.fp = _ReplayReader(prefix or b"", stream)
+    replay = _ReplayReader(prefix or b"", stream)
+    response.fp = replay
+    # urllib's addinfourl binds read methods to the original fp during construction.
+    # Replace those bound methods too, otherwise the inspected prefix is lost.
+    for name in ("read", "readline", "readlines", "__iter__", "__next__"):
+        try:
+            setattr(response, name, getattr(replay, name))
+        except Exception:
+            pass
     return prefix or b""
 
 
