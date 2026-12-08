@@ -34,7 +34,10 @@ internal object DroidPyLogStore {
             } ?: "INFO"
             val safeMessage = redact(message).replace('\r', ' ').replace('\n', ' ').take(1200)
             val timestamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
-            val line = "[$timestamp] [$safeLevel] [$safeTag] $safeMessage\n"
+            val internalVersion = runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+            }.getOrDefault(0L)
+            val line = "[$timestamp] [$safeLevel] [$safeTag] [v$internalVersion] $safeMessage\n"
             synchronized(appendLock) {
                 val file = File(context.applicationContext.filesDir, "droidpy_native.log")
                 file.parentFile?.mkdirs()
@@ -123,6 +126,9 @@ internal object DroidPyLogStore {
         return buildString {
             append("DroidPy 診斷日誌\n")
             append("版本：").append(BuildConfig.VERSION_NAME).append('\n')
+            append("內部版本號：").append(runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+            }.getOrDefault(0L)).append('\n')
             append("版本通道：").append(BuildConfig.FLAVOR.uppercase(Locale.ROOT)).append('\n')
             append("Android：").append(Build.VERSION.RELEASE)
                 .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
