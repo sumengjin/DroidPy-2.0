@@ -972,18 +972,33 @@ private fun WorkspaceFoundation(
     var terminalColumns by remember { mutableStateOf(80) }
     var terminalRows by remember { mutableStateOf(24) }
     var isRunning by remember { mutableStateOf(false) }
-    // Reserve the launch synchronously before the asynchronous Python health check.
+    // The run request owns the whole check -> initialize -> execute sequence.
+    // It lives in the workspace composition, not the disposable terminal pane.
     var isRunRequestPending by remember { mutableStateOf(false) }
-    var pendingRunAfterInitialization by remember { mutableStateOf(false) }
+    var isInitializingPython by remember { mutableStateOf(false) }
+    var initializationStartedAtElapsedMs by remember { mutableStateOf(0L) }
+    var initializationElapsedMs by remember { mutableStateOf(0L) }
+    var pythonHealthRefreshKey by remember { mutableStateOf(0) }
     var isPaused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isInitializingPython, initializationStartedAtElapsedMs) {
+        if (!isInitializingPython || initializationStartedAtElapsedMs <= 0L) {
+            initializationElapsedMs = 0L
+            return@LaunchedEffect
+        }
+        while (isInitializingPython) {
+            initializationElapsedMs =
+                (SystemClock.elapsedRealtime() - initializationStartedAtElapsedMs).coerceAtLeast(0L)
+            delay(1000L)
+        }
+    }
 
     var command by remember { mutableStateOf("") }
     var tabletSplitEnabled by remember { mutableStateOf(true) }
     var splitRatio by remember { mutableStateOf(0.58f) }
 
-    // Every .py launch verifies the native interpreter first. If it is missing,
-    // move to the terminal and let the user confirm initialization there; a successful
-    // initialization resumes this exact pending run automatically.
+    // Every run is a single queued operation: save the exact draft, verify the
+    // runtime, initialize if needed, then continue with this same saved snapshot.
     val onRunOrStopScript: () -> Unit = {
         if (isRunning) {
             saveScope.launch {
@@ -999,27 +1014,9 @@ private fun WorkspaceFoundation(
             if (draft == null || !runtimeReady) {
                 terminal += "\nDroidPy Termux 尚未就緒，無法執行。\n"
             } else {
-                // This state update happens in the click callback, before any suspend call.
+                // Reserve synchronously so rapid taps cannot enqueue duplicate runs.
                 isRunRequestPending = true
-                Log.i("DroidPyInit", "Run tapped; checking Python health")
                 saveScope.launch {
-                    val health = runCatching {
-                        termuxRuntimeManager.gateway.pythonHealth()
-                    }.getOrNull()
-                    val hasPython = health?.optBoolean("hasPython") == true
-                    Log.i("DroidPyInit", "Run health check complete hasResponse=${health != null} hasPython=$hasPython")
-                    if (!hasPython) {
-                        pendingRunAfterInitialization = true
-                        showEditor = false
-                        Log.i("DroidPyInit", "Python unavailable; pending run enabled and switching to native terminal")
-                        if (health == null) terminal += "\nDroidPy 無法確認 Python 環境，請在終端機完成初始化後再執行。\n"
-                        isRunRequestPending = false
-                        return@launch
-                    }
-                    isRunning = true
-                    isPaused = false
-                    showEditor = false
-                    terminal += "\nDroidPy ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} 正在執行 ${draft.fileName}…\n"
                     try {
                         val saved = withContext(Dispatchers.IO) {
                             workspaceSession.saveDraft(draft, System.currentTimeMillis())
@@ -1035,6 +1032,40 @@ private fun WorkspaceFoundation(
                         committed.snapshot.files.forEach { file ->
                             staged.put(JSONObject().put("name", file.name).put("content", file.content))
                         }
+
+                        val health = termuxRuntimeManager.gateway.pythonHealth()
+                        if (!health.optBoolean("hasPython")) {
+                            showEditor = false
+                            isInitializingPython = true
+                            initializationStartedAtElapsedMs = SystemClock.elapsedRealtime()
+                            terminal = (terminal +
+                                "\nDroidPy 正在準備執行 ${committed.draft.fileName}。\n" +
+                                "Python 環境尚未就緒，開始自動初始化…\n").takeLast(120000)
+                            Log.i("DroidPyInit", "Run queued; starting bridge-managed Python initialization")
+                            val initExitCode = termuxRuntimeManager.gateway.initializePython { output ->
+                                terminal = (terminal + output).takeLast(120000)
+                            }
+                            if (initExitCode != 0) {
+                                error("Python 初始化失敗（exit code $initExitCode），原腳本尚未執行。")
+                            }
+                            val verifiedHealth = termuxRuntimeManager.gateway.pythonHealth()
+                            if (!verifiedHealth.optBoolean("hasPython")) {
+                                error("初始化指令已結束，但 Python／pip／初始化標記尚未通過健康檢查；原腳本尚未執行。")
+                            }
+                            val version = verifiedHealth.optString("pythonVersion").takeIf { it.isNotBlank() }
+                                ?: "Python"
+                            pythonHealthRefreshKey++
+                            terminal = (terminal +
+                                "\nDroidPy $version 已就緒，現在接續執行 ${committed.draft.fileName}。\n").takeLast(120000)
+                            isInitializingPython = false
+                            initializationStartedAtElapsedMs = 0L
+                        }
+
+                        isRunning = true
+                        isPaused = false
+                        showEditor = false
+                        terminal = (terminal +
+                            "\nDroidPy ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} 正在執行 ${committed.draft.fileName}…\n").takeLast(120000)
                         val exitCode = termuxRuntimeManager.gateway.runPython(
                             committed.draft.fileName,
                             staged,
@@ -1057,10 +1088,15 @@ private fun WorkspaceFoundation(
                             0 -> "程式執行完成"
                             else -> "程式執行失敗（exit code $exitCode）"
                         }
-                        terminal += "\nDroidPy ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} $resultLabel\n"
+                        terminal = (terminal +
+                            "\nDroidPy ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} $resultLabel\n").takeLast(120000)
                     } catch (error: Exception) {
-                        terminal += "\nDroidPy 執行失敗：${error.message ?: error.javaClass.simpleName}\n"
+                        val failureLabel = if (isInitializingPython) "Python 初始化失敗" else "執行失敗"
+                        terminal = (terminal +
+                            "\nDroidPy $failureLabel：${error.message ?: error.javaClass.simpleName}\n").takeLast(120000)
                     } finally {
+                        isInitializingPython = false
+                        initializationStartedAtElapsedMs = 0L
                         isRunning = false
                         isPaused = false
                         isRunRequestPending = false
@@ -1405,13 +1441,25 @@ private fun WorkspaceFoundation(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isPaused) "繼續" else "暫停", color = topNavigationUnselected, maxLines = 1) }
                             }
                         }
+                        if (isInitializingPython) {
+                            val totalSeconds = initializationElapsedMs / 1000L
+                            val elapsedLabel = if (totalSeconds >= 3600L) {
+                                String.format(java.util.Locale.US, "%02d:%02d:%02d", totalSeconds / 3600L, (totalSeconds / 60L) % 60L, totalSeconds % 60L)
+                            } else {
+                                String.format(java.util.Locale.US, "%02d:%02d", totalSeconds / 60L, totalSeconds % 60L)
+                            }
+                            Text("Python 初始化中 · $elapsedLabel",
+                                color = topNavigationAccent,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1)
+                        }
                         TextButton(
-                            enabled = isRunning || source.isNotBlank(),
+                            enabled = isRunning || (!isRunRequestPending && source.isNotBlank()),
                             onClick = onRunOrStopScript,
                             contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
                             colors = ButtonDefaults.textButtonColors(containerColor = Color.Transparent, contentColor = topNavigationUnselected, disabledContainerColor = Color.Transparent)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else "執行", color = topNavigationUnselected, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else if (isInitializingPython) "初始化中" else "執行", color = topNavigationUnselected, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                         }
                     }
                 }
@@ -1482,13 +1530,9 @@ private fun WorkspaceFoundation(
                             showExecutionControls = false,
                             onClearOutput = { terminal = "" },
                             onRequestTerminal = { showEditor = false },
-                            initializePythonOnDemand = pendingRunAfterInitialization,
-                            onPythonInitialized = {
-                                if (pendingRunAfterInitialization) {
-                                    pendingRunAfterInitialization = false
-                                    onRunOrStopScript()
-                                }
-                            },
+                            initializePythonOnDemand = false,
+                            pythonHealthRefreshKey = pythonHealthRefreshKey,
+                            onPythonInitialized = {},
                             modifier = Modifier.fillMaxSize(),
                             onTerminalSizeChanged = { columns, rows ->
                                 terminalColumns = columns.coerceIn(20, 300)
@@ -2564,6 +2608,7 @@ private fun RuntimeTerminalPane(
     onClearOutput: () -> Unit = {},
     onRequestTerminal: () -> Unit = {},
     initializePythonOnDemand: Boolean = false,
+    pythonHealthRefreshKey: Int = 0,
     onPythonInitialized: () -> Unit = {},
     onPythonInitializationCancelled: () -> Unit = {},
     showExecutionControls: Boolean = true,
@@ -2597,6 +2642,7 @@ private fun RuntimeTerminalPane(
             onClearOutput = onClearOutput,
             onRequestTerminal = onRequestTerminal,
             initializePythonOnDemand = initializePythonOnDemand,
+            pythonHealthRefreshKey = pythonHealthRefreshKey,
             onPythonInitialized = onPythonInitialized,
             onPythonInitializationCancelled = onPythonInitializationCancelled,
             showExecutionControls = showExecutionControls,

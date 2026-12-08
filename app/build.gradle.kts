@@ -12,7 +12,7 @@ android {
         applicationId = "org.droidpy.next"
         minSdk = 29
         targetSdk = 35
-        versionCode = 21201
+        versionCode = 21202
         versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -29,14 +29,14 @@ android {
     productFlavors {
         create("stable") {
             dimension = "channel"
-            versionCode = 21201
+            versionCode = 21202
             versionName = "2.0.0"
             buildConfigField("int", "BRIDGE_PORT", "8765")
         }
         create("beta") {
             dimension = "channel"
             applicationIdSuffix = ".beta"
-            versionCode = 21201
+            versionCode = 21202
             versionName = "2.0.0-Beta"
             // Termux executes native binaries from files/usr. Android 10 blocks
             // execve() from an app's writable home directory for targetSdk 29+,

@@ -537,6 +537,7 @@ fun NativeTerminalScreen(
     onClearOutput: () -> Unit = {},
     onRequestTerminal: () -> Unit = {},
     initializePythonOnDemand: Boolean = false,
+    pythonHealthRefreshKey: Int = 0,
     onPythonInitialized: () -> Unit = {},
     onPythonInitializationCancelled: () -> Unit = {},
     onTerminalSizeChanged: (Int, Int) -> Unit = { _, _ -> }
@@ -910,7 +911,7 @@ fun NativeTerminalScreen(
         enforceTransparentTerminalBackground(session)
     }
 
-    LaunchedEffect(session, initializePythonOnDemand) {
+    LaunchedEffect(session, initializePythonOnDemand, pythonHealthRefreshKey) {
         Log.i("DroidPyInit", "Terminal initialization effect started")
         val activeSession = session ?: return@LaunchedEffect
         while (true) {
