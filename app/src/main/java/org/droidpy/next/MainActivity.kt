@@ -831,6 +831,7 @@ private fun WorkspaceFoundation(
     var updaterDownloadState by remember { mutableStateOf(NativeUpdaterDownloadState()) }
     var downloadedApkName by remember { mutableStateOf<String?>(null) }
     var newFileName by remember { mutableStateOf("") }
+    // Keep startup on the editor; recovery prompts are shown only after terminal runtime health checks.
     var showEditor by remember { mutableStateOf(true) }
 
     val openPythonDocumentLauncher = rememberLauncherForActivityResult(
