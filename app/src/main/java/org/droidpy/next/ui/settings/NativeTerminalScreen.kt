@@ -616,12 +616,13 @@ fun NativeTerminalScreen(
     var session by remember(terminalHost) { mutableStateOf<TerminalSession?>(null) }
     // Keep VT protocol/input in Termux; render its transcript with Android's proportional system font.
     var terminalTranscript by remember(terminalHost) { mutableStateOf("") }
-    var terminalStyledTranscript by remember(terminalHost) { mutableStateOf(AnnotatedString("")) }
     var terminalClearGeneration by remember(terminalHost) { mutableStateOf(0) }
     val transcriptScrollState = rememberScrollState()
     val transcriptHorizontalScrollState = rememberScrollState()
+    // PTY output can arrive in rapid bursts. Jump to the newest row instead of
+    // queuing a separate scroll animation for every progress update.
     LaunchedEffect(terminalTranscript) {
-        if (terminalTranscript.isNotEmpty()) transcriptScrollState.animateScrollTo(transcriptScrollState.maxValue)
+        if (terminalTranscript.isNotEmpty()) transcriptScrollState.scrollTo(transcriptScrollState.maxValue)
     }
     var status by remember(terminalHost) { mutableStateOf(readyLabel) }
     var scriptStartedAtMs by remember { mutableStateOf<Long?>(null) }
@@ -743,7 +744,6 @@ fun NativeTerminalScreen(
                         startTerminalActivityTimer()
                     }
                     terminalTranscript = updatedTranscript
-                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
                 }
                 terminalViewRef.value?.onScreenUpdated()
             }
@@ -890,11 +890,21 @@ fun NativeTerminalScreen(
 
     DisposableEffect(terminalHost) {
         val hostId = System.identityHashCode(terminalHost)
+        val enteredAtMs = android.os.SystemClock.elapsedRealtime()
+        val enteredCpuMs = android.os.Process.getElapsedCpuTime()
+        val enteredPssKb = android.os.Debug.getPss()
         terminalHost.logDiagnostic(
             "TerminalLifecycle",
-            "NativeTerminalScreen entered hostId=$hostId"
+            "NativeTerminalScreen entered hostId=$hostId pssKb=$enteredPssKb cpuMs=$enteredCpuMs"
         )
         onDispose {
+            val elapsedMs = android.os.SystemClock.elapsedRealtime() - enteredAtMs
+            val cpuDeltaMs = android.os.Process.getElapsedCpuTime() - enteredCpuMs
+            val currentPssKb = android.os.Debug.getPss()
+            terminalHost.logDiagnostic(
+                "TerminalPerf",
+                "screenLifetimeMs=$elapsedMs processCpuDeltaMs=$cpuDeltaMs pssStartKb=$enteredPssKb pssEndKb=$currentPssKb hostId=$hostId"
+            )
             terminalHost.logDiagnostic(
                 "TerminalLifecycle",
                 "NativeTerminalScreen disposed hostId=$hostId"
@@ -933,7 +943,12 @@ fun NativeTerminalScreen(
                 terminalViewReady = true
                 status = runningLabel
                 try {
+                    val healthStartedAtMs = android.os.SystemClock.elapsedRealtime()
                     val health = runtimeGateway.pythonHealth()
+                    terminalHost.logDiagnostic(
+                        "TerminalPerf",
+                        "pythonHealthProbeMs=${android.os.SystemClock.elapsedRealtime() - healthStartedAtMs} pythonReady=${health.optBoolean("hasPython")}"
+                    )
                     // Python readiness is determined by the interpreter health probe.
                     // The terminal shell PID is a separate lifecycle signal.
                     pythonConnected = health.optBoolean("hasPython")
@@ -1194,10 +1209,8 @@ fun NativeTerminalScreen(
                         val clear = "\u001b[3J\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
                         emulator.append(clear, clear.size)
                         terminalTranscript = emulator.screen.transcriptText.orEmpty()
-                        terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
                     } else {
                         terminalTranscript = ""
-                        terminalStyledTranscript = AnnotatedString("")
                     }
                     if (!isScriptRunning) {
                         displayedScriptDurationMs = null
@@ -1382,7 +1395,6 @@ fun NativeTerminalScreen(
                         enforceTransparentTerminalBackground(attachedSession)
                         attachedSession.getEmulator()?.let { emulator ->
                             terminalTranscript = emulator.screen.transcriptText.orEmpty()
-                            terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
                         }
                         terminalView.onScreenUpdated()
                         terminalViewReady = attachedSession.getPid() > 0
@@ -1429,7 +1441,6 @@ fun NativeTerminalScreen(
                     val bytes = terminalSafeOutput.toByteArray(Charsets.UTF_8)
                     emulator.append(bytes, bytes.size)
                     terminalTranscript = emulator.screen.transcriptText.orEmpty()
-                    terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
                     terminalViewRef.value?.onScreenUpdated()
                 }
                 terminalHost.updateExternalOutputCursor(activeSession, externalOutput)
