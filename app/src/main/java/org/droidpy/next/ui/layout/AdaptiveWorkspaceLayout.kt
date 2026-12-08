@@ -146,37 +146,28 @@ fun DroidPyAdaptiveWorkspace(
                 }
             }
         } else {
-            // Keep both phone panes composed while switching destinations. The terminal
-            // owns a native PTY session; disposing it on every tab change kills the shell
-            // and resets its streamed-output cursor, replaying the cumulative transcript
-            // into a newly created session whenever the user returns to the terminal.
-            // Keep the inactive pane underneath the active one so its session and output
-            // stream remain alive, while hiding it from rendering and accessibility.
+            // Keep both panes at stable composition call sites. Calling terminalContent()
+            // from opposite branches recreates its AndroidView whenever activePane changes,
+            // even though both branches appear to keep the inactive pane composed.
+            // Stable slots retain the native TerminalView/PTY attachment across tab changes.
             Box(Modifier.fillMaxSize()) {
-                if (activePane == DroidPyWorkspacePane.EDITOR) {
-                    Box(
-                        Modifier.fillMaxSize()
-                            .alpha(0f)
-                            .zIndex(0f)
-                            .clearAndSetSemantics {},
-                    ) {
-                        terminalContent()
-                    }
-                    Box(Modifier.fillMaxSize().zIndex(1f)) {
-                        editorContent()
-                    }
-                } else {
-                    Box(
-                        Modifier.fillMaxSize()
-                            .alpha(0f)
-                            .zIndex(0f)
-                            .clearAndSetSemantics {},
-                    ) {
-                        editorContent()
-                    }
-                    Box(Modifier.fillMaxSize().zIndex(1f)) {
-                        terminalContent()
-                    }
+                val terminalActive = activePane == DroidPyWorkspacePane.TERMINAL
+                Box(
+                    Modifier.fillMaxSize()
+                        .alpha(if (terminalActive) 1f else 0f)
+                        .zIndex(if (terminalActive) 1f else 0f)
+                        .then(if (terminalActive) Modifier else Modifier.clearAndSetSemantics {}),
+                ) {
+                    terminalContent()
+                }
+                val editorActive = activePane == DroidPyWorkspacePane.EDITOR
+                Box(
+                    Modifier.fillMaxSize()
+                        .alpha(if (editorActive) 1f else 0f)
+                        .zIndex(if (editorActive) 1f else 0f)
+                        .then(if (editorActive) Modifier else Modifier.clearAndSetSemantics {}),
+                ) {
+                    editorContent()
                 }
             }
         }
