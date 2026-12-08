@@ -659,8 +659,12 @@ fun NativeTerminalScreen(
     var showLogsDialog by remember { mutableStateOf(false) }
     var pythonInitializeBusy by remember(session) { mutableStateOf(false) }
     var showBackupRestoreDialog by remember { mutableStateOf(false) }
+    var showDeleteBackupConfirm by remember { mutableStateOf(false) }
     var backupRestoreDescription by remember { mutableStateOf("") }
     var backupRestoreBusy by remember { mutableStateOf(false) }
+    val backupPromptPreferences = remember(context) {
+        context.getSharedPreferences("droidpy_package_backup_prompt", Context.MODE_PRIVATE)
+    }
     // Package restoration is a terminal operation rather than a user Python
     // script, but it participates in both existing elapsed-time systems.
     // The terminal-command clock is closed explicitly when the streamed restore ends.
@@ -954,7 +958,9 @@ fun NativeTerminalScreen(
                             (!pipComplete && backedPip > 0) ||
                             (!pkgComplete && backedPkg > 0)
                         )
-                        if (shouldPrompt) {
+                        if (shouldPrompt && !backupPromptPreferences.getBoolean("prompted", false)) {
+                            // Persist before display so pane disposal/re-entry cannot reopen it.
+                            backupPromptPreferences.edit().putBoolean("prompted", true).apply()
                             backupRestoreDescription = buildString {
                                 append("偵測到先前自動備份的套件。")
                                 if (missingPip > 0) append("\n缺少 Python／pip 套件：").append(missingPip).append(" 項")
@@ -1557,6 +1563,7 @@ fun NativeTerminalScreen(
                     onClick = {
                         // Close the prompt immediately and run the restore as a live
                         // terminal operation instead of keeping progress hidden in a dialog.
+                        onRequestTerminal()
                         showBackupRestoreDialog = false
                         backupRestoreBusy = true
                         backupRestoreResult = ""
@@ -1604,6 +1611,7 @@ fun NativeTerminalScreen(
                                             }
                                             appendRestoreOutput("DroidPy $message\r\n")
                                         } else {
+                                            runtimeGateway.savePackageBackup()
                                             appendRestoreOutput("DroidPy 套件備份恢復完成。\r\n")
                                             onPythonInitialized()
                                         }
@@ -1627,14 +1635,45 @@ fun NativeTerminalScreen(
                 ) { Text("立即恢復") }
             },
             dismissButton = {
-                TextButton(
-                    enabled = !backupRestoreBusy,
-                    onClick = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled = !backupRestoreBusy, onClick = { showDeleteBackupConfirm = true }) {
+                        Text("刪除上次備份")
+                    }
+                    TextButton(enabled = !backupRestoreBusy, onClick = {
                         showBackupRestoreDialog = false
                         onPythonInitialized()
-                    }
-                ) { Text("稍後") }
+                    }) { Text("稍後") }
+                }
             }
+        )
+    }
+
+    if (showDeleteBackupConfirm) {
+        AlertDialog(
+            containerColor = settingsContainerColor(),
+            onDismissRequest = { if (!backupRestoreBusy) showDeleteBackupConfirm = false },
+            title = { Text("刪除上次套件備份？") },
+            text = { Text("只會刪除套件清單備份，不會刪除目前已安裝的套件或專案檔案。刪除後無法再用這份清單恢復套件。") },
+            confirmButton = {
+                TextButton(enabled = !backupRestoreBusy, onClick = {
+                    if (!backupRestoreBusy) {
+                        backupRestoreBusy = true
+                        scope.launch {
+                            try {
+                                runtimeGateway.post("/backup/delete")
+                                showDeleteBackupConfirm = false
+                                showBackupRestoreDialog = false
+                                onPythonInitialized()
+                            } catch (error: Exception) {
+                                backupRestoreResult = "刪除備份失敗：" + (error.message ?: error.javaClass.simpleName)
+                                showDeleteBackupConfirm = false
+                                showBackupRestoreDialog = true
+                            } finally { backupRestoreBusy = false }
+                        }
+                    }
+                }) { Text("確認刪除") }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteBackupConfirm = false }) { Text("取消") } }
         )
     }
 

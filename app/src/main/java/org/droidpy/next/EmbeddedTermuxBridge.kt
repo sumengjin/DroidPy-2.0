@@ -2773,6 +2773,17 @@ def clipboard_set(text):
                     )
                 }
 
+                method == "POST" && path == "/backup/delete" -> {
+                    val privateDeleted = !manifestFile.exists() || manifestFile.delete()
+                    val sharedBackup = File(Environment.getExternalStorageDirectory(), "DroidPy/.droidpy_backup/packages_manifest.json")
+                    val sharedDeleted = !sharedBackup.exists() || sharedBackup.delete()
+                    val deleted = privateDeleted && sharedDeleted
+                    appendNativeLog("Package", "Package backup delete requested private=$privateDeleted shared=$sharedDeleted")
+                    writeJson(out, if (deleted) 200 else 500, JSONObject()
+                        .put("ok", deleted)
+                        .put("error", if (deleted) "" else "無法完整刪除套件備份檔"))
+                }
+
                 method == "POST" && path == "/backup/restore" -> {
                     val manifest = readBackupManifest()
                     if (manifest == null) {
@@ -4049,7 +4060,8 @@ def clipboard_set(text):
             }
         }
         if (code == 0 && isPkgOrPip) {
-            val isUninstall = Regex("""(uninstall|remove|purge)""", RegexOption.IGNORE_CASE).containsMatchIn(normalizedCommand)
+            val isUninstall = Regex("""(^|[;&|]\s*|\s)(uninstall|remove|purge)(\s|$)""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(normalizedCommand)
             savePackageBackupSnapshot(forceShrink = isUninstall)
         }
         return JSONObject()
@@ -4554,7 +4566,8 @@ def clipboard_set(text):
         val elapsed = System.currentTimeMillis() - t0
         appendNativeLog("Exec", "Stream shell finished: exitCode=$code, durationMs=$elapsed")
         if (code == 0 && isPkgOrPip) {
-            val isUninstall = command.contains("uninstall") || command.contains("remove") || command.contains("purge")
+            val isUninstall = Regex("""(^|[;&|]\s*|\s)(uninstall|remove|purge)(\s|$)""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(command)
             savePackageBackupSnapshot(forceShrink = isUninstall)
         }
         if (code != 0 && code != -1) {

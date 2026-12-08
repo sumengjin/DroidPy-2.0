@@ -833,48 +833,6 @@ private fun WorkspaceFoundation(
     var newFileName by remember { mutableStateOf("") }
     var showEditor by remember { mutableStateOf(true) }
 
-    // After Android's Clear storage action, the only surviving package snapshot is
-    // the shared-storage backup. Open the native terminal once so its recovery
-    // dialog can offer restoration before the user has to run a Python script.
-    LaunchedEffect(runtimeReady, storageRefreshKey) {
-        if (!runtimeReady) return@LaunchedEffect
-        var backup: JSONObject? = null
-        var lastFailure: Exception? = null
-        repeat(5) { attempt ->
-            if (backup == null) {
-                try {
-                    backup = termuxRuntimeManager.gateway.packageBackupStatus()
-                } catch (error: Exception) {
-                    lastFailure = error
-                    if (attempt < 4) delay(500L)
-                }
-            }
-        }
-        val status = backup
-        if (status == null) {
-            Log.w("DroidPyInit", "Startup package-backup check skipped: ${lastFailure?.message}")
-            return@LaunchedEffect
-        }
-        try {
-            val backup = status
-            val missingPip = backup.optJSONArray("missingPipPackages")?.length() ?: 0
-            val missingPkg = backup.optJSONArray("missingPkgPackages")?.length() ?: 0
-            val backedPip = backup.optJSONArray("pipPackages")?.length() ?: 0
-            val backedPkg = backup.optJSONArray("pkgPackages")?.length() ?: 0
-            val pipComplete = backup.optBoolean("pipInventoryComplete")
-            val pkgComplete = backup.optBoolean("pkgInventoryComplete")
-            val hasRestoreCandidate = backup.optBoolean("hasBackup") &&
-                backup.optBoolean("durableBackupAvailable") && (
-                    (pipComplete && missingPip > 0) ||
-                    (pkgComplete && missingPkg > 0) ||
-                    (!pipComplete && backedPip > 0) ||
-                    (!pkgComplete && backedPkg > 0)
-                )
-            if (hasRestoreCandidate) showEditor = false
-        } catch (error: Exception) {
-            Log.w("DroidPyInit", "Startup package-backup check skipped: ${error.message}")
-        }
-    }
     val openPythonDocumentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
