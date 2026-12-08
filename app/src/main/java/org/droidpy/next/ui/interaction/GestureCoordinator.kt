@@ -27,6 +27,10 @@ object GesturePolicy {
     fun canStartWorkspaceNavigation(startX: Float, containerWidth: Float, edgeWidthPx: Float): Boolean =
         containerWidth > edgeWidthPx * 2f &&
             !isSystemBackEdge(startX, containerWidth, edgeWidthPx)
+
+    /** Phones use the bottom navigation bar; workspace swipe navigation is reserved for wide layouts. */
+    fun allowsWorkspaceNavigationSwipe(isWide: Boolean, useLandscapeSplit: Boolean): Boolean =
+        isWide && !useLandscapeSplit
     const val MINIMUM_TOUCH_TARGET_DP = 48
 }
 

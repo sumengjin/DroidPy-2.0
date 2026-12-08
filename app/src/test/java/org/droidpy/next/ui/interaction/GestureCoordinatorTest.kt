@@ -41,6 +41,14 @@ class GestureCoordinatorTest {
     }
 
     @Test
+    fun phoneWorkspaceNavigationIsControlledOnlyByBottomNavigation() {
+        assertFalse(GesturePolicy.allowsWorkspaceNavigationSwipe(isWide = false, useLandscapeSplit = false))
+        assertFalse(GesturePolicy.allowsWorkspaceNavigationSwipe(isWide = false, useLandscapeSplit = true))
+        assertTrue(GesturePolicy.allowsWorkspaceNavigationSwipe(isWide = true, useLandscapeSplit = false))
+        assertFalse(GesturePolicy.allowsWorkspaceNavigationSwipe(isWide = true, useLandscapeSplit = true))
+    }
+
+    @Test
     fun gestureAxisLocksOnlyAfterSharedSlop() {
         assertEquals(GestureAxis.UNDETERMINED, resolveGestureAxis(6f, 5f, 10f))
         assertEquals(GestureAxis.HORIZONTAL, resolveGestureAxis(14f, 4f, 10f))

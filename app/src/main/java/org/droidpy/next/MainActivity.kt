@@ -1286,7 +1286,7 @@ private fun WorkspaceFoundation(
                         navigationDragDistance = 0f
                         navigationDragHandled = false
                         navigationDragOwned = GesturePolicy.canStartWorkspaceNavigation(start.x, size.width.toFloat(), systemBackEdgeWidthPx) &&
-                            !useLandscapeSplit &&
+                            GesturePolicy.allowsWorkspaceNavigationSwipe(isWide, useLandscapeSplit) &&
                             gestureCoordinator.tryAcquire(GestureOwner.WORKSPACE_NAVIGATION)
                     },
                     onHorizontalDrag = { change, delta ->
@@ -2284,11 +2284,6 @@ private fun EditorPane(
 
             override fun hide() = systemTextToolbar.hide()
         }
-    }
-    val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
-    val imeVisible = imeBottomPx > 0
-    LaunchedEffect(imeVisible, imeBottomPx) {
-        Log.d("DroidPyEditorInput", "IME visible=$imeVisible bottomPx=$imeBottomPx")
     }
     var showSymbolPanel by remember { mutableStateOf(false) }
     var editorValue by remember {
