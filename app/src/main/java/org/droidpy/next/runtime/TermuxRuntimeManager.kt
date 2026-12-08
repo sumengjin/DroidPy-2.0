@@ -21,16 +21,18 @@ class TermuxRuntimeManager(context: Context) {
     /** Single UI-facing entry point for native runtime operations. */
     val gateway: RuntimeGateway by lazy { BridgeRuntimeGateway(endpoint, token) }
     /** Hide the concrete bridge while exposing the active terminal session host. */
-    val terminalHost: NativeTerminalHost
-        get() {
-            val active = synchronized(TermuxRuntimeManager::class.java) { retainedBridge }
-                ?: error("Native runtime is not started")
-            return synchronized(TermuxRuntimeManager::class.java) {
-                retainedTerminalHost ?: BridgeNativeTerminalHost(active).also {
-                    retainedTerminalHost = it
-                }
+    /** Return null while startup has not yet retained the bridge; UI composition must remain safe. */
+    fun terminalHostOrNull(): NativeTerminalHost? =
+        synchronized(TermuxRuntimeManager::class.java) {
+            val active = retainedBridge ?: return@synchronized null
+            retainedTerminalHost ?: BridgeNativeTerminalHost(active).also {
+                retainedTerminalHost = it
             }
         }
+
+    /** Strict accessor for non-UI callers that require an already-started runtime. */
+    val terminalHost: NativeTerminalHost
+        get() = terminalHostOrNull() ?: error("Native runtime is not started")
 
     fun initializeAndStart() {
         preparePrefix()

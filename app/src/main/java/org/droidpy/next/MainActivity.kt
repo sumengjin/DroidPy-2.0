@@ -1416,18 +1416,28 @@ private fun WorkspaceFoundation(
                     }
                 }
 
-                DisposableEffect(showEditor, runtimeReady, termuxRuntimeManager.terminalHost) {
-                    val host = termuxRuntimeManager.terminalHost
+                val lifecycleTerminalHost = if (runtimeReady) {
+                    termuxRuntimeManager.terminalHostOrNull()
+                } else {
+                    null
+                }
+                DisposableEffect(showEditor, runtimeReady, lifecycleTerminalHost) {
+                    val host = lifecycleTerminalHost
                     val pane = if (showEditor) "EDITOR" else "TERMINAL"
-                    val hostId = System.identityHashCode(host)
-                    host.logDiagnostic(
+                    if (runtimeReady && host == null) {
+                        android.util.Log.w(
+                            "DroidPyRuntime",
+                            "Workspace lifecycle observer skipped: runtime is marked ready but terminal host is unavailable"
+                        )
+                    }
+                    host?.logDiagnostic(
                         "WorkspaceLifecycle",
-                        "Workspace pane entered pane=$pane runtimeReady=$runtimeReady hostId=$hostId"
+                        "Workspace pane entered pane=$pane runtimeReady=$runtimeReady hostId=${System.identityHashCode(host)}"
                     )
                     onDispose {
-                        host.logDiagnostic(
+                        host?.logDiagnostic(
                             "WorkspaceLifecycle",
-                            "Workspace pane observer disposed pane=$pane hostId=$hostId"
+                            "Workspace pane observer disposed pane=$pane hostId=${System.identityHashCode(host)}"
                         )
                     }
                 }
@@ -2559,21 +2569,22 @@ private fun RuntimeTerminalPane(
     showExecutionControls: Boolean = true,
     onTerminalSizeChanged: (Int, Int) -> Unit = { _, _ -> }
 ) {
-    if (!runtimeReady) {
+    val terminalHost = if (runtimeReady) runtimeManager.terminalHostOrNull() else null
+    if (!runtimeReady || terminalHost == null) {
         Box(
             modifier = modifier
                 .background(Color.Transparent),
             contentAlignment = Alignment.Center
         ) {
             Text(
-                runtimeStatus,
+                if (runtimeReady) "正在重新連接原生終端…" else runtimeStatus,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
                 style = MaterialTheme.typography.bodySmall
             )
         }
     } else {
         NativeTerminalScreen(
-            terminalHost = runtimeManager.terminalHost,
+            terminalHost = terminalHost,
             runtimeGateway = runtimeManager.gateway,
             externalOutput = externalOutput,
             locale = "zh-TW",
