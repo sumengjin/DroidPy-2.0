@@ -329,7 +329,11 @@ def _urllib_response_decision(response):
     view.content = body
     view.encoding = "utf-8"
     view.history = ()
-    return _classify(view, inspect_body=should_inspect)
+    decision = _classify(view, inspect_body=should_inspect)
+    if should_inspect and not decision:
+        _diagnostic("response_not_challenge", host=_host(url), status=status,
+                    reason="no_login_or_challenge_marker", adapter="urllib")
+    return decision
 
 
 def _copy_urllib_request_with_browser_state(request):
@@ -510,8 +514,20 @@ def _install_requests():
         method = str(getattr(request, "method", "GET") or "GET").upper()
         if method not in ("GET", "HEAD", "OPTIONS"):
             return response
-        decision = _classify(response, inspect_body=not bool(kwargs.get("stream", False)))
+        streaming = bool(kwargs.get("stream", False))
+        decision = _classify(response, inspect_body=not streaming)
         if not decision:
+            content_type = str(getattr(response, "headers", {}).get("Content-Type", "") or "").lower()
+            if not streaming and ("text/html" in content_type or "application/xhtml+xml" in content_type):
+                _diagnostic("response_not_challenge",
+                            host=_host(str(getattr(response, "url", "") or "")),
+                            method=method, status=getattr(response, "status_code", 0),
+                            reason="no_login_or_challenge_marker", adapter="requests")
+            elif streaming:
+                _diagnostic("response_body_not_inspected",
+                            host=_host(str(getattr(response, "url", "") or "")),
+                            method=method, status=getattr(response, "status_code", 0),
+                            reason="streaming_response_preserved", adapter="requests")
             return response
         _diagnostic("challenge_detected", host=_host(str(getattr(response, "url", "") or "")),
                     method=method, status=getattr(response, "status_code", 0),

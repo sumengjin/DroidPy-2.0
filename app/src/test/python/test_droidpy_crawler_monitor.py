@@ -272,6 +272,33 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             monitor._BROWSER_SESSIONS.pop(host, None)
 
 
+    def test_urllib_public_html_response_is_diagnosed_as_non_challenge(self):
+        headers = Message()
+        headers["Content-Type"] = "text/html; charset=utf-8"
+        body = b"<html><title>Public homepage</title><body>Welcome</body></html>"
+        response_obj = urllib.response.addinfourl(io.BytesIO(body), headers, "https://example.test/")
+        response_obj.code = 200
+        response_obj.url = "https://example.test/"
+        with mock.patch.object(monitor, "_diagnostic") as diagnostic:
+            self.assertIsNone(monitor._urllib_response_decision(response_obj))
+        diagnostic.assert_called_once_with(
+            "response_not_challenge", host="example.test", status=200,
+            reason="no_login_or_challenge_marker", adapter="urllib"
+        )
+        self.assertEqual(response_obj.read(), body)
+
+    def test_urllib_challenge_response_does_not_emit_non_challenge_diagnostic(self):
+        headers = Message()
+        headers["Content-Type"] = "text/html; charset=utf-8"
+        response_obj = urllib.response.addinfourl(
+            io.BytesIO(b"<html>Verify you are human</html>"), headers, "https://example.test/"
+        )
+        response_obj.code = 403
+        response_obj.url = "https://example.test/"
+        with mock.patch.object(monitor, "_diagnostic") as diagnostic:
+            self.assertIn("人機驗證", monitor._urllib_response_decision(response_obj))
+        diagnostic.assert_not_called()
+
     def test_urllib_response_prefix_is_replayed_without_losing_body(self):
         headers = Message()
         headers["Content-Type"] = "text/html; charset=utf-8"
