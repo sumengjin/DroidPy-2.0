@@ -130,6 +130,35 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         ))
         self.assertIn("人機驗證", result)
 
+    def test_browser_storage_is_available_to_original_script_after_handoff(self):
+        host = "example.test"
+        monitor._BROWSER_SESSIONS[host] = {
+            "cookies": {"session_id": "fresh"},
+            "user_agent": "DroidPy Browser UA",
+            "origin": "https://example.test",
+            "local_storage": {"access_token": "secret-token"},
+            "session_storage": {"csrf": "csrf-value"},
+        }
+        try:
+            self.assertEqual(
+                monitor.browser_storage("https://example.test/data", "local"),
+                {"access_token": "secret-token"},
+            )
+            self.assertEqual(
+                monitor.browser_storage("https://example.test/data", "session"),
+                {"csrf": "csrf-value"},
+            )
+            state = monitor.browser_session("https://example.test/data")
+            self.assertEqual(state["origin"], "https://example.test")
+            self.assertEqual(state["cookies"]["session_id"], "fresh")
+            self.assertEqual(monitor.browser_session("https://other.test/"), {})
+        finally:
+            monitor._BROWSER_SESSIONS.pop(host, None)
+
+    def test_browser_storage_rejects_unknown_area(self):
+        with self.assertRaises(ValueError):
+            monitor.browser_storage("https://example.test/", "indexeddb")
+
     def test_browser_session_is_reused_by_new_requests_sessions(self):
         class CookieJar:
             def __init__(self):

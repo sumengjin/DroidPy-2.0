@@ -17,8 +17,6 @@ _BRIDGE = os.environ.get("DROIDPY_BRIDGE_URL", "").rstrip("/")
 _TOKEN = os.environ.get("DROIDPY_BRIDGE_TOKEN", "")
 _INSTALLED = False
 _LOCAL = threading.local()
-_LAST_PROMPT = {}
-_PROMPT_LOCK = threading.Lock()
 _SESSION_LOCK = threading.RLock()
 _BROWSER_SESSIONS = {}
 _INTERVENTION_LOCK = threading.Lock()
@@ -82,11 +80,6 @@ def _request_browser_session(url, reason, status):
     if not _BRIDGE or not _TOKEN:
         return None
     host = _host(url)
-    now = time.monotonic()
-    with _PROMPT_LOCK:
-        if now - _LAST_PROMPT.get(host, 0.0) < 45.0:
-            return None
-        _LAST_PROMPT[host] = now
     payload = json.dumps({
         "url": url, "host": host, "reason": reason, "status": int(status or 0)
     }).encode("utf-8")
@@ -101,6 +94,33 @@ def _request_browser_session(url, reason, status):
             return result if isinstance(result, dict) else None
     except Exception:
         return None
+
+
+def browser_session(url):
+    """Return a copy of the latest browser state captured for this URL's host.
+
+    The result may contain authentication material. Do not print it or include it
+    in diagnostics. Storage values are exposed for site-specific crawler adapters.
+    """
+    host = _host(url)
+    if not host:
+        return {}
+    with _SESSION_LOCK:
+        state = _BROWSER_SESSIONS.get(host) or {}
+        return {
+            "cookies": dict(state.get("cookies") or {}),
+            "user_agent": state.get("user_agent"),
+            "origin": state.get("origin"),
+            "local_storage": dict(state.get("local_storage") or {}),
+            "session_storage": dict(state.get("session_storage") or {}),
+        }
+
+
+def browser_storage(url, area="local"):
+    """Return localStorage or sessionStorage captured from the manual browser."""
+    if area not in ("local", "session"):
+        raise ValueError("area must be 'local' or 'session'")
+    return browser_session(url).get(area + "_storage", {})
 
 
 def _apply_browser_state(session, request, create_cookie):
@@ -174,9 +194,15 @@ def _install_requests():
                     user_agent = headers.get("User-Agent") if isinstance(headers, dict) else None
                     if host:
                         with _SESSION_LOCK:
+                            local_storage = session_data.get("local_storage") or {}
+                            session_storage = session_data.get("session_storage") or {}
                             _BROWSER_SESSIONS[host] = {
                                 "cookies": dict(cookies) if isinstance(cookies, dict) else {},
                                 "user_agent": str(user_agent) if user_agent else None,
+                                "origin": str(session_data.get("origin") or ""),
+                                "local_storage": dict(local_storage) if isinstance(local_storage, dict) else {},
+                                "session_storage": dict(session_storage) if isinstance(session_storage, dict) else {},
+                                "updated_at": time.monotonic(),
                             }
             finally:
                 _LOCAL.inside = False

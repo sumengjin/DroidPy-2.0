@@ -62,6 +62,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -247,16 +248,19 @@ fun NativeCrawlerBrowserScreen(
                         val current = activeWebView()
                         val target = current?.url ?: address
                         val parsed = Uri.parse(target)
-                        if ((!parsed.scheme.equals("http", true) && !parsed.scheme.equals("https", true)) ||
+                        if (current == null ||
+                            (!parsed.scheme.equals("http", true) && !parsed.scheme.equals("https", true)) ||
                             parsed.host.isNullOrBlank()
                         ) {
                             message = "請先開啟要登入的網站。"
                         } else {
+                            captureBusy = true
+                            message = "正在擷取 Cookie 與網頁工作階段…"
                             try {
                                 CookieManager.getInstance().flush()
                                 val rawCookie = CookieManager.getInstance().getCookie(target).orEmpty()
                                 val cookieMap = JSONObject()
-                                var count = 0
+                                var cookieCount = 0
                                 rawCookie.split(";").forEach { part ->
                                     val item = part.trim()
                                     val equalsAt = item.indexOf('=')
@@ -265,52 +269,102 @@ fun NativeCrawlerBrowserScreen(
                                         val value = item.substring(equalsAt + 1).trim()
                                         if (key.isNotEmpty()) {
                                             cookieMap.put(key, value)
-                                            count++
+                                            cookieCount++
                                         }
                                     }
                                 }
-                                if (count == 0) {
-                                    message = "目前沒有可擷取的 Cookie；請確認已登入並停留在登入後頁面。"
-                                    logBrowser("WARN", "Cookie capture found no cookies host=${parsed.host}")
-                                } else {
-                                    val userAgent = current?.settings?.userAgentString ?: MOBILE_CRAWLER_UA
-                                    val session = JSONObject()
-                                        .put("url", target)
-                                        .put("headers", JSONObject().put("User-Agent", userAgent))
-                                        .put("cookies", cookieMap)
-                                        .put("cookie_header", rawCookie)
-                                    captureBusy = true
-                                    message = "正在保存登入工作階段…"
-                                    scope.launch {
+                                val storageScript = """
+                                    (function() {
+                                      function readStorage(store) {
+                                        var result = {};
+                                        var total = 0;
                                         try {
-                                            withContext(Dispatchers.IO) {
-                                                workspaceDir.mkdirs()
-                                                val destination = File(workspaceDir, "cookies.json")
-                                                val temporary = File(workspaceDir, ".cookies.json.tmp")
-                                                temporary.writeText(session.toString(2), Charsets.UTF_8)
-                                                if (destination.exists() && !destination.delete()) {
-                                                    error("無法替換舊的 cookies.json")
-                                                }
-                                                if (!temporary.renameTo(destination)) {
-                                                    temporary.copyTo(destination, overwrite = true)
-                                                    temporary.delete()
+                                          for (var i = 0; i < store.length; i++) {
+                                            var key = store.key(i);
+                                            if (!key) continue;
+                                            var value = store.getItem(key) || "";
+                                            var size = key.length + value.length;
+                                            if (total + size > 524288) continue;
+                                            result[key] = value;
+                                            total += size;
+                                          }
+                                        } catch (ignored) {}
+                                        return result;
+                                      }
+                                      try {
+                                        return JSON.stringify({
+                                          origin: location.origin,
+                                          local_storage: readStorage(window.localStorage),
+                                          session_storage: readStorage(window.sessionStorage)
+                                        });
+                                      } catch (ignored) {
+                                        return JSON.stringify({
+                                          origin: location.origin,
+                                          local_storage: {},
+                                          session_storage: {}
+                                        });
+                                      }
+                                    })()
+                                """.trimIndent()
+                                current.evaluateJavascript(storageScript) { encoded ->
+                                    try {
+                                        val storageSnapshot = runCatching {
+                                            JSONObject(JSONArray("[$encoded]").getString(0))
+                                        }.getOrDefault(JSONObject())
+                                        val localStorage = storageSnapshot.optJSONObject("local_storage") ?: JSONObject()
+                                        val sessionStorage = storageSnapshot.optJSONObject("session_storage") ?: JSONObject()
+                                        val storageCount = localStorage.length() + sessionStorage.length()
+                                        if (cookieCount == 0 && storageCount == 0) {
+                                            message = "目前沒有可擷取的登入工作階段；請確認已完成登入。"
+                                            logBrowser("WARN", "Session capture found no cookies or web storage host=" + parsed.host)
+                                            captureBusy = false
+                                        } else {
+                                            val userAgent = current.settings.userAgentString ?: MOBILE_CRAWLER_UA
+                                            val session = JSONObject()
+                                                .put("url", target)
+                                                .put("origin", storageSnapshot.optString("origin", parsed.scheme + "://" + parsed.host))
+                                                .put("headers", JSONObject().put("User-Agent", userAgent))
+                                                .put("cookies", cookieMap)
+                                                .put("cookie_header", rawCookie)
+                                                .put("local_storage", localStorage)
+                                                .put("session_storage", sessionStorage)
+                                            message = "已擷取 " + cookieCount + " 筆 Cookie、" + storageCount + " 項網頁儲存資料，正在交接…"
+                                            scope.launch {
+                                                try {
+                                                    withContext(Dispatchers.IO) {
+                                                        workspaceDir.mkdirs()
+                                                        val destination = File(workspaceDir, "cookies.json")
+                                                        val temporary = File(workspaceDir, ".cookies.json.tmp")
+                                                        temporary.writeText(session.toString(2), Charsets.UTF_8)
+                                                        if (destination.exists() && !destination.delete()) {
+                                                            error("無法替換舊的 cookies.json")
+                                                        }
+                                                        if (!temporary.renameTo(destination)) {
+                                                            temporary.copyTo(destination, overwrite = true)
+                                                            temporary.delete()
+                                                        }
+                                                    }
+                                                    logBrowser(message = "Browser session exported cookies=" + cookieCount + " localStorage=" + localStorage.length() + " sessionStorage=" + sessionStorage.length() + " host=" + parsed.host)
+                                                    val handedOff = onCookiesCaptured(cookieCount, parsed.host.orEmpty(), session)
+                                                    if (handedOff) onClose()
+                                                    else message = "工作階段尚未交接成功；請保持此頁面，稍後重試。"
+                                                } catch (error: Exception) {
+                                                    message = "工作階段保存失敗：" + (error.message ?: error.javaClass.simpleName)
+                                                    logBrowser("ERROR", "Browser session export failed type=" + error.javaClass.simpleName)
+                                                } finally {
+                                                    captureBusy = false
                                                 }
                                             }
-                                            message = "已保存 $count 筆 Cookie，工作階段已就緒。"
-                                            logBrowser(message = "Cookie session exported count=$count host=${parsed.host}")
-                                            val handedOff = onCookiesCaptured(count, parsed.host.orEmpty(), session)
-                                            if (handedOff) onClose()
-                                            else message = "工作階段尚未交接成功；請保持此頁面，稍後重試。"
-                                        } catch (error: Exception) {
-                                            message = "Cookie 保存失敗：${error.message ?: error.javaClass.simpleName}"
-                                            logBrowser("ERROR", "Cookie session export failed type=${error.javaClass.simpleName}")
-                                        } finally {
-                                            captureBusy = false
                                         }
+                                    } catch (error: Exception) {
+                                        message = "網頁儲存資料擷取失敗：" + (error.message ?: error.javaClass.simpleName)
+                                        logBrowser("ERROR", "Web storage capture failed type=" + error.javaClass.simpleName)
+                                        captureBusy = false
                                     }
                                 }
                             } catch (error: Exception) {
-                                message = "Cookie 擷取失敗：${error.message ?: error.javaClass.simpleName}"
+                                message = "工作階段擷取失敗：" + (error.message ?: error.javaClass.simpleName)
+                                captureBusy = false
                             }
                         }
                     },
