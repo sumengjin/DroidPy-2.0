@@ -1,6 +1,7 @@
 package org.droidpy.next
 
 import android.os.Bundle
+import android.view.ViewTreeObserver
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -8,6 +9,8 @@ import android.os.SystemClock
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -93,6 +96,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.LifecycleEventObserver
@@ -157,6 +161,16 @@ import java.net.URL
 import kotlinx.coroutines.delay
 
 
+
+private fun traceEditorInput(context: Context, event: String, details: String = "") {
+    val elapsed = SystemClock.elapsedRealtime()
+    DroidPyLogStore.append(
+        context,
+        "EditorInput",
+        "INFO",
+        "event=$event elapsedRealtimeMs=$elapsed ${details.take(900)}"
+    )
+}
 
 private fun hasDroidPySharedStorageAccess(context: Context): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
@@ -2258,11 +2272,46 @@ private fun EditorPane(
 ) {
     val focusRequester = remember { FocusRequester() }
     val editorCodeFontFamily = DroidPyTypography.codeFamily
+    val editorContext = LocalContext.current
+    val editorView = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val systemTextToolbar = LocalTextToolbar.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var pendingKeyboardHide by remember { mutableStateOf<Runnable?>(null) }
-    val keyboardPreservingTextToolbar = remember(systemTextToolbar, keyboardController, mainHandler) {
+
+    // Capture actual Android IME insets independently from Compose focus callbacks.
+    // These events are written into the exported DroidPy native diagnostic log.
+    DisposableEffect(editorView, editorContext) {
+        val root = editorView.rootView
+        var lastImeSignature: String? = null
+        val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+            val insets = ViewCompat.getRootWindowInsets(editorView)
+            val imeVisible = insets?.isVisible(WindowInsetsCompat.Type.ime()) ?: false
+            val imeBottom = insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: -1
+            val barsBottom = insets?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: -1
+            val visibleFrame = android.graphics.Rect()
+            root.getWindowVisibleDisplayFrame(visibleFrame)
+            val signature = "visible=$imeVisible imeBottomPx=$imeBottom systemBarsBottomPx=$barsBottom rootHeightPx=${root.height} visibleFrameBottomPx=${visibleFrame.bottom}"
+            if (signature != lastImeSignature) {
+                lastImeSignature = signature
+                traceEditorInput(editorContext, "ime_insets_changed", signature)
+            }
+        }
+        traceEditorInput(
+            editorContext,
+            "ime_monitor_attached",
+            "viewAttached=${editorView.isAttachedToWindow} rootHeightPx=${root.height}"
+        )
+        root.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+        onDispose {
+            if (root.viewTreeObserver.isAlive) {
+                root.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+            }
+            traceEditorInput(editorContext, "ime_monitor_detached")
+        }
+    }
+
+    val keyboardPreservingTextToolbar = remember(systemTextToolbar, keyboardController, mainHandler, editorContext) {
         object : TextToolbar {
             override val status get() = systemTextToolbar.status
 
@@ -2273,9 +2322,11 @@ private fun EditorPane(
                 onCutRequested: (() -> Unit)?,
                 onSelectAllRequested: (() -> Unit)?
             ) {
-                // TextField may request the IME after the long-press callback. Hiding it
-                // synchronously races that request, so present the selection menu first
-                // and hide the IME shortly afterwards.
+                traceEditorInput(
+                    editorContext,
+                    "text_toolbar_show_requested",
+                    "status=${systemTextToolbar.status} rect=${rect.left},${rect.top},${rect.right},${rect.bottom} copy=${onCopyRequested != null} paste=${onPasteRequested != null} cut=${onCutRequested != null} selectAll=${onSelectAllRequested != null}"
+                )
                 systemTextToolbar.showMenu(
                     rect,
                     onCopyRequested,
@@ -2285,16 +2336,19 @@ private fun EditorPane(
                 )
                 pendingKeyboardHide?.let { mainHandler.removeCallbacks(it) }
                 val hideIme = Runnable {
-                    Log.i("DroidPyEditorInput", "selection toolbar: hide IME after long-press")
+                    traceEditorInput(editorContext, "deferred_ime_hide_execute", "delayMs=140")
                     keyboardController?.hide()
                     pendingKeyboardHide = null
                 }
                 pendingKeyboardHide = hideIme
                 mainHandler.postDelayed(hideIme, 140L)
-                Log.i("DroidPyEditorInput", "selection toolbar shown; deferred IME hide scheduled")
+                traceEditorInput(editorContext, "deferred_ime_hide_scheduled", "delayMs=140")
             }
 
-            override fun hide() = systemTextToolbar.hide()
+            override fun hide() {
+                traceEditorInput(editorContext, "text_toolbar_hide_requested", "status=${systemTextToolbar.status}")
+                systemTextToolbar.hide()
+            }
         }
     }
     var showSymbolPanel by remember { mutableStateOf(false) }
@@ -2331,6 +2385,13 @@ private fun EditorPane(
     var useRegex by remember { mutableStateOf(false) }
     var wholeWord by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf("") }
+    LaunchedEffect(editorValue.selection) {
+        traceEditorInput(
+            editorContext,
+            "editor_selection_changed",
+            "start=${editorValue.selection.start} end=${editorValue.selection.end} selectedLength=${kotlin.math.abs(editorValue.selection.end - editorValue.selection.start)}"
+        )
+    }
     val cursorOffset = editorValue.selection.start.coerceIn(0, editorValue.text.length)
     val textBeforeCursor = editorValue.text.substring(0, cursorOffset)
     val cursorLine = textBeforeCursor.count { it == '\n' } + 1
@@ -2439,25 +2500,53 @@ private fun EditorPane(
                 value = editorValue,
                 onValueChange = {
                     val adjusted = applyPythonEditorInput(editorValue, it, editorTabSize)
+                    traceEditorInput(
+                        editorContext,
+                        "editor_value_changed",
+                        "textLength=${adjusted.text.length} selectionStart=${adjusted.selection.start} selectionEnd=${adjusted.selection.end} composing=${adjusted.composition != null}"
+                    )
                     editorValue = adjusted
                     pushHistory(adjusted.text)
                     onSourceChange(adjusted.text)
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth()
-                    // A fresh editor tap cancels a pending long-press IME suppression,
-                    // so it can open the keyboard normally even if selection just ended.
-                    .pointerInput(mainHandler) {
+                    // Observe touch boundaries without consuming events or changing TextField gestures.
+                    .pointerInput(mainHandler, editorContext) {
                         awaitEachGesture {
-                            awaitFirstDown(pass = PointerEventPass.Initial)
-                            pendingKeyboardHide?.let { mainHandler.removeCallbacks(it) }
-                            if (pendingKeyboardHide != null) {
-                                pendingKeyboardHide = null
-                                Log.i("DroidPyEditorInput", "editor touch: cancelled deferred IME hide")
+                            val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                            val downAt = SystemClock.elapsedRealtime()
+                            traceEditorInput(
+                                editorContext,
+                                "editor_pointer_down",
+                                "pointerId=${down.id.value} xPx=${down.position.x.toInt()} yPx=${down.position.y.toInt()} consumed=${down.isConsumed}"
+                            )
+                            pendingKeyboardHide?.let {
+                                mainHandler.removeCallbacks(it)
+                                traceEditorInput(editorContext, "deferred_ime_hide_cancelled", "reason=editor_pointer_down")
+                            }
+                            if (pendingKeyboardHide != null) pendingKeyboardHide = null
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        traceEditorInput(
+                                            editorContext,
+                                            "editor_pointer_up",
+                                            "durationMs=${SystemClock.elapsedRealtime() - downAt} consumed=${change.isConsumed}"
+                                        )
+                                        break
+                                    }
+                                }
                             }
                         }
                     }
                     .onFocusChanged { state ->
-                        Log.i("DroidPyEditorInput", "editor focused=${state.isFocused}")
+                        traceEditorInput(
+                            editorContext,
+                            "editor_focus_changed",
+                            "isFocused=${state.isFocused} hasFocus=${state.hasFocus} isCaptured=${state.isCaptured}"
+                        )
                     }
                     .focusRequester(focusRequester),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
