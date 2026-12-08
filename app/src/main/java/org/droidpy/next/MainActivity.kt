@@ -2525,18 +2525,19 @@ private fun EditorPane(
                                 traceEditorInput(editorContext, "deferred_ime_hide_cancelled", "reason=editor_pointer_down")
                             }
                             if (pendingKeyboardHide != null) pendingKeyboardHide = null
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        traceEditorInput(
-                                            editorContext,
-                                            "editor_pointer_up",
-                                            "durationMs=${SystemClock.elapsedRealtime() - downAt} consumed=${change.isConsumed}"
-                                        )
-                                        break
-                                    }
+                            // awaitEachGesture already provides the restricted pointer-event scope.
+                            // Keep the event loop directly in that scope; nesting awaitPointerEventScope
+                            // here is rejected by Kotlin's restricted suspension rules.
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    traceEditorInput(
+                                        editorContext,
+                                        "editor_pointer_up",
+                                        "durationMs=${SystemClock.elapsedRealtime() - downAt} consumed=${change.isConsumed}"
+                                    )
+                                    break
                                 }
                             }
                         }
