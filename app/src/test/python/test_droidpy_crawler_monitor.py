@@ -434,6 +434,7 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                     io.BytesIO(body), headers, request.full_url
                 )
                 response_obj.code = 200
+                response_obj.msg = "OK"
                 response_obj.url = request.full_url
                 return response_obj
 
