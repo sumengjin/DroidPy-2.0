@@ -145,7 +145,8 @@ class NativeWorkspaceSession(context: Context) {
     fun createFile(
         requestedName: String,
         currentDraft: NativeEditorDraft,
-        savedAtMillis: Long
+        savedAtMillis: Long,
+        initialContent: String = ""
     ): OpenResult {
         when (val saved = saveDraft(currentDraft, savedAtMillis)) {
             is SaveResult.Saved -> Unit
@@ -154,7 +155,7 @@ class NativeWorkspaceSession(context: Context) {
         }
         val trimmed = requestedName.trim()
         val safeName = if (trimmed.endsWith(".py", ignoreCase = true)) trimmed else "$trimmed.py"
-        return when (val created = repository.createFile(safeName, "", savedAtMillis)) {
+        return when (val created = repository.createFile(safeName, initialContent, savedAtMillis)) {
             is NativeWorkspaceRepository.MutationResult.Updated -> {
                 draftStore.delete()
                 open("")

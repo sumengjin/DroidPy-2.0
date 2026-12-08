@@ -130,6 +130,7 @@ class NativeWorkspaceRepositoryTest {
             assertTrue(result is NativeWorkspaceRepository.MutationResult.Updated)
             val updated = result as NativeWorkspaceRepository.MutationResult.Updated
             assertEquals("tool.py", updated.snapshot.files.last().name)
+            assertEquals("print('new')", updated.snapshot.files.last().content)
             assertEquals(updated.snapshot.files.last().id, updated.snapshot.activeFileId)
             val persisted = JSONObject(file.readText(Charsets.UTF_8))
             assertEquals("rose", persisted.getJSONObject("settings").getString("theme"))

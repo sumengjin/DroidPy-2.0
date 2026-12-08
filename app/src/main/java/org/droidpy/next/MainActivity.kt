@@ -885,29 +885,37 @@ private fun WorkspaceFoundation(
                     while (currentState.snapshot.files.any { it.name.equals(candidate, ignoreCase = true) }) {
                         candidate = "${stem}_${suffix++}.py"
                     }
+                    termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic(
+                        "EditorFileOpen",
+                        "import_started name=${candidate} contentChars=${imported.second.length}"
+                    )
                     when (val created = withContext(Dispatchers.IO) {
-                        workspaceSession.createFile(candidate, currentDraft, System.currentTimeMillis())
+                        workspaceSession.createFile(
+                            requestedName = candidate,
+                            currentDraft = currentDraft,
+                            savedAtMillis = System.currentTimeMillis(),
+                            initialContent = imported.second
+                        )
                     }) {
                         is NativeWorkspaceSession.OpenResult.Ready -> {
-                            when (val saved = withContext(Dispatchers.IO) {
-                                workspaceSession.saveDraft(
-                                    created.state.draft.withContent(imported.second),
-                                    System.currentTimeMillis()
-                                )
-                            }) {
-                                is NativeWorkspaceSession.SaveResult.Saved -> {
-                                    workspaceState = saved.state
-                                    source = saved.state.draft.content
-                                    editorStatus = "已載入 ${candidate}（原始檔案未修改）"
-                                    showEditor = true
-                                    showSettings = false
-                                    showProjectFiles = false
-                                }
-                                NativeWorkspaceSession.SaveResult.Conflict -> editorStatus = "匯入保存衝突，原始檔案未修改"
-                                is NativeWorkspaceSession.SaveResult.Failed -> editorStatus = "匯入保存失敗：${saved.reason}"
-                            }
+                            workspaceState = created.state
+                            source = created.state.draft.content
+                            editorStatus = "已載入 ${candidate}（原始檔案未修改）"
+                            showEditor = true
+                            showSettings = false
+                            showProjectFiles = false
+                            termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic(
+                                "EditorFileOpen",
+                                "import_committed fileId=${created.state.draft.fileId} name=${created.state.draft.fileName} contentChars=${created.state.draft.content.length}"
+                            )
                         }
-                        is NativeWorkspaceSession.OpenResult.Failed -> editorStatus = "匯入失敗：${created.reason}"
+                        is NativeWorkspaceSession.OpenResult.Failed -> {
+                            editorStatus = "匯入失敗：${created.reason}"
+                            termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic(
+                                "EditorFileOpen",
+                                "import_failed reason=${created.reason}"
+                            )
+                        }
                     }
                 } catch (error: Exception) {
                     editorStatus = "開啟 Python 檔案失敗：${error.message ?: error.javaClass.simpleName}"
