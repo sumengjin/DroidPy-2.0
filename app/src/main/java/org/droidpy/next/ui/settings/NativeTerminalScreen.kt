@@ -535,6 +535,11 @@ fun NativeTerminalScreen(
     isScriptPaused: Boolean = false,
     scriptStartedAtElapsedMs: Long? = null,
     completedScriptDurationMs: Long? = null,
+    terminalActivityStartedAtElapsedMs: Long? = null,
+    completedTerminalActivityDurationMs: Long? = null,
+    onTerminalActivityStarted: (Long) -> Unit = {},
+    onTerminalActivityFinished: (Long) -> Unit = {},
+    onTerminalActivityDurationCleared: () -> Unit = {},
     showExecutionControls: Boolean = true,
     onRunOrStopScript: () -> Unit = {},
     onPauseOrResumeScript: () -> Unit = {},
@@ -549,6 +554,9 @@ fun NativeTerminalScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scriptRunningState = rememberUpdatedState(isScriptRunning)
+    val terminalActivityStartedAtState = rememberUpdatedState(terminalActivityStartedAtElapsedMs)
+    val onTerminalActivityStartedState = rememberUpdatedState(onTerminalActivityStarted)
+    val onTerminalActivityFinishedState = rememberUpdatedState(onTerminalActivityFinished)
     val terminalSizeCallback = rememberUpdatedState(onTerminalSizeChanged)
     // Use the device's system UI typeface for PTY output. Termux's renderer compensates
     // for proportional glyph widths when drawing into fixed-width terminal cells.
@@ -619,21 +627,20 @@ fun NativeTerminalScreen(
     var scriptStartedAtMs by remember { mutableStateOf<Long?>(null) }
     var displayedScriptDurationMs by remember { mutableStateOf<Long?>(null) }
     var elapsedClockMs by remember { mutableStateOf(0L) }
-    var terminalCommandStartedAtMs by remember { mutableStateOf<Long?>(null) }
     var nativePromptGeneration by remember(terminalHost) { mutableStateOf(0L) }
     var nativePromptExitCode by remember(terminalHost) { mutableStateOf(-1) }
-    var terminalCommandDurationMs by remember { mutableStateOf<Long?>(null) }
     var terminalCommandElapsedMs by remember { mutableStateOf(0L) }
-    // Start the terminal activity clock on either user input or fresh PTY output.
-    // Do not reset an active clock; the shell prompt marker closes the current interval.
+    // Any terminal work starts the workspace-owned clock. The timestamp is not
+    // stored in this disposable composable, so pane changes cannot reset it.
     fun startTerminalActivityTimer() {
-        if (scriptStartedAtMs == null && terminalCommandStartedAtMs == null) {
-            terminalCommandStartedAtMs = SystemClock.elapsedRealtime()
-            terminalCommandDurationMs = null
+        if (scriptStartedAtMs == null && !scriptRunningState.value &&
+            terminalActivityStartedAtState.value == null
+        ) {
+            onTerminalActivityStartedState.value(SystemClock.elapsedRealtime())
         }
     }
-    LaunchedEffect(terminalCommandStartedAtMs) {
-        val startedAt = terminalCommandStartedAtMs ?: return@LaunchedEffect
+    LaunchedEffect(terminalActivityStartedAtElapsedMs) {
+        val startedAt = terminalActivityStartedAtElapsedMs ?: return@LaunchedEffect
         while (true) {
             terminalCommandElapsedMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
             delay(250)
@@ -658,8 +665,9 @@ fun NativeTerminalScreen(
         }
     }
     val visibleScriptDurationMs = if (scriptStartedAtMs != null) elapsedClockMs else displayedScriptDurationMs
-    val visibleTerminalCommandDurationMs = if (scriptStartedAtMs != null) null
-        else terminalCommandStartedAtMs?.let { terminalCommandElapsedMs } ?: terminalCommandDurationMs
+    val visibleTerminalCommandDurationMs = if (scriptStartedAtMs != null || isScriptRunning) null
+        else terminalActivityStartedAtElapsedMs?.let { terminalCommandElapsedMs }
+            ?: completedTerminalActivityDurationMs
     var errorText by remember(terminalHost) { mutableStateOf<String?>(null) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var pythonInitializeBusy by remember(session) { mutableStateOf(false) }
@@ -669,18 +677,6 @@ fun NativeTerminalScreen(
     var backupRestoreBusy by remember { mutableStateOf(false) }
     val backupPromptPreferences = remember(context) {
         context.getSharedPreferences("droidpy_package_backup_prompt", Context.MODE_PRIVATE)
-    }
-    // Package restoration is a terminal operation rather than a user Python
-    // script, but it participates in both existing elapsed-time systems.
-    // The terminal-command clock is closed explicitly when the streamed restore ends.
-    LaunchedEffect(backupRestoreBusy) {
-        if (backupRestoreBusy) {
-            val startedAt = scriptStartedAtMs ?: return@LaunchedEffect
-            while (true) {
-                elapsedClockMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
-                delay(250)
-            }
-        }
     }
     var backupRestoreResult by remember { mutableStateOf("") }
     var packageOutput by remember { mutableStateOf("") }
@@ -752,10 +748,11 @@ fun NativeTerminalScreen(
                 if (terminalTitle.startsWith("DROIDPY_PROMPT:")) {
                     nativePromptExitCode = terminalTitle.substringAfterLast(':').toIntOrNull() ?: -1
                     nativePromptGeneration += 1L
-                    terminalCommandStartedAtMs?.let { startedAt ->
-                        terminalCommandDurationMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+                    if (!scriptRunningState.value) {
+                        terminalActivityStartedAtState.value?.let { startedAt ->
+                            onTerminalActivityFinishedState.value(startedAt)
+                        }
                     }
-                    terminalCommandStartedAtMs = null
                     status = runningLabel
                 } else {
                     terminalTitle.takeIf { it.isNotBlank() }?.let { status = it.take(80) }
@@ -991,6 +988,8 @@ fun NativeTerminalScreen(
                         Log.i("DroidPyInit", "Starting Python initialization in attached native PTY")
                         pythonInitializeBusy = true
                         onRequestTerminal()
+                        val initActivityStartedAt = SystemClock.elapsedRealtime()
+                        onTerminalActivityStartedState.value(initActivityStartedAt)
                         try {
                             // Run initialization inside the exact PTY already attached to TerminalView.
                             // PROMPT_COMMAND reports completion and the real shell exit code through an OSC title.
@@ -1076,7 +1075,10 @@ fun NativeTerminalScreen(
                             Log.e("DroidPyInit", "Python initialization failed", error)
                             pythonConnected = false
                             errorText = "Python 初始化失敗：" + (error.message ?: error.javaClass.simpleName)
-                        } finally { pythonInitializeBusy = false }
+                        } finally {
+                            onTerminalActivityFinishedState.value(initActivityStartedAt)
+                            pythonInitializeBusy = false
+                        }
                     } else {
                         inspectBackupAndPrompt()
                     }
@@ -1194,8 +1196,8 @@ fun NativeTerminalScreen(
                     if (!isScriptRunning) {
                         displayedScriptDurationMs = null
                         elapsedClockMs = 0L
+                        onTerminalActivityDurationCleared()
                     }
-                    if (terminalCommandStartedAtMs == null) terminalCommandDurationMs = null
                     packageOutput = ""
                     session?.let { terminalHost.updateExternalOutputCursor(it, externalOutput) }
                     terminalClearGeneration++
@@ -1577,11 +1579,9 @@ fun NativeTerminalScreen(
                         backupRestoreBusy = true
                         backupRestoreResult = ""
                         val restoreStartedAt = SystemClock.elapsedRealtime()
-                        scriptStartedAtMs = restoreStartedAt
+                        onTerminalActivityStartedState.value(restoreStartedAt)
                         displayedScriptDurationMs = null
                         elapsedClockMs = 0L
-                        terminalCommandStartedAtMs = restoreStartedAt
-                        terminalCommandDurationMs = null
                         val lineEndings = TerminalStreamLineEndingNormalizer()
                         val outputPrefix = DroidPyOutputPrefixNormalizer()
                         fun appendRestoreOutput(chunk: String) {
@@ -1631,11 +1631,9 @@ fun NativeTerminalScreen(
                                 appendRestoreOutput("DroidPy 套件備份恢復失敗：${error.message ?: error.javaClass.simpleName}\r\n")
                             } finally {
                                 val elapsed = (SystemClock.elapsedRealtime() - restoreStartedAt).coerceAtLeast(0L)
-                                terminalCommandDurationMs = elapsed
-                                terminalCommandStartedAtMs = null
+                                onTerminalActivityFinishedState.value(restoreStartedAt)
                                 displayedScriptDurationMs = elapsed
                                 elapsedClockMs = elapsed
-                                scriptStartedAtMs = null
                                 backupRestoreBusy = false
                             }
                         }

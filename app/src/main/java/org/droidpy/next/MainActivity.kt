@@ -935,6 +935,28 @@ private fun WorkspaceFoundation(
     // cannot restart the timer when the terminal pane is recreated.
     var scriptStartedAtElapsedMs by remember { mutableStateOf<Long?>(null) }
     var completedScriptDurationMs by remember { mutableStateOf<Long?>(null) }
+    // All non-script terminal work shares an activity clock owned by the workspace.
+    // The clock survives NativeTerminalScreen disposal when users switch panes.
+    var terminalActivityStartedAtElapsedMs by remember { mutableStateOf<Long?>(null) }
+    var completedTerminalActivityDurationMs by remember { mutableStateOf<Long?>(null) }
+    val onTerminalActivityStarted: (Long) -> Unit = { startedAt ->
+        if (scriptStartedAtElapsedMs == null && terminalActivityStartedAtElapsedMs == null) {
+            terminalActivityStartedAtElapsedMs = startedAt
+            completedTerminalActivityDurationMs = null
+        }
+    }
+    val onTerminalActivityFinished: (Long) -> Unit = { startedAt ->
+        if (terminalActivityStartedAtElapsedMs == startedAt) {
+            completedTerminalActivityDurationMs =
+                (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+            terminalActivityStartedAtElapsedMs = null
+        }
+    }
+    val onTerminalActivityDurationCleared: () -> Unit = {
+        if (terminalActivityStartedAtElapsedMs == null) {
+            completedTerminalActivityDurationMs = null
+        }
+    }
     // The run request owns the whole check -> initialize -> execute sequence.
     // It lives in the workspace composition, not the disposable terminal pane.
     var isRunRequestPending by remember { mutableStateOf(false) }
@@ -1482,6 +1504,11 @@ private fun WorkspaceFoundation(
                             isScriptPaused = isPaused,
                             scriptStartedAtElapsedMs = scriptStartedAtElapsedMs,
                             completedScriptDurationMs = completedScriptDurationMs,
+                            terminalActivityStartedAtElapsedMs = terminalActivityStartedAtElapsedMs,
+                            completedTerminalActivityDurationMs = completedTerminalActivityDurationMs,
+                            onTerminalActivityStarted = onTerminalActivityStarted,
+                            onTerminalActivityFinished = onTerminalActivityFinished,
+                            onTerminalActivityDurationCleared = onTerminalActivityDurationCleared,
                             onRunOrStopScript = onRunOrStopScript,
                             onPauseOrResumeScript = onPauseOrResumeScript,
                             showExecutionControls = false,
@@ -2562,6 +2589,11 @@ private fun RuntimeTerminalPane(
     isScriptPaused: Boolean = false,
     scriptStartedAtElapsedMs: Long? = null,
     completedScriptDurationMs: Long? = null,
+    terminalActivityStartedAtElapsedMs: Long? = null,
+    completedTerminalActivityDurationMs: Long? = null,
+    onTerminalActivityStarted: (Long) -> Unit = {},
+    onTerminalActivityFinished: (Long) -> Unit = {},
+    onTerminalActivityDurationCleared: () -> Unit = {},
     onRunOrStopScript: () -> Unit = {},
     onPauseOrResumeScript: () -> Unit = {},
     onClearOutput: () -> Unit = {},
@@ -2598,6 +2630,11 @@ private fun RuntimeTerminalPane(
             isScriptPaused = isScriptPaused,
             scriptStartedAtElapsedMs = scriptStartedAtElapsedMs,
             completedScriptDurationMs = completedScriptDurationMs,
+            terminalActivityStartedAtElapsedMs = terminalActivityStartedAtElapsedMs,
+            completedTerminalActivityDurationMs = completedTerminalActivityDurationMs,
+            onTerminalActivityStarted = onTerminalActivityStarted,
+            onTerminalActivityFinished = onTerminalActivityFinished,
+            onTerminalActivityDurationCleared = onTerminalActivityDurationCleared,
             onRunOrStopScript = onRunOrStopScript,
             onPauseOrResumeScript = onPauseOrResumeScript,
             onClearOutput = onClearOutput,
