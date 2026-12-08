@@ -1084,6 +1084,7 @@ class EmbeddedTermuxBridge(
         // 3) Fallback ssl.SSLContext.load_verify_locations to in-memory cadata on PermissionError
         val siteCustomizePy = """
 import base64
+import importlib
 import importlib.abc
 import os
 import re
@@ -1365,6 +1366,44 @@ for _mod_name in ("certifi", "pip._vendor.certifi", "pip._vendor.truststore._api
         _droidpy_patch_module(_mod_name, sys.modules[_mod_name])
 if not any(isinstance(f, _DroidPySslImportHook) for f in sys.meta_path):
     sys.meta_path.insert(0, _DroidPySslImportHook())
+
+# pip may create a new top-level package directory while this interpreter is
+# still running. CPython's FileFinder caches the site-packages directory
+# listing, so a package installed by a child pip process can remain invisible
+# until the next Python process. Watch the site directory metadata and
+# invalidate import caches before the next import whenever pip changes it.
+class _DroidPySitePackagesCacheRefreshFinder(importlib.abc.MetaPathFinder):
+    def __init__(self):
+        self._site_paths = tuple(
+            os.path.abspath(path) for path in sys.path
+            if path and os.path.basename(os.path.normpath(path)) in
+            ("site-packages", "dist-packages")
+        )
+        self._snapshot = self._fingerprint()
+
+    def _fingerprint(self):
+        snapshot = []
+        for path in self._site_paths:
+            try:
+                stat = os.stat(path)
+                snapshot.append((
+                    path,
+                    getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1000000000)),
+                    getattr(stat, "st_ctime_ns", int(stat.st_ctime * 1000000000))
+                ))
+            except OSError:
+                snapshot.append((path, None, None))
+        return tuple(snapshot)
+
+    def find_spec(self, fullname, path=None, target=None):
+        current = self._fingerprint()
+        if current != self._snapshot:
+            self._snapshot = current
+            importlib.invalidate_caches()
+        return None
+
+if not any(isinstance(f, _DroidPySitePackagesCacheRefreshFinder) for f in sys.meta_path):
+    sys.meta_path.insert(0, _DroidPySitePackagesCacheRefreshFinder())
 """.trimIndent() + "\n"
 
         try {
