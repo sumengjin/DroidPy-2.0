@@ -938,18 +938,19 @@ class EmbeddedTermuxBridge(
         }
         // Android may reject direct execve() of generated app-private shell scripts.
         // Interactive mksh loads ENV, so dispatch these scripts through /system/bin/sh.
-        val shellRc = File(homeDir, ".droidpy_shellrc").apply {
-            val rcText = listOf(
-                "# DroidPy managed command launchers",
-                "pkg() { /system/bin/sh \"\$HOME/.droidpy_bin/pkg\" \"\$@\"; }",
-                "pip() { /system/bin/sh \"\$HOME/.droidpy_bin/pip\" \"\$@\"; }",
-                "pip3() { /system/bin/sh \"\$HOME/.droidpy_bin/pip3\" \"\$@\"; }",
-                "make() { /system/bin/sh \"\$HOME/.droidpy_bin/make\" \"\$@\"; }"
-            ).joinToString("\n") + "\n"
-            writeText(rcText, Charsets.UTF_8)
-            setReadable(true, false)
+        val shellRc = File(homeDir, ".droidpy_shellrc")
+        val rcText = listOf(
+            "# DroidPy managed command launchers",
+            "pkg() { /system/bin/sh \"\$HOME/.droidpy_bin/pkg\" \"\$@\"; }",
+            "pip() { /system/bin/sh \"\$HOME/.droidpy_bin/pip\" \"\$@\"; }",
+            "pip3() { /system/bin/sh \"\$HOME/.droidpy_bin/pip3\" \"\$@\"; }",
+            "make() { /system/bin/sh \"\$HOME/.droidpy_bin/make\" \"\$@\"; }"
+        ).joinToString("\n") + "\n"
+        if (!shellRc.isFile || runCatching { shellRc.readText(Charsets.UTF_8) }.getOrNull() != rcText) {
+            shellRc.writeText(rcText, Charsets.UTF_8)
+            appendNativeLog("Runtime", "Shell command wrappers updated")
         }
-        appendNativeLog("Runtime", "Shell command fallback configured")
+        shellRc.setReadable(true, false)
         // Remove PEP 668 EXTERNALLY-MANAGED markers so pip never refuses or splits user installs
         File(usrDir, "lib").listFiles()?.filter { it.isDirectory && it.name.startsWith("python3.") }?.forEach { pyLib ->
             try {
@@ -2989,6 +2990,16 @@ def clipboard_set(text):
                     var stopped = true
 
                     if (stopExecution) {
+                        // Mark cancellation before killing the runner. Otherwise its PTY reader
+                        // can throw InterruptedIOException while the shared flag is still false,
+                        // misreporting an intentional Stop as a Python launch failure.
+                        synchronized(activeProcessLock) {
+                            if (snapshot.first != null && activeProcess === snapshot.first) {
+                                activeProcessStopRequested = true
+                            } else if (snapshot.first == null && snapshot.third && activeProcessStarting) {
+                                activeProcessStopRequested = true
+                            }
+                        }
                         if (snapshot.first == null && snapshot.third) {
                             val startDeadline = System.currentTimeMillis() + 3500L
                             while (snapshot.first == null && snapshot.third &&
@@ -3002,19 +3013,33 @@ def clipboard_set(text):
                         }
                         val proc = snapshot.first
                         if (proc != null) {
-                            appendNativeLog("Exec", "Stop request: force stopping process tree")
-                            killProcessTree(proc)
-                            try { if (proc.isAlive) proc.waitFor(2, TimeUnit.SECONDS) } catch (_: Exception) {}
-                            val cleanupDeadline = System.currentTimeMillis() + 2500L
-                            while (System.currentTimeMillis() < cleanupDeadline) {
-                                val stillActive = synchronized(activeProcessLock) {
-                                    activeProcess === proc || activeProcessStarting
+                            val ownsProcess = synchronized(activeProcessLock) {
+                                if (activeProcess === proc) {
+                                    activeProcessStopRequested = true
+                                    true
+                                } else {
+                                    false
                                 }
-                                if (!stillActive) break
-                                try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
                             }
-                            stopped = synchronized(activeProcessLock) {
-                                !proc.isAlive && activeProcess !== proc && !activeProcessStarting
+                            if (ownsProcess) {
+                                appendNativeLog("Exec", "Stop request: force stopping process tree")
+                                killProcessTree(proc)
+                                try { if (proc.isAlive) proc.waitFor(2, TimeUnit.SECONDS) } catch (_: Exception) {}
+                                val cleanupDeadline = System.currentTimeMillis() + 2500L
+                                while (System.currentTimeMillis() < cleanupDeadline) {
+                                    val stillActive = synchronized(activeProcessLock) {
+                                        activeProcess === proc || activeProcessStarting
+                                    }
+                                    if (!stillActive) break
+                                    try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
+                                }
+                                stopped = synchronized(activeProcessLock) {
+                                    !proc.isAlive && activeProcess !== proc && !activeProcessStarting
+                                }
+                            } else {
+                                // The snapshotted process already finished; never let a stale
+                                // Stop request interfere with a newer execution.
+                                stopped = !proc.isAlive
                             }
                         } else {
                             stopped = synchronized(activeProcessLock) {

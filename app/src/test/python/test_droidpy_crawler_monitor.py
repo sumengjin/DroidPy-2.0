@@ -48,6 +48,34 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                 f"{error.msg}\\n{error.text or ''}"
             )
 
+    def test_stop_endpoint_marks_running_process_as_cancelled_before_kill(self):
+        source = Path(
+            "app/src/main/java/org/droidpy/next/EmbeddedTermuxBridge.kt"
+        ).read_text(encoding="utf-8")
+        stop_start = source.find('method == "POST" && path == "/stop"')
+        self.assertGreaterEqual(stop_start, 0, "Could not locate Stop endpoint")
+        stop_end = source.find('method == "POST" && path == "/droid-action"', stop_start)
+        self.assertGreater(stop_end, stop_start, "Could not locate end of Stop endpoint")
+        stop_route = source[stop_start:stop_end]
+        kill_at = stop_route.find("killProcessTree(proc)")
+        self.assertGreaterEqual(kill_at, 0, "Stop endpoint no longer kills the active process")
+        self.assertIn(
+            "activeProcessStopRequested = true",
+            stop_route[:kill_at],
+            "Stop must mark the active run as cancelled before killing its PTY runner",
+        )
+
+    def test_shell_wrapper_file_is_only_rewritten_when_content_changes(self):
+        source = Path(
+            "app/src/main/java/org/droidpy/next/EmbeddedTermuxBridge.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "shellRc.readText(Charsets.UTF_8) }.getOrNull() != rcText",
+            source,
+            "Shell wrapper setup should compare existing content before rewriting",
+        )
+        self.assertNotIn("Shell command fallback configured", source)
+
     def test_401_requires_login(self):
         self.assertIn("401", monitor._classify(response(status=401)))
 
