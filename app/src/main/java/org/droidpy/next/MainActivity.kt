@@ -2,8 +2,6 @@ package org.droidpy.next
 
 import android.os.Bundle
 import android.view.ViewTreeObserver
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import android.os.SystemClock
 import android.content.Context
@@ -48,7 +46,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import org.droidpy.next.ui.settings.settingsContainerColor
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.geometry.Rect
@@ -2274,10 +2271,7 @@ private fun EditorPane(
     val editorCodeFontFamily = DroidPyTypography.codeFamily
     val editorContext = LocalContext.current
     val editorView = LocalView.current
-    val keyboardController = LocalSoftwareKeyboardController.current
     val systemTextToolbar = LocalTextToolbar.current
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    var pendingKeyboardHide by remember { mutableStateOf<Runnable?>(null) }
 
     // Capture actual Android IME insets independently from Compose focus callbacks.
     // These events are written into the exported DroidPy native diagnostic log.
@@ -2311,7 +2305,7 @@ private fun EditorPane(
         }
     }
 
-    val keyboardPreservingTextToolbar = remember(systemTextToolbar, keyboardController, mainHandler, editorContext) {
+    val keyboardPreservingTextToolbar = remember(systemTextToolbar, editorContext) {
         object : TextToolbar {
             override val status get() = systemTextToolbar.status
 
@@ -2334,15 +2328,9 @@ private fun EditorPane(
                     onCutRequested,
                     onSelectAllRequested
                 )
-                pendingKeyboardHide?.let { mainHandler.removeCallbacks(it) }
-                val hideIme = Runnable {
-                    traceEditorInput(editorContext, "deferred_ime_hide_execute", "delayMs=140")
-                    keyboardController?.hide()
-                    pendingKeyboardHide = null
-                }
-                pendingKeyboardHide = hideIme
-                mainHandler.postDelayed(hideIme, 140L)
-                traceEditorInput(editorContext, "deferred_ime_hide_scheduled", "delayMs=140")
+                // Showing the selection toolbar must never dismiss the Android IME.
+                // The previous delayed hide caused both taps and long-presses to open
+                // the keyboard briefly and then close it.
             }
 
             override fun hide() {
@@ -2511,7 +2499,7 @@ private fun EditorPane(
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth()
                     // Observe touch boundaries without consuming events or changing TextField gestures.
-                    .pointerInput(mainHandler, editorContext) {
+                    .pointerInput(editorContext) {
                         awaitEachGesture {
                             val down = awaitFirstDown(pass = PointerEventPass.Initial)
                             val downAt = SystemClock.elapsedRealtime()
@@ -2520,11 +2508,6 @@ private fun EditorPane(
                                 "editor_pointer_down",
                                 "pointerId=${down.id.value} xPx=${down.position.x.toInt()} yPx=${down.position.y.toInt()} consumed=${down.isConsumed}"
                             )
-                            pendingKeyboardHide?.let {
-                                mainHandler.removeCallbacks(it)
-                                traceEditorInput(editorContext, "deferred_ime_hide_cancelled", "reason=editor_pointer_down")
-                            }
-                            if (pendingKeyboardHide != null) pendingKeyboardHide = null
                             // awaitEachGesture already provides the restricted pointer-event scope.
                             // Keep the event loop directly in that scope; nesting awaitPointerEventScope
                             // here is rejected by Kotlin's restricted suspension rules.
