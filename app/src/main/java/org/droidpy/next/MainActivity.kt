@@ -50,6 +50,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -2256,9 +2257,8 @@ private fun EditorPane(
     val focusRequester = remember { FocusRequester() }
     val editorCodeFontFamily = DroidPyTypography.codeFamily
     val keyboardController = LocalSoftwareKeyboardController.current
-    val editorScope = rememberCoroutineScope()
     val systemTextToolbar = LocalTextToolbar.current
-    val keyboardPreservingTextToolbar = remember(systemTextToolbar, focusRequester, keyboardController, editorScope) {
+    val keyboardPreservingTextToolbar = remember(systemTextToolbar, keyboardController) {
         object : TextToolbar {
             override val status get() = systemTextToolbar.status
 
@@ -2269,32 +2269,26 @@ private fun EditorPane(
                 onCutRequested: (() -> Unit)?,
                 onSelectAllRequested: (() -> Unit)?
             ) {
-                fun keepEditorKeyboard(action: (() -> Unit)?): (() -> Unit)? =
-                    action?.let { callback ->
-                        {
-                            callback()
-                            // Android 11 may dismiss the IME after the native selection action.
-                            // Restore it after the system toolbar finishes closing, without
-                            // changing the selected range or replacing the editor value.
-                            editorScope.launch {
-                                delay(120)
-                                focusRequester.requestFocus()
-                                keyboardController?.show()
-                            }
-                        }
-                    }
-
+                // Long-press selection should show the native text actions without
+                // automatically opening the Android IME. A normal tap remains handled
+                // by OutlinedTextField and can open the keyboard normally.
+                keyboardController?.hide()
                 systemTextToolbar.showMenu(
                     rect,
-                    keepEditorKeyboard(onCopyRequested),
-                    keepEditorKeyboard(onPasteRequested),
-                    keepEditorKeyboard(onCutRequested),
-                    keepEditorKeyboard(onSelectAllRequested)
+                    onCopyRequested,
+                    onPasteRequested,
+                    onCutRequested,
+                    onSelectAllRequested
                 )
             }
 
             override fun hide() = systemTextToolbar.hide()
         }
+    }
+    val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
+    val imeVisible = imeBottomPx > 0
+    LaunchedEffect(imeVisible, imeBottomPx) {
+        Log.d("DroidPyEditorInput", "IME visible=$imeVisible bottomPx=$imeBottomPx")
     }
     var showSymbolPanel by remember { mutableStateOf(false) }
     var editorValue by remember {
@@ -2442,7 +2436,11 @@ private fun EditorPane(
                     pushHistory(adjusted.text)
                     onSourceChange(adjusted.text)
                 },
-                modifier = Modifier.weight(1f).fillMaxWidth().focusRequester(focusRequester),
+                modifier = Modifier.weight(1f).fillMaxWidth()
+                    .onFocusChanged { state ->
+                        Log.d("DroidPyEditorInput", "editor focused=${state.isFocused}")
+                    }
+                    .focusRequester(focusRequester),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     fontFamily = editorCodeFontFamily,
                     color = MaterialTheme.colorScheme.onBackground,
