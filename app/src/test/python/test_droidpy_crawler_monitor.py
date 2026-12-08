@@ -397,7 +397,7 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             monitor._apply_browser_state(Session(), request, lambda **kwargs: kwargs)
             self.assertEqual(
                 request.headers["Cookie"],
-                "session_id=old; session_id=fresh; csrf=token",
+                "stale=1; session_id=old; session_id=fresh; csrf=token",
             )
             self.assertEqual(request.headers["User-Agent"], "DroidPy Browser UA")
             self.assertFalse(hasattr(request, "prepared"))
@@ -405,7 +405,7 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             monitor._BROWSER_SESSIONS.pop(host, None)
 
     def test_urllib_redirect_chain_is_classified_once_and_reuses_browser_cookies(self):
-        from urllib.request import BaseHandler, OpenerDirector, HTTPRedirectHandler
+        from urllib.request import BaseHandler, OpenerDirector, HTTPRedirectHandler, HTTPErrorProcessor
 
         class RedirectChallengeHandler(BaseHandler):
             handler_order = 0
@@ -446,6 +446,7 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         handler = RedirectChallengeHandler()
         opener = OpenerDirector()
         opener.add_handler(handler)
+        opener.add_handler(HTTPErrorProcessor())
         opener.add_handler(HTTPRedirectHandler())
         try:
             with mock.patch.object(
