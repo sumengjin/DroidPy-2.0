@@ -365,12 +365,12 @@ def _install_urllib():
     def monitored_open(opener, fullurl, data=None, timeout=urllib.request.socket._GLOBAL_DEFAULT_TIMEOUT):
         # The local bridge uses urllib too; bypass the pause gate to avoid deadlock.
         if getattr(_LOCAL, "inside", False):
-            return original_open(opener, fullurl, data, timeout)
+            return original_open(opener, fullurl, data, timeout=timeout)
         _PAUSE_EVENT.wait()
         request = fullurl if isinstance(fullurl, urllib.request.Request) else urllib.request.Request(fullurl, data)
         effective_request = _copy_urllib_request_with_browser_state(request)
         try:
-            response = original_open(opener, effective_request, timeout)
+            response = original_open(opener, effective_request, timeout=timeout)
         except urllib.error.HTTPError as error:
             method = str(request.get_method() or "GET").upper()
             if method not in ("GET", "HEAD", "OPTIONS") or getattr(request, "data", None) is not None:
@@ -383,7 +383,7 @@ def _install_urllib():
                 raise
             error.close()
             retry_request = _copy_urllib_request_with_browser_state(request)
-            return original_open(opener, retry_request, timeout)
+            return original_open(opener, retry_request, timeout=timeout)
 
         method = str(request.get_method() or "GET").upper()
         if method not in ("GET", "HEAD", "OPTIONS") or getattr(request, "data", None) is not None:
