@@ -119,6 +119,7 @@ import org.droidpy.next.ui.settings.NativeLogManagerScreen
 import org.droidpy.next.ui.settings.NativeUpdaterScreen
 import org.droidpy.next.ui.settings.NativeUpdaterDownloadState
 import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
+import org.droidpy.next.data.session.CrawlerSessionStore
 import org.droidpy.next.ui.examples.NativeExamplesScreen
 import org.droidpy.next.ui.examples.BookOpenMark
 import org.droidpy.next.ui.scene.NativeAtmosphereSurface
@@ -1777,7 +1778,6 @@ private fun WorkspaceFoundation(
     }
     if (showCrawlerBrowser) {
         NativeCrawlerBrowserScreen(
-            workspaceDir = termuxRuntimeManager.workspaceDir,
             onClose = closeCrawlerBrowser,
             initialUrl = crawlerBrowserInitialUrl,
             interventionReason = crawlerBrowserReason,
@@ -1802,7 +1802,8 @@ private fun WorkspaceFoundation(
                         false
                     }
                 } else {
-                    terminal = (terminal + "\nDroidPy 已擷取 $count 筆 Cookie（$host），cookies.json 已保存至 Termux 工作目錄。\n").takeLast(120000)
+                    val savedHost = CrawlerSessionStore.save(appContext, session)
+                    terminal = (terminal + "\nDroidPy 已安全加密保存 $savedHost 的登入工作階段（$count 筆 Cookie）。\n").takeLast(120000)
                     showCrawlerBrowser = false
                     showEditor = true
                     true

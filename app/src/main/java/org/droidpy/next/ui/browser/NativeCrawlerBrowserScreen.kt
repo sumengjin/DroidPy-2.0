@@ -63,7 +63,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONArray
-import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val DEFAULT_CRAWLER_URL = "https://www.google.com/"
@@ -88,7 +87,6 @@ private fun normalizeCrawlerAddress(raw: String): String {
  */
 @Composable
 fun NativeCrawlerBrowserScreen(
-    workspaceDir: File,
     onClose: () -> Unit,
     initialUrl: String? = null,
     interventionReason: String? = null,
@@ -114,7 +112,7 @@ fun NativeCrawlerBrowserScreen(
     var pageDiagnostic by remember { mutableStateOf("WebView 等待建立") }
     var webViewSize by remember { mutableStateOf("0 × 0") }
     var captureBusy by remember { mutableStateOf(false) }
-    var message by remember(interventionReason) { mutableStateOf(interventionReason?.let { "爬蟲需要人工介入：$it。完成登入或驗證後，保存工作階段即可繼續原程序。" } ?: "登入網站後，按「保存登入工作階段」即可保存至爬蟲工作目錄。") }
+    var message by remember(interventionReason) { mutableStateOf(interventionReason?.let { "爬蟲需要人工介入：$it。完成登入或驗證後，保存工作階段即可繼續原程序。" } ?: "登入網站後，按「保存登入工作階段」即可加密保存至 DroidPy。") }
     val scope = rememberCoroutineScope()
 
     fun navigate(raw: String) {
@@ -331,19 +329,6 @@ fun NativeCrawlerBrowserScreen(
                                             message = "已擷取 " + cookieCount + " 筆 Cookie、" + storageCount + " 項網頁儲存資料，正在交接…"
                                             scope.launch {
                                                 try {
-                                                    withContext(Dispatchers.IO) {
-                                                        workspaceDir.mkdirs()
-                                                        val destination = File(workspaceDir, "cookies.json")
-                                                        val temporary = File(workspaceDir, ".cookies.json.tmp")
-                                                        temporary.writeText(session.toString(2), Charsets.UTF_8)
-                                                        if (destination.exists() && !destination.delete()) {
-                                                            error("無法替換舊的 cookies.json")
-                                                        }
-                                                        if (!temporary.renameTo(destination)) {
-                                                            temporary.copyTo(destination, overwrite = true)
-                                                            temporary.delete()
-                                                        }
-                                                    }
                                                     logBrowser(message = "Browser session exported cookies=" + cookieCount + " localStorage=" + localStorage.length() + " sessionStorage=" + sessionStorage.length() + " host=" + parsed.host)
                                                     val handedOff = onCookiesCaptured(cookieCount, parsed.host.orEmpty(), session)
                                                     if (handedOff) onClose()

@@ -109,6 +109,26 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         history = [SimpleNamespace(url="https://example.test/login")]
         self.assertIn("登入頁", monitor._classify(response(history=history)))
 
+    def test_direct_login_page_is_not_mistaken_for_a_redirected_auth_challenge(self):
+        result = monitor._classify(
+            response(
+                url="https://github.com/",
+                body=b'<html><form><input type="password"></form></html>',
+                history=[SimpleNamespace(url="https://github.com/login")],
+            ),
+            request_url="https://github.com/login",
+        )
+        self.assertIsNone(result)
+        self.assertEqual(monitor._LOCAL.classification_reason, "no_match")
+
+    def test_protected_resource_redirected_to_login_still_triggers_handoff(self):
+        result = monitor._classify(
+            response(history=[SimpleNamespace(url="https://example.test/login")]),
+            request_url="https://example.test/account/settings",
+        )
+        self.assertIn("登入頁", result)
+        self.assertEqual(monitor._LOCAL.classification_reason, "login_path")
+
     def test_generic_not_found_does_not_open_browser(self):
         self.assertIsNone(monitor._classify(response(
             status=404,
@@ -194,6 +214,54 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
     def test_browser_storage_rejects_unknown_area(self):
         with self.assertRaises(ValueError):
             monitor.browser_storage("https://example.test/", "indexeddb")
+
+    def test_persisted_native_session_is_restored_lazily_for_a_new_script_process(self):
+        host = "example.test"
+        old = (monitor._BRIDGE, monitor._TOKEN, monitor._LOCAL.inside)
+        monitor._BROWSER_SESSIONS.pop(host, None)
+        payload = {
+            "session": {
+                "url": "https://example.test/",
+                "origin": "https://example.test",
+                "headers": {"User-Agent": "Persisted Browser UA"},
+                "cookies": {"sid": "restored"},
+                "cookie_header": "sid=restored; csrf=kept",
+                "local_storage": {"theme": "dark"},
+                "session_storage": {"flow": "active"},
+            }
+        }
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size=-1): return __import__("json").dumps(payload).encode("utf-8")
+        try:
+            monitor._BRIDGE = "http://127.0.0.1:8767"
+            monitor._TOKEN = "run-token"
+            monitor._LOCAL.inside = False
+            with mock.patch.object(monitor.urllib.request, "urlopen", return_value=FakeResponse()) as urlopen:
+                state = monitor._browser_state(host)
+            self.assertEqual(state["cookie_header"], "sid=restored; csrf=kept")
+            self.assertEqual(state["user_agent"], "Persisted Browser UA")
+            self.assertEqual(state["local_storage"], {"theme": "dark"})
+            self.assertEqual(state["session_storage"], {"flow": "active"})
+            request = urlopen.call_args.args[0]
+            self.assertEqual(request.full_url, "http://127.0.0.1:8767/crawler/session/load")
+            self.assertEqual(request.get_method(), "POST")
+        finally:
+            monitor._BRIDGE, monitor._TOKEN, monitor._LOCAL.inside = old
+            monitor._BROWSER_SESSIONS.pop(host, None)
+
+    def test_native_session_storage_is_encrypted_and_plaintext_cookie_file_is_not_written(self):
+        store_source = Path(
+            "app/src/main/java/org/droidpy/next/data/session/CrawlerSessionStore.kt"
+        ).read_text(encoding="utf-8")
+        browser_source = Path(
+            "app/src/main/java/org/droidpy/next/ui/browser/NativeCrawlerBrowserScreen.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn('Cipher.getInstance("AES/GCM/NoPadding")', store_source)
+        self.assertIn('"AndroidKeyStore"', store_source)
+        self.assertNotIn('File(workspaceDir, "cookies.json")', browser_source)
+        self.assertNotIn('temporary.writeText(session.toString(2)', browser_source)
 
     def test_diagnostic_sends_only_allowlisted_metadata_and_restores_thread_state(self):
         captured = {}

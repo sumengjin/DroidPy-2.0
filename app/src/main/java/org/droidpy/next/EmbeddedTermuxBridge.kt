@@ -1,5 +1,7 @@
 package org.droidpy.next
 
+import org.droidpy.next.data.session.CrawlerSessionStore
+
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -2564,6 +2566,7 @@ def clipboard_set(text):
                 "/run-stream",
                 "/crawler/intervention",
                 "/crawler/intervention/respond",
+                "/crawler/session/load",
                 "/crawler/diagnostic",
                 "/initialize-python",
                 "/install-stream",
@@ -2589,7 +2592,7 @@ def clipboard_set(text):
             }
 
             val suppliedToken = headers["x-droidpy-token"]
-            val crawlerMonitorAuthorized = path in setOf("/crawler/intervention", "/crawler/diagnostic") &&
+            val crawlerMonitorAuthorized = path in setOf("/crawler/intervention", "/crawler/diagnostic", "/crawler/session/load") &&
                 suppliedToken != null && suppliedToken == activeCrawlerInterventionToken
             if (suppliedToken != token && !crawlerMonitorAuthorized) {
                 writeJson(out, 401, JSONObject().put("error", "Invalid token"))
@@ -2626,6 +2629,18 @@ def clipboard_set(text):
             }
 
             when {
+                method == "POST" && path == "/crawler/session/load" -> {
+                    val host = bodyJson.optString("host", "").trim().lowercase()
+                    if (host.isBlank() || !host.matches(Regex("[a-z0-9.-]{1,253}"))) {
+                        writeJson(out, 400, JSONObject().put("ok", false).put("error", "Invalid host"))
+                    } else {
+                        val session = runCatching { CrawlerSessionStore.load(appContext, host) }
+                            .onFailure { appendNativeLog("Crawler", "Encrypted Session restore failed type=${it.javaClass.simpleName}") }
+                            .getOrNull()
+                        writeJson(out, 200, JSONObject().put("session", session))
+                    }
+                }
+
                 method == "POST" && path == "/crawler/diagnostic" -> {
                     val stage = bodyJson.optString("stage", "").take(48)
                         .takeIf { it.matches(Regex("[A-Za-z0-9_]+")) }
@@ -2700,6 +2715,12 @@ def clipboard_set(text):
                             if (session == null) {
                                 writeJson(out, 400, JSONObject().put("ok", false).put("error", "Missing browser session"))
                                 return
+                            }
+                            val persistedHost = runCatching { CrawlerSessionStore.save(appContext, session) }
+                                .onFailure { appendNativeLog("Crawler", "Encrypted Session persistence failed type=${it.javaClass.simpleName}") }
+                                .getOrNull()
+                            if (persistedHost != null) {
+                                appendNativeLog("Crawler", "Encrypted Session persisted host=$persistedHost")
                             }
                             result.put("session", session)
                         } else {

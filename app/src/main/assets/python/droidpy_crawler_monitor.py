@@ -20,6 +20,7 @@ _INSTALLED = False
 _LOCAL = threading.local()
 _SESSION_LOCK = threading.RLock()
 _BROWSER_SESSIONS = {}
+_SESSION_LOAD_ATTEMPTED = set()
 _INTERVENTION_LOCK = threading.Lock()
 _PAUSE_EVENT = threading.Event()
 _PAUSE_EVENT.set()
@@ -114,7 +115,98 @@ def _merge_cookie_headers(existing, browser):
     return "; ".join(extras + browser_parts)
 
 
-def _classify(response, inspect_body=True):
+def _fetch_persisted_browser_session(host):
+    """Load one encrypted native Session without exposing secrets to diagnostics."""
+    if not host or not _BRIDGE or not _TOKEN:
+        return None
+    payload = json.dumps({"host": host}, separators=(",", ":")).encode("utf-8")
+    request = urllib.request.Request(
+        _BRIDGE + "/crawler/session/load",
+        data=payload,
+        headers={"Content-Type": "application/json; charset=utf-8",
+                 "X-DroidPy-Token": _TOKEN},
+        method="POST",
+    )
+    previous_inside = getattr(_LOCAL, "inside", False)
+    _LOCAL.inside = True
+    try:
+        with urllib.request.urlopen(request, timeout=3) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        session = result.get("session") if isinstance(result, dict) else None
+        if not isinstance(session, dict) or _host(session.get("url", "")) != host:
+            return None
+        cookies = session.get("cookies") or {}
+        headers = session.get("headers") or {}
+        local_storage = session.get("local_storage") or {}
+        session_storage = session.get("session_storage") or {}
+        return {
+            "cookies": dict(cookies) if isinstance(cookies, dict) else {},
+            "cookie_header": str(session.get("cookie_header") or ""),
+            "user_agent": str(headers.get("User-Agent") or "") if isinstance(headers, dict) else None,
+            "origin": str(session.get("origin") or ""),
+            "local_storage": dict(local_storage) if isinstance(local_storage, dict) else {},
+            "session_storage": dict(session_storage) if isinstance(session_storage, dict) else {},
+            "updated_at": time.monotonic(),
+        }
+    except Exception:
+        return None
+    finally:
+        _LOCAL.inside = previous_inside
+
+
+def _browser_state(host):
+    if not host:
+        return None
+    with _SESSION_LOCK:
+        state = _BROWSER_SESSIONS.get(host)
+        if state:
+            return state
+        if host in _SESSION_LOAD_ATTEMPTED:
+            return None
+        _SESSION_LOAD_ATTEMPTED.add(host)
+    restored = _fetch_persisted_browser_session(host)
+    if restored:
+        with _SESSION_LOCK:
+            state = _BROWSER_SESSIONS.setdefault(host, restored)
+        _diagnostic(
+            "session_restored", host=host,
+            cookie_count=(sum(1 for part in restored.get("cookie_header", "").split(";") if "=" in part)
+                          if restored.get("cookie_header") else len(restored.get("cookies") or {})),
+            local_storage_count=len(restored.get("local_storage") or {}),
+            session_storage_count=len(restored.get("session_storage") or {}),
+        )
+        return state
+    return None
+
+
+def _publish_browser_session(session_data, fallback_url):
+    session_data = session_data if isinstance(session_data, dict) else {}
+    session_url = str(session_data.get("url") or fallback_url or "")
+    host = _host(session_url)
+    if not host:
+        return "", 0
+    cookies = session_data.get("cookies") or {}
+    headers = session_data.get("headers") or {}
+    local_storage = session_data.get("local_storage") or {}
+    session_storage = session_data.get("session_storage") or {}
+    cookie_header = str(session_data.get("cookie_header") or "")
+    with _SESSION_LOCK:
+        _SESSION_LOAD_ATTEMPTED.add(host)
+        _BROWSER_SESSIONS[host] = {
+            "cookies": dict(cookies) if isinstance(cookies, dict) else {},
+            "cookie_header": cookie_header,
+            "user_agent": str(headers.get("User-Agent") or "") if isinstance(headers, dict) else None,
+            "origin": str(session_data.get("origin") or ""),
+            "local_storage": dict(local_storage) if isinstance(local_storage, dict) else {},
+            "session_storage": dict(session_storage) if isinstance(session_storage, dict) else {},
+            "updated_at": time.monotonic(),
+        }
+    count = (sum(1 for part in cookie_header.split(";") if "=" in part)
+             if cookie_header else len(cookies) if isinstance(cookies, dict) else 0)
+    return host, count
+
+
+def _classify(response, inspect_body=True, request_url=None):
     _LOCAL.classification_reason = "no_match"
     status = int(getattr(response, "status_code", 0) or 0)
     url = str(getattr(response, "url", "") or "")
@@ -127,7 +219,11 @@ def _classify(response, inspect_body=True):
     if status == 401:
         _LOCAL.classification_reason = "http_401"
         return "網站要求重新登入（HTTP 401）"
-    if any(_LOGIN_PATH.search(urlsplit(item).path or "") for item in redirect_urls + [url]):
+    requested_path = urlsplit(str(request_url or "")).path or ""
+    requested_is_login = bool(_LOGIN_PATH.search(requested_path))
+    if not requested_is_login and any(
+        _LOGIN_PATH.search(urlsplit(item).path or "") for item in redirect_urls + [url]
+    ):
         _LOCAL.classification_reason = "login_path"
         return "請求被重新導向登入頁"
     headers = getattr(response, "headers", {}) or {}
@@ -148,7 +244,7 @@ def _classify(response, inspect_body=True):
     if challenge and status in (200, 403, 404, 429, 503):
         _LOCAL.classification_reason = "challenge_marker"
         return "網站出現人機驗證或安全挑戰"
-    if login_form and status in (200, 302, 303, 401, 403):
+    if login_form and not requested_is_login and status in (200, 302, 303, 401, 403):
         _LOCAL.classification_reason = "login_form_marker"
         return "網站回傳登入表單或登入失效頁面"
     if login_form and status == 404:
@@ -187,15 +283,18 @@ def browser_session(url):
         return {}
     with _SESSION_LOCK:
         state = _BROWSER_SESSIONS.get(host)
-        if not state:
-            return {}
-        return {
-            "cookies": dict(state.get("cookies") or {}),
-            "user_agent": state.get("user_agent"),
-            "origin": state.get("origin"),
-            "local_storage": dict(state.get("local_storage") or {}),
-            "session_storage": dict(state.get("session_storage") or {}),
-        }
+    if not state:
+        state = _browser_state(host)
+    if not state:
+        return {}
+    return {
+        "cookies": dict(state.get("cookies") or {}),
+        "cookie_header": state.get("cookie_header", ""),
+        "user_agent": state.get("user_agent"),
+        "origin": state.get("origin"),
+        "local_storage": dict(state.get("local_storage") or {}),
+        "session_storage": dict(state.get("session_storage") or {}),
+    }
 
 
 def browser_storage(url, area="local"):
@@ -209,8 +308,7 @@ def _apply_browser_state(session, request, create_cookie):
     host = _host(getattr(request, "url", ""))
     if not host:
         return
-    with _SESSION_LOCK:
-        state = _BROWSER_SESSIONS.get(host)
+    state = _browser_state(host)
     if not state:
         return
     for name, value in state.get("cookies", {}).items():
@@ -345,7 +443,7 @@ def _peek_urllib_body(response, limit=65536):
     return prefix or b""
 
 
-def _urllib_response_decision(response):
+def _urllib_response_decision(response, request_url=None):
     status = _response_status(response)
     url = _response_url(response)
     headers = getattr(response, "headers", {}) or {}
@@ -364,7 +462,7 @@ def _urllib_response_decision(response):
     view.content = body
     view.encoding = "utf-8"
     view.history = ()
-    decision = _classify(view, inspect_body=should_inspect)
+    decision = _classify(view, inspect_body=should_inspect, request_url=request_url)
     if should_inspect and not decision:
         _diagnostic("response_not_challenge", host=_host(url), status=status,
                     reason=getattr(_LOCAL, "classification_reason", "no_match"), adapter="urllib")
@@ -377,8 +475,7 @@ def _copy_urllib_request_with_browser_state(request):
     host = _host(url)
     if not host:
         return request
-    with _SESSION_LOCK:
-        state = _BROWSER_SESSIONS.get(host)
+    state = _browser_state(host)
     if not state:
         return request
     clone = urllib.request.Request(
@@ -432,29 +529,10 @@ def _approved_browser_handoff(url, reason, status):
                         elapsed_ms=int((time.monotonic() - started_at) * 1000))
             if approved:
                 session_data = handoff.get("session") or {}
-                session_url = str(session_data.get("url") or url)
-                host = _host(session_url)
-                cookies = session_data.get("cookies") or {}
-                cookie_header = str(session_data.get("cookie_header") or "")
-                headers = session_data.get("headers") or {}
-                user_agent = headers.get("User-Agent") if isinstance(headers, dict) else None
+                host, cookie_count = _publish_browser_session(session_data, url)
                 if host:
                     local_storage = session_data.get("local_storage") or {}
                     session_storage = session_data.get("session_storage") or {}
-                    with _SESSION_LOCK:
-                        _BROWSER_SESSIONS[host] = {
-                            "cookies": dict(cookies) if isinstance(cookies, dict) else {},
-                            "cookie_header": cookie_header,
-                            "user_agent": str(user_agent) if user_agent else None,
-                            "origin": str(session_data.get("origin") or ""),
-                            "local_storage": dict(local_storage) if isinstance(local_storage, dict) else {},
-                            "session_storage": dict(session_storage) if isinstance(session_storage, dict) else {},
-                            "updated_at": time.monotonic(),
-                        }
-                    cookie_count = (
-                        sum(1 for part in cookie_header.split(";") if "=" in part)
-                        if cookie_header else len(cookies) if isinstance(cookies, dict) else 0
-                    )
                     _diagnostic("session_received", host=host,
                                 cookie_count=cookie_count,
                                 local_storage_count=len(local_storage) if isinstance(local_storage, dict) else 0,
@@ -492,7 +570,7 @@ def _install_urllib():
             except urllib.error.HTTPError as error:
                 if method not in ("GET", "HEAD", "OPTIONS") or getattr(request, "data", None) is not None:
                     raise
-                decision = _urllib_response_decision(error)
+                decision = _urllib_response_decision(error, request_url=request.full_url)
                 if not decision:
                     raise
                 target_url = _response_url(error)
@@ -517,7 +595,7 @@ def _install_urllib():
 
             if method not in ("GET", "HEAD", "OPTIONS") or getattr(request, "data", None) is not None:
                 return response
-            decision = _urllib_response_decision(response)
+            decision = _urllib_response_decision(response, request_url=request.full_url)
             if not decision:
                 return response
             target_url = _response_url(response)
@@ -572,7 +650,7 @@ def _install_requests():
         if method not in ("GET", "HEAD", "OPTIONS"):
             return response
         streaming = bool(kwargs.get("stream", False))
-        decision = _classify(response, inspect_body=not streaming)
+        decision = _classify(response, inspect_body=not streaming, request_url=getattr(request, 'url', None))
         if not decision:
             content_type = str(getattr(response, "headers", {}).get("Content-Type", "") or "").lower()
             if not streaming and ("text/html" in content_type or "application/xhtml+xml" in content_type):
@@ -602,22 +680,7 @@ def _install_requests():
                 # Publish cookies before releasing other request threads from the gate.
                 if handoff and handoff.get("approved"):
                     session_data = handoff.get("session") or {}
-                    host = _host(str(session_data.get("url") or response.url))
-                    cookies = session_data.get("cookies") or {}
-                    headers = session_data.get("headers") or {}
-                    user_agent = headers.get("User-Agent") if isinstance(headers, dict) else None
-                    if host:
-                        with _SESSION_LOCK:
-                            local_storage = session_data.get("local_storage") or {}
-                            session_storage = session_data.get("session_storage") or {}
-                            _BROWSER_SESSIONS[host] = {
-                                "cookies": dict(cookies) if isinstance(cookies, dict) else {},
-                                "user_agent": str(user_agent) if user_agent else None,
-                                "origin": str(session_data.get("origin") or ""),
-                                "local_storage": dict(local_storage) if isinstance(local_storage, dict) else {},
-                                "session_storage": dict(session_storage) if isinstance(session_storage, dict) else {},
-                                "updated_at": time.monotonic(),
-                            }
+                    _publish_browser_session(session_data, str(getattr(response, "url", "") or ""))
             finally:
                 _LOCAL.inside = False
                 _PAUSE_EVENT.set()
