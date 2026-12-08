@@ -341,6 +341,139 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         finally:
             monitor._BROWSER_SESSIONS.pop(host, None)
 
+    def test_generic_captcha_word_in_normal_html_does_not_trigger_handoff(self):
+        self.assertIsNone(monitor._classify(response(
+            status=200,
+            body=b'<html><script src="/assets/captcha-widget.js"></script>'
+                 b'<div>recaptcha settings</div></html>',
+        )))
+
+    def test_browser_cookie_header_preserves_duplicate_cookie_names(self):
+        host = "example.test"
+        monitor._BROWSER_SESSIONS[host] = {
+            "cookies": {"session_id": "fresh", "csrf": "browser"},
+            "cookie_header": "session_id=old; session_id=fresh; csrf=browser",
+            "user_agent": "DroidPy Browser UA",
+        }
+        try:
+            request = urllib.request.Request(
+                "https://example.test/data",
+                headers={"Cookie": "legacy=1; csrf=script"},
+            )
+            cloned = monitor._copy_urllib_request_with_browser_state(request)
+            self.assertEqual(
+                cloned.get_header("Cookie"),
+                "legacy=1; session_id=old; session_id=fresh; csrf=browser",
+            )
+        finally:
+            monitor._BROWSER_SESSIONS.pop(host, None)
+
+    def test_requests_prepared_request_uses_raw_browser_cookie_header(self):
+        class CookieJar:
+            def __init__(self):
+                self.values = []
+            def set_cookie(self, cookie):
+                self.values.append(cookie)
+
+        class Session:
+            def __init__(self):
+                self.cookies = CookieJar()
+                self.headers = {}
+
+        class Prepared:
+            url = "https://example.test/data"
+            headers = {"Cookie": "stale=1"}
+            def prepare_cookies(self, jar):
+                self.prepared = jar
+
+        host = "example.test"
+        monitor._BROWSER_SESSIONS[host] = {
+            "cookies": {"session_id": "fresh"},
+            "cookie_header": "session_id=old; session_id=fresh; csrf=token",
+            "user_agent": "DroidPy Browser UA",
+        }
+        try:
+            request = Prepared()
+            monitor._apply_browser_state(Session(), request, lambda **kwargs: kwargs)
+            self.assertEqual(
+                request.headers["Cookie"],
+                "session_id=old; session_id=fresh; csrf=token",
+            )
+            self.assertEqual(request.headers["User-Agent"], "DroidPy Browser UA")
+            self.assertFalse(hasattr(request, "prepared"))
+        finally:
+            monitor._BROWSER_SESSIONS.pop(host, None)
+
+    def test_urllib_redirect_chain_is_classified_once_and_reuses_browser_cookies(self):
+        from urllib.request import BaseHandler, OpenerDirector, HTTPRedirectHandler
+
+        class RedirectChallengeHandler(BaseHandler):
+            handler_order = 0
+            def __init__(self):
+                self.calls = []
+            def default_open(self, request):
+                self.calls.append(request)
+                headers = Message()
+                if request.full_url.endswith("/start"):
+                    headers["Location"] = "/finish"
+                    response_obj = urllib.response.addinfourl(
+                        io.BytesIO(b"redirecting"), headers, request.full_url
+                    )
+                    response_obj.code = 302
+                    response_obj.msg = "Found"
+                    response_obj.url = request.full_url
+                    return response_obj
+                headers["Content-Type"] = "text/html; charset=utf-8"
+                cookie = request.get_header("Cookie") or ""
+                body = (
+                    b"<html>Welcome</html>"
+                    if "session_id=fresh" in cookie
+                    else b"<html>Verify you are human</html>"
+                )
+                response_obj = urllib.response.addinfourl(
+                    io.BytesIO(body), headers, request.full_url
+                )
+                response_obj.code = 200
+                response_obj.url = request.full_url
+                return response_obj
+
+        original_open = OpenerDirector.open
+        monitor._BROWSER_SESSIONS.pop("example.test", None)
+        monitor._PAUSE_EVENT.set()
+        monitor._LOCAL.inside = False
+        monitor._LOCAL.urllib_open_depth = 0
+        monitor._install_urllib()
+        handler = RedirectChallengeHandler()
+        opener = OpenerDirector()
+        opener.add_handler(handler)
+        opener.add_handler(HTTPRedirectHandler())
+        try:
+            with mock.patch.object(
+                monitor, "_request_browser_session",
+                return_value={"approved": True, "session": {
+                    "url": "https://example.test/",
+                    "headers": {"User-Agent": "Browser UA"},
+                    "cookies": {"session_id": "fresh"},
+                    "cookie_header": "session_id=fresh; csrf=browser",
+                }},
+            ) as handoff:
+                result = opener.open("https://example.test/start")
+                self.assertEqual(result.read(), b"<html>Welcome</html>")
+                self.assertEqual(len(handler.calls), 4)
+                self.assertEqual(
+                    handler.calls[-1].get_header("Cookie"),
+                    "session_id=fresh; csrf=browser",
+                )
+                handoff.assert_called_once()
+                self.assertEqual(monitor._LOCAL.urllib_open_depth, 0)
+        finally:
+            OpenerDirector.open = original_open
+            monitor._BROWSER_SESSIONS.pop("example.test", None)
+            monitor._PAUSE_EVENT.set()
+            monitor._LOCAL.inside = False
+            monitor._LOCAL.urllib_open_depth = 0
+
+
     def test_urllib_opener_hands_off_and_retries_with_browser_session(self):
         from urllib.request import BaseHandler, OpenerDirector
 

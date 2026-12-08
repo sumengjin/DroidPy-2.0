@@ -25,11 +25,13 @@ _PAUSE_EVENT = threading.Event()
 _PAUSE_EVENT.set()
 _LOGIN_PATH = re.compile(r"/(?:login|log-in|signin|sign-in|authenticate|auth)(?:/|$)", re.I)
 _CHALLENGE_MARKERS = (
-    "cf-chl-", "cf-mitigated", "cf-browser-verification", "captcha",
-    "hcaptcha", "recaptcha", "verify you are human", "checking your browser",
-    "just a moment", "challenge-platform", "enable javascript and cookies",
-    "attention required", "bot detection", "automated traffic", "are you a robot",
-    "security check", "datadome", "px-captcha", "perimeterx", "akamai bot manager",
+    # Match explicit challenge-page fingerprints, not generic words such as
+    # "captcha" that commonly appear in ordinary site scripts and page chrome.
+    "cf-chl-", "cf-mitigated", "cf-browser-verification", "cf_chl_",
+    "verify you are human", "checking your browser", "just a moment",
+    "challenge-platform", "attention required", "automated traffic",
+    "are you a robot", "security check", "px-captcha",
+    "datadome captcha", "perimeterx challenge", "akamai bot manager",
 )
 _LOGIN_MARKERS = (
     'type="password"', "type='password'", "name=\"password\"",
@@ -92,6 +94,24 @@ def _host(url):
         return (urlsplit(url).hostname or "").lower()
     except Exception:
         return ""
+
+
+def _merge_cookie_headers(existing, browser):
+    """Prefer browser cookies while preserving duplicate browser cookie names."""
+    browser_parts = [part.strip() for part in str(browser or "").split(";")
+                     if part.strip() and "=" in part]
+    if not browser_parts:
+        return str(existing or "").strip()
+    browser_names = {
+        part.partition("=")[0].strip().lower() for part in browser_parts
+    }
+    existing_parts = [part.strip() for part in str(existing or "").split(";")
+                      if part.strip() and "=" in part]
+    extras = [
+        part for part in existing_parts
+        if part.partition("=")[0].strip().lower() not in browser_names
+    ]
+    return "; ".join(extras + browser_parts)
 
 
 def _classify(response, inspect_body=True):
@@ -203,11 +223,17 @@ def _apply_browser_state(session, request, create_cookie):
     user_agent = state.get("user_agent")
     if user_agent:
         session.headers["User-Agent"] = str(user_agent)
-    request.headers.pop("Cookie", None)
-    try:
-        request.prepare_cookies(session.cookies)
-    except Exception:
-        pass
+    browser_cookie_header = str(state.get("cookie_header") or "").strip()
+    if browser_cookie_header:
+        request.headers["Cookie"] = _merge_cookie_headers(
+            request.headers.get("Cookie"), browser_cookie_header
+        )
+    else:
+        request.headers.pop("Cookie", None)
+        try:
+            request.prepare_cookies(session.cookies)
+        except Exception:
+            pass
     if user_agent:
         request.headers["User-Agent"] = str(user_agent)
 
@@ -366,7 +392,14 @@ def _copy_urllib_request_with_browser_state(request):
     for name, value in getattr(request, "unredirected_hdrs", {}).items():
         clone.add_unredirected_header(name, value)
     browser_cookies = state.get("cookies") or {}
-    if isinstance(browser_cookies, dict) and browser_cookies:
+    browser_cookie_header = str(state.get("cookie_header") or "").strip()
+    if browser_cookie_header:
+        merged_cookie_header = _merge_cookie_headers(
+            request.get_header("Cookie"), browser_cookie_header
+        )
+        if merged_cookie_header:
+            clone.add_header("Cookie", merged_cookie_header)
+    elif isinstance(browser_cookies, dict) and browser_cookies:
         merged = {}
         existing = request.get_header("Cookie")
         if existing:
@@ -402,6 +435,7 @@ def _approved_browser_handoff(url, reason, status):
                 session_url = str(session_data.get("url") or url)
                 host = _host(session_url)
                 cookies = session_data.get("cookies") or {}
+                cookie_header = str(session_data.get("cookie_header") or "")
                 headers = session_data.get("headers") or {}
                 user_agent = headers.get("User-Agent") if isinstance(headers, dict) else None
                 if host:
@@ -410,14 +444,19 @@ def _approved_browser_handoff(url, reason, status):
                     with _SESSION_LOCK:
                         _BROWSER_SESSIONS[host] = {
                             "cookies": dict(cookies) if isinstance(cookies, dict) else {},
+                            "cookie_header": cookie_header,
                             "user_agent": str(user_agent) if user_agent else None,
                             "origin": str(session_data.get("origin") or ""),
                             "local_storage": dict(local_storage) if isinstance(local_storage, dict) else {},
                             "session_storage": dict(session_storage) if isinstance(session_storage, dict) else {},
                             "updated_at": time.monotonic(),
                         }
+                    cookie_count = (
+                        sum(1 for part in cookie_header.split(";") if "=" in part)
+                        if cookie_header else len(cookies) if isinstance(cookies, dict) else 0
+                    )
                     _diagnostic("session_received", host=host,
-                                cookie_count=len(cookies) if isinstance(cookies, dict) else 0,
+                                cookie_count=cookie_count,
                                 local_storage_count=len(local_storage) if isinstance(local_storage, dict) else 0,
                                 session_storage_count=len(session_storage) if isinstance(session_storage, dict) else 0)
         finally:
@@ -436,29 +475,59 @@ def _install_urllib():
         return True
 
     def monitored_open(opener, fullurl, data=None, timeout=urllib.request.socket._GLOBAL_DEFAULT_TIMEOUT):
-        # The local bridge uses urllib too; bypass the pause gate to avoid deadlock.
-        if getattr(_LOCAL, "inside", False):
+        # urllib's redirect handler calls opener.open() recursively. Only the outer
+        # call may classify the completed redirect chain or request a browser handoff.
+        if (getattr(_LOCAL, "inside", False)
+                or getattr(_LOCAL, "urllib_open_depth", 0) > 0):
             return original_open(opener, fullurl, data, timeout=timeout)
         _PAUSE_EVENT.wait()
         request = fullurl if isinstance(fullurl, urllib.request.Request) else urllib.request.Request(fullurl, data)
         effective_request = _copy_urllib_request_with_browser_state(request)
+        previous_depth = getattr(_LOCAL, "urllib_open_depth", 0)
+        _LOCAL.urllib_open_depth = previous_depth + 1
         try:
-            response = original_open(opener, effective_request, timeout=timeout)
-        except urllib.error.HTTPError as error:
             method = str(request.get_method() or "GET").upper()
+            try:
+                response = original_open(opener, effective_request, timeout=timeout)
+            except urllib.error.HTTPError as error:
+                if method not in ("GET", "HEAD", "OPTIONS") or getattr(request, "data", None) is not None:
+                    raise
+                decision = _urllib_response_decision(error)
+                if not decision:
+                    raise
+                target_url = _response_url(error)
+                _diagnostic("challenge_detected", host=_host(target_url), method=method,
+                            status=_response_status(error),
+                            reason=getattr(_LOCAL, "classification_reason", "unknown"), adapter="urllib")
+                handoff = _approved_browser_handoff(target_url, decision, _response_status(error))
+                if not handoff or not handoff.get("approved"):
+                    raise
+                error.close()
+                retry_request = _copy_urllib_request_with_browser_state(request)
+                _diagnostic("request_retry_started", host=_host(target_url), method=method, adapter="urllib")
+                try:
+                    retried = original_open(opener, retry_request, timeout=timeout)
+                    _diagnostic("request_retry_completed", host=_host(_response_url(retried)),
+                                method=method, retry_status=_response_status(retried), adapter="urllib")
+                    return retried
+                except Exception as retry_error:
+                    _diagnostic("request_retry_failed", host=_host(target_url), method=method,
+                                reason=retry_error.__class__.__name__, adapter="urllib")
+                    raise
+
             if method not in ("GET", "HEAD", "OPTIONS") or getattr(request, "data", None) is not None:
-                raise
-            decision = _urllib_response_decision(error)
+                return response
+            decision = _urllib_response_decision(response)
             if not decision:
-                raise
-            target_url = _response_url(error)
+                return response
+            target_url = _response_url(response)
             _diagnostic("challenge_detected", host=_host(target_url), method=method,
-                        status=_response_status(error),
+                        status=_response_status(response),
                         reason=getattr(_LOCAL, "classification_reason", "unknown"), adapter="urllib")
-            handoff = _approved_browser_handoff(target_url, decision, _response_status(error))
+            handoff = _approved_browser_handoff(target_url, decision, _response_status(response))
             if not handoff or not handoff.get("approved"):
-                raise
-            error.close()
+                return response
+            response.close()
             retry_request = _copy_urllib_request_with_browser_state(request)
             _diagnostic("request_retry_started", host=_host(target_url), method=method, adapter="urllib")
             try:
@@ -470,32 +539,8 @@ def _install_urllib():
                 _diagnostic("request_retry_failed", host=_host(target_url), method=method,
                             reason=retry_error.__class__.__name__, adapter="urllib")
                 raise
-
-        method = str(request.get_method() or "GET").upper()
-        if method not in ("GET", "HEAD", "OPTIONS") or getattr(request, "data", None) is not None:
-            return response
-        decision = _urllib_response_decision(response)
-        if not decision:
-            return response
-        target_url = _response_url(response)
-        _diagnostic("challenge_detected", host=_host(target_url), method=method,
-                    status=_response_status(response),
-                    reason=getattr(_LOCAL, "classification_reason", "unknown"), adapter="urllib")
-        handoff = _approved_browser_handoff(target_url, decision, _response_status(response))
-        if not handoff or not handoff.get("approved"):
-            return response
-        response.close()
-        retry_request = _copy_urllib_request_with_browser_state(request)
-        _diagnostic("request_retry_started", host=_host(target_url), method=method, adapter="urllib")
-        try:
-            retried = original_open(opener, retry_request, timeout=timeout)
-            _diagnostic("request_retry_completed", host=_host(_response_url(retried)),
-                        method=method, retry_status=_response_status(retried), adapter="urllib")
-            return retried
-        except Exception as retry_error:
-            _diagnostic("request_retry_failed", host=_host(target_url), method=method,
-                        reason=retry_error.__class__.__name__, adapter="urllib")
-            raise
+        finally:
+            _LOCAL.urllib_open_depth = previous_depth
 
     monitored_open._droidpy_crawler_wrapped = True
     opener_type.open = monitored_open
