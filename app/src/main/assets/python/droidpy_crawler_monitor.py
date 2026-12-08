@@ -396,7 +396,7 @@ def _install_urllib():
             return response
         response.close()
         retry_request = _copy_urllib_request_with_browser_state(request)
-        return original_open(opener, retry_request, timeout)
+        return original_open(opener, retry_request, timeout=timeout)
 
     monitored_open._droidpy_crawler_wrapped = True
     opener_type.open = monitored_open

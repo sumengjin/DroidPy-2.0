@@ -301,6 +301,12 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                 self.assertEqual(len(handler.calls), 2)
                 self.assertEqual(handler.calls[1].get_header("Cookie"), "session_id=fresh")
                 self.assertEqual(handler.calls[1].get_header("User-agent"), "Browser UA")
+                self.assertIsNone(handler.calls[1].data, "Retry must not turn timeout into a request body")
+                self.assertIs(
+                    handler.calls[1].timeout,
+                    urllib.request.socket._GLOBAL_DEFAULT_TIMEOUT,
+                    "Retry must preserve the caller timeout setting",
+                )
                 handoff.assert_called_once()
         finally:
             OpenerDirector.open = original_open
