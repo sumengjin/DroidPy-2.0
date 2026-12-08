@@ -1,6 +1,8 @@
 package org.droidpy.next
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.os.SystemClock
 import android.content.Context
@@ -2258,7 +2260,9 @@ private fun EditorPane(
     val editorCodeFontFamily = DroidPyTypography.codeFamily
     val keyboardController = LocalSoftwareKeyboardController.current
     val systemTextToolbar = LocalTextToolbar.current
-    val keyboardPreservingTextToolbar = remember(systemTextToolbar, keyboardController) {
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var pendingKeyboardHide by remember { mutableStateOf<Runnable?>(null) }
+    val keyboardPreservingTextToolbar = remember(systemTextToolbar, keyboardController, mainHandler) {
         object : TextToolbar {
             override val status get() = systemTextToolbar.status
 
@@ -2269,10 +2273,9 @@ private fun EditorPane(
                 onCutRequested: (() -> Unit)?,
                 onSelectAllRequested: (() -> Unit)?
             ) {
-                // Long-press selection should show the native text actions without
-                // automatically opening the Android IME. A normal tap remains handled
-                // by OutlinedTextField and can open the keyboard normally.
-                keyboardController?.hide()
+                // TextField may request the IME after the long-press callback. Hiding it
+                // synchronously races that request, so present the selection menu first
+                // and hide the IME shortly afterwards.
                 systemTextToolbar.showMenu(
                     rect,
                     onCopyRequested,
@@ -2280,6 +2283,15 @@ private fun EditorPane(
                     onCutRequested,
                     onSelectAllRequested
                 )
+                pendingKeyboardHide?.let { mainHandler.removeCallbacks(it) }
+                val hideIme = Runnable {
+                    Log.i("DroidPyEditorInput", "selection toolbar: hide IME after long-press")
+                    keyboardController?.hide()
+                    pendingKeyboardHide = null
+                }
+                pendingKeyboardHide = hideIme
+                mainHandler.postDelayed(hideIme, 140L)
+                Log.i("DroidPyEditorInput", "selection toolbar shown; deferred IME hide scheduled")
             }
 
             override fun hide() = systemTextToolbar.hide()
@@ -2432,8 +2444,20 @@ private fun EditorPane(
                     onSourceChange(adjusted.text)
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth()
+                    // A fresh editor tap cancels a pending long-press IME suppression,
+                    // so it can open the keyboard normally even if selection just ended.
+                    .pointerInput(mainHandler) {
+                        awaitEachGesture {
+                            awaitFirstDown(pass = PointerEventPass.Initial)
+                            pendingKeyboardHide?.let { mainHandler.removeCallbacks(it) }
+                            if (pendingKeyboardHide != null) {
+                                pendingKeyboardHide = null
+                                Log.i("DroidPyEditorInput", "editor touch: cancelled deferred IME hide")
+                            }
+                        }
+                    }
                     .onFocusChanged { state ->
-                        Log.d("DroidPyEditorInput", "editor focused=${state.isFocused}")
+                        Log.i("DroidPyEditorInput", "editor focused=${state.isFocused}")
                     }
                     .focusRequester(focusRequester),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
