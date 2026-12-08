@@ -1898,6 +1898,16 @@ def clipboard_set(text):
             File(this, "bin").mkdirs()
             File(this, "lib").mkdirs()
         }
+        // pip installs into this isolated user base; expose its versioned package
+        // directory directly so every PTY-launched script can import those modules.
+        // This is an explicit runtime path, not a dependency on sitecustomize.
+        val pythonUserSitePackages = File(usrDir, "lib").listFiles()
+            ?.filter { it.isDirectory && it.name.startsWith("python3.") }
+            ?.map { File(pyUserDir, "lib/${it.name}/site-packages").absolutePath }
+            .orEmpty()
+        val pythonPath = (listOf(droidLib, workspaceDir.absolutePath) + pythonUserSitePackages)
+            .distinct()
+            .joinToString(File.pathSeparator)
         val env = mutableMapOf(
             "PREFIX" to usrDir.absolutePath,
             "SHELL" to shAbs,
@@ -1905,7 +1915,7 @@ def clipboard_set(text):
             "CMAKE_SH" to shAbs,
             "PYTHONHOME" to usrDir.absolutePath,
             "PYTHONUSERBASE" to pyUserDir.absolutePath,
-            "PYTHONPATH" to "$droidLib:${workspaceDir.absolutePath}",
+            "PYTHONPATH" to pythonPath,
             "HOME" to homeDir.absolutePath,
             "ENV" to File(homeDir, ".droidpy_shellrc").absolutePath,
             "EXTERNAL_STORAGE" to sdcard,

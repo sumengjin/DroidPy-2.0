@@ -976,22 +976,9 @@ private fun WorkspaceFoundation(
     // It lives in the workspace composition, not the disposable terminal pane.
     var isRunRequestPending by remember { mutableStateOf(false) }
     var isInitializingPython by remember { mutableStateOf(false) }
-    var initializationStartedAtElapsedMs by remember { mutableStateOf(0L) }
-    var initializationElapsedMs by remember { mutableStateOf(0L) }
+    var isRunStopRequested by remember { mutableStateOf(false) }
     var pythonHealthRefreshKey by remember { mutableStateOf(0) }
     var isPaused by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isInitializingPython, initializationStartedAtElapsedMs) {
-        if (!isInitializingPython || initializationStartedAtElapsedMs <= 0L) {
-            initializationElapsedMs = 0L
-            return@LaunchedEffect
-        }
-        while (isInitializingPython) {
-            initializationElapsedMs =
-                (SystemClock.elapsedRealtime() - initializationStartedAtElapsedMs).coerceAtLeast(0L)
-            delay(1000L)
-        }
-    }
 
     var command by remember { mutableStateOf("") }
     var tabletSplitEnabled by remember { mutableStateOf(true) }
@@ -1001,6 +988,7 @@ private fun WorkspaceFoundation(
     // runtime, initialize if needed, then continue with this same saved snapshot.
     val onRunOrStopScript: () -> Unit = {
         if (isRunning) {
+            isRunStopRequested = true
             saveScope.launch {
                 try {
                     termuxRuntimeManager.gateway.post("/stop")
@@ -1034,16 +1022,24 @@ private fun WorkspaceFoundation(
                         }
 
                         val health = termuxRuntimeManager.gateway.pythonHealth()
+                        // Initialization is phase one of the existing script run.
+                        // Keep the original Run/Stop state and terminal timer active.
+                        isRunning = true
+                        isPaused = false
+                        isRunStopRequested = false
                         if (!health.optBoolean("hasPython")) {
                             showEditor = false
                             isInitializingPython = true
-                            initializationStartedAtElapsedMs = SystemClock.elapsedRealtime()
                             terminal = (terminal +
                                 "\nDroidPy 正在準備執行 ${committed.draft.fileName}。\n" +
                                 "Python 環境尚未就緒，開始自動初始化…\n").takeLast(120000)
                             Log.i("DroidPyInit", "Run queued; starting bridge-managed Python initialization")
                             val initExitCode = termuxRuntimeManager.gateway.initializePython { output ->
                                 terminal = (terminal + output).takeLast(120000)
+                            }
+                            if (isRunStopRequested || initExitCode == -1) {
+                                terminal = (terminal + "\nDroidPy 程式已停止。\n").takeLast(120000)
+                                return@launch
                             }
                             if (initExitCode != 0) {
                                 error("Python 初始化失敗（exit code $initExitCode），原腳本尚未執行。")
@@ -1054,15 +1050,17 @@ private fun WorkspaceFoundation(
                             }
                             val version = verifiedHealth.optString("pythonVersion").takeIf { it.isNotBlank() }
                                 ?: "Python"
+                            isInitializingPython = false
                             pythonHealthRefreshKey++
                             terminal = (terminal +
                                 "\nDroidPy $version 已就緒，現在接續執行 ${committed.draft.fileName}。\n").takeLast(120000)
-                            isInitializingPython = false
-                            initializationStartedAtElapsedMs = 0L
                         }
 
-                        isRunning = true
-                        isPaused = false
+                        if (isRunStopRequested) {
+                            terminal = (terminal + "\nDroidPy 程式已停止。\n").takeLast(120000)
+                            return@launch
+                        }
+                        isInitializingPython = false
                         showEditor = false
                         terminal = (terminal +
                             "\nDroidPy ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} 正在執行 ${committed.draft.fileName}…\n").takeLast(120000)
@@ -1096,9 +1094,9 @@ private fun WorkspaceFoundation(
                             "\nDroidPy $failureLabel：${error.message ?: error.javaClass.simpleName}\n").takeLast(120000)
                     } finally {
                         isInitializingPython = false
-                        initializationStartedAtElapsedMs = 0L
                         isRunning = false
                         isPaused = false
+                        isRunStopRequested = false
                         isRunRequestPending = false
                     }
                 }
@@ -1441,25 +1439,13 @@ private fun WorkspaceFoundation(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isPaused) "繼續" else "暫停", color = topNavigationUnselected, maxLines = 1) }
                             }
                         }
-                        if (isInitializingPython) {
-                            val totalSeconds = initializationElapsedMs / 1000L
-                            val elapsedLabel = if (totalSeconds >= 3600L) {
-                                String.format(java.util.Locale.US, "%02d:%02d:%02d", totalSeconds / 3600L, (totalSeconds / 60L) % 60L, totalSeconds % 60L)
-                            } else {
-                                String.format(java.util.Locale.US, "%02d:%02d", totalSeconds / 60L, totalSeconds % 60L)
-                            }
-                            Text("Python 初始化中 · $elapsedLabel",
-                                color = topNavigationAccent,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1)
-                        }
                         TextButton(
                             enabled = isRunning || (!isRunRequestPending && source.isNotBlank()),
                             onClick = onRunOrStopScript,
                             contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
                             colors = ButtonDefaults.textButtonColors(containerColor = Color.Transparent, contentColor = topNavigationUnselected, disabledContainerColor = Color.Transparent)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else if (isInitializingPython) "初始化中" else "執行", color = topNavigationUnselected, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else "執行", color = topNavigationUnselected, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                         }
                     }
                 }

@@ -720,7 +720,6 @@ fun NativeTerminalScreen(
     }
     // A recreated PTY session has a fresh scrollback; reset both append cursors
     // with the session so the visible transcript is restored into that one terminal.
-    var lastExternalOutput by remember(terminalHost, session) { mutableStateOf("") }
     var lastPackageOutput by remember(terminalHost, session) { mutableStateOf("") }
     val sessionClient = remember(terminalHost) {
         object : TerminalSessionClient {
@@ -1187,7 +1186,7 @@ fun NativeTerminalScreen(
                     }
                     if (terminalCommandStartedAtMs == null) terminalCommandDurationMs = null
                     packageOutput = ""
-                    lastExternalOutput = externalOutput
+                    session?.let { terminalHost.updateExternalOutputCursor(it, externalOutput) }
                     terminalClearGeneration++
                     onClearOutput()
                     terminalViewRef.value?.onScreenUpdated()
@@ -1383,7 +1382,7 @@ fun NativeTerminalScreen(
             LaunchedEffect(externalOutput, session, terminalViewReady, terminalViewRef.value) {
                 val activeSession = session ?: return@LaunchedEffect
                 val emulator = activeSession.getEmulator() ?: return@LaunchedEffect
-                val previous = lastExternalOutput
+                val previous = terminalHost.externalOutputCursor(activeSession)
                 val appended = if (externalOutput.startsWith(previous)) {
                     externalOutput.substring(previous.length)
                 } else {
@@ -1410,11 +1409,11 @@ fun NativeTerminalScreen(
                     }
                     val bytes = terminalSafeOutput.toByteArray(Charsets.UTF_8)
                     emulator.append(bytes, bytes.size)
-                    lastExternalOutput = externalOutput
                     terminalTranscript = emulator.screen.transcriptText.orEmpty()
                     terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
                     terminalViewRef.value?.onScreenUpdated()
                 }
+                terminalHost.updateExternalOutputCursor(activeSession, externalOutput)
             }
 
             errorText?.let {

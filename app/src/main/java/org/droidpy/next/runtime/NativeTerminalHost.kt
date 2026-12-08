@@ -13,12 +13,35 @@ interface NativeTerminalHost {
     fun registerPid(session: TerminalSession, pid: Int)
     fun writeActivePythonInput(text: String): Boolean
     fun logDiagnostic(tag: String, message: String)
+    /** Cursor survives terminal-pane recreation so streamed output is never replayed. */
+    fun externalOutputCursor(session: TerminalSession): String = ""
+    fun updateExternalOutputCursor(session: TerminalSession, value: String) {}
     fun finishSession(session: TerminalSession)
 }
 
 internal class BridgeNativeTerminalHost(
     private val bridge: EmbeddedTermuxBridge
 ) : NativeTerminalHost {
+    private val outputCursorLock = Any()
+    private var outputCursorSession: TerminalSession? = null
+    private var outputCursor = ""
+
+    override fun externalOutputCursor(session: TerminalSession): String =
+        synchronized(outputCursorLock) {
+            if (outputCursorSession !== session) {
+                outputCursorSession = session
+                outputCursor = ""
+            }
+            outputCursor
+        }
+
+    override fun updateExternalOutputCursor(session: TerminalSession, value: String) {
+        synchronized(outputCursorLock) {
+            if (outputCursorSession !== session) outputCursorSession = session
+            outputCursor = value
+        }
+    }
+
     override fun createSession(client: TerminalSessionClient): TerminalSession? =
         bridge.createNativeTerminalSession(client)
 
