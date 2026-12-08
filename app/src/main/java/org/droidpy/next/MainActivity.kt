@@ -1107,6 +1107,11 @@ private fun WorkspaceFoundation(
                                     pendingCrawlerInterventionId = requestId
                                     crawlerBrowserInitialUrl = request.optString("url").takeIf { it.isNotBlank() }
                                     crawlerBrowserReason = request.optString("reason").takeIf { it.isNotBlank() }
+                                    termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic(
+                                        "CrawlerFlow",
+                                        "browser_ui_opened host=" + request.optString("host").replace(Regex("[^A-Za-z0-9.-]"), "").take(253) +
+                                            " status=" + request.optInt("status", 0)
+                                    )
                                     showCrawlerBrowser = true
                                     terminal = (terminal + "\nDroidPy 偵測到網站需要人工登入或驗證，已暫停等待並開啟爬蟲工作台。\n").takeLast(120000)
                                 }
@@ -1679,6 +1684,11 @@ private fun WorkspaceFoundation(
                 val requestId = pendingCrawlerInterventionId
                 if (requestId != null) {
                     try {
+                        termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic(
+                            "CrawlerFlow",
+                            "session_handoff_submitted host=" + host.replace(Regex("[^A-Za-z0-9.-]"), "").take(253) +
+                                " cookieCount=" + count
+                        )
                         termuxRuntimeManager.gateway.respondCrawlerIntervention(requestId, session)
                         pendingCrawlerInterventionId = null
                         crawlerBrowserInitialUrl = null

@@ -2564,6 +2564,7 @@ def clipboard_set(text):
                 "/run-stream",
                 "/crawler/intervention",
                 "/crawler/intervention/respond",
+                "/crawler/diagnostic",
                 "/initialize-python",
                 "/install-stream",
                 "/shell-stream",
@@ -2588,7 +2589,7 @@ def clipboard_set(text):
             }
 
             val suppliedToken = headers["x-droidpy-token"]
-            val crawlerMonitorAuthorized = path == "/crawler/intervention" &&
+            val crawlerMonitorAuthorized = path in setOf("/crawler/intervention", "/crawler/diagnostic") &&
                 suppliedToken != null && suppliedToken == activeCrawlerInterventionToken
             if (suppliedToken != token && !crawlerMonitorAuthorized) {
                 writeJson(out, 401, JSONObject().put("error", "Invalid token"))
@@ -2625,6 +2626,34 @@ def clipboard_set(text):
             }
 
             when {
+                method == "POST" && path == "/crawler/diagnostic" -> {
+                    val stage = bodyJson.optString("stage", "").take(48)
+                        .takeIf { it.matches(Regex("[A-Za-z0-9_]+")) }
+                    if (stage.isNullOrBlank()) {
+                        writeJson(out, 400, JSONObject().put("ok", false).put("error", "Invalid diagnostic stage"))
+                    } else {
+                        val host = bodyJson.optString("host", "").replace(Regex("[^A-Za-z0-9.:-]"), "").take(253)
+                        val methodName = bodyJson.optString("method", "").replace(Regex("[^A-Za-z]"), "").take(12)
+                        val adapter = bodyJson.optString("adapter", "").replace(Regex("[^A-Za-z0-9_,.-]"), "").take(32)
+                        val reason = bodyJson.optString("reason", "").replace(Regex("[^A-Za-z0-9 _()/-]"), "").take(100)
+                        val details = buildList {
+                            if (host.isNotBlank()) add("host=" + host)
+                            if (methodName.isNotBlank()) add("method=" + methodName)
+                            if (adapter.isNotBlank()) add("adapter=" + adapter)
+                            if (bodyJson.has("status")) add("status=" + bodyJson.optInt("status", 0).coerceIn(0, 599))
+                            if (bodyJson.has("retry_status")) add("retryStatus=" + bodyJson.optInt("retry_status", 0).coerceIn(0, 599))
+                            if (bodyJson.has("elapsed_ms")) add("elapsedMs=" + bodyJson.optInt("elapsed_ms", 0).coerceAtLeast(0))
+                            if (bodyJson.has("cookie_count")) add("cookieCount=" + bodyJson.optInt("cookie_count", 0).coerceAtLeast(0))
+                            if (bodyJson.has("local_storage_count")) add("localStorageCount=" + bodyJson.optInt("local_storage_count", 0).coerceAtLeast(0))
+                            if (bodyJson.has("session_storage_count")) add("sessionStorageCount=" + bodyJson.optInt("session_storage_count", 0).coerceAtLeast(0))
+                            if (bodyJson.has("approved")) add("approved=" + bodyJson.optBoolean("approved", false))
+                            if (reason.isNotBlank()) add("reason=" + reason)
+                        }
+                        appendNativeLog("CrawlerDiag", "stage=" + stage + " " + details.joinToString(" "))
+                        writeJson(out, 200, JSONObject().put("ok", true))
+                    }
+                }
+
                 method == "POST" && path == "/crawler/intervention" -> {
                     val requestId = UUID.randomUUID().toString()
                     val pending = PendingCrawlerIntervention(requestId)

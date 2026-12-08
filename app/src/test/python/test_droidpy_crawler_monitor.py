@@ -184,6 +184,55 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             monitor.browser_storage("https://example.test/", "indexeddb")
 
+    def test_diagnostic_sends_only_allowlisted_metadata_and_restores_thread_state(self):
+        captured = {}
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size=-1): return b"ok"
+        def fake_urlopen(request, timeout):
+            captured["url"] = request.full_url
+            captured["payload"] = __import__("json").loads(request.data.decode("utf-8"))
+            captured["timeout"] = timeout
+            return FakeResponse()
+        old = (monitor._ENABLED, monitor._BRIDGE, monitor._TOKEN,
+               getattr(monitor._LOCAL, "inside", False))
+        try:
+            monitor._ENABLED = True
+            monitor._BRIDGE = "http://127.0.0.1:8767"
+            monitor._TOKEN = "private-bridge-token"
+            monitor._LOCAL.inside = False
+            with mock.patch.object(monitor.urllib.request, "urlopen", side_effect=fake_urlopen):
+                monitor._diagnostic("request_retry_completed", host="example.test",
+                    method="GET", retry_status=200, adapter="urllib",
+                    cookie="secret", token="secret", url="https://example.test/?token=secret")
+            self.assertEqual(captured["url"], "http://127.0.0.1:8767/crawler/diagnostic")
+            self.assertEqual(captured["timeout"], 2)
+            self.assertEqual(captured["payload"], {
+                "stage": "request_retry_completed", "host": "example.test",
+                "method": "GET", "retry_status": 200, "adapter": "urllib"})
+            self.assertFalse(monitor._LOCAL.inside)
+        finally:
+            monitor._ENABLED, monitor._BRIDGE, monitor._TOKEN = old[:3]
+            monitor._LOCAL.inside = old[3]
+
+    def test_diagnostic_is_best_effort_when_native_bridge_is_unavailable(self):
+        old = (monitor._ENABLED, monitor._BRIDGE, monitor._TOKEN)
+        try:
+            monitor._ENABLED = True
+            monitor._BRIDGE = "http://127.0.0.1:8767"
+            monitor._TOKEN = "private-bridge-token"
+            with mock.patch.object(monitor.urllib.request, "urlopen", side_effect=OSError("offline")):
+                monitor._diagnostic("challenge_detected", host="example.test", status=403)
+        finally:
+            monitor._ENABLED, monitor._BRIDGE, monitor._TOKEN = old
+
+    def test_native_bridge_has_crawler_diagnostic_endpoint(self):
+        source = Path("app/src/main/java/org/droidpy/next/EmbeddedTermuxBridge.kt").read_text(encoding="utf-8")
+        self.assertIn('"/crawler/diagnostic"', source)
+        self.assertIn('path == "/crawler/diagnostic"', source)
+        self.assertIn('appendNativeLog("CrawlerDiag"', source)
+
     def test_browser_session_is_reused_by_new_requests_sessions(self):
         class CookieJar:
             def __init__(self):

@@ -37,6 +37,54 @@ _LOGIN_MARKERS = (
     "please sign in", "please log in", "authentication required",
     "session expired", "your session has expired",
 )
+ 
+_DIAGNOSTIC_FIELDS = ("host", "method", "reason", "status", "elapsed_ms",
+                      "cookie_count", "local_storage_count", "session_storage_count",
+                      "approved", "retry_status", "adapter")
+
+
+def _diagnostic(stage, **fields):
+    """Send redacted crawler lifecycle metadata to the native diagnostic log."""
+    if not _ENABLED or not _BRIDGE or not _TOKEN:
+        return
+    payload = {"stage": str(stage)[:48]}
+    for name in _DIAGNOSTIC_FIELDS:
+        if name not in fields:
+            continue
+        value = fields[name]
+        if name == "host":
+            value = re.sub(r"[^A-Za-z0-9.:-]", "", str(value or ""))[:253]
+        elif name in ("method", "adapter"):
+            value = re.sub(r"[^A-Za-z0-9_,.-]", "", str(value or ""))[:32]
+        elif name == "reason":
+            value = re.sub(r"[^A-Za-z0-9 _()/-]", "", str(value or ""))[:100]
+        elif name in ("status", "elapsed_ms", "cookie_count", "local_storage_count",
+                      "session_storage_count", "retry_status"):
+            try:
+                value = max(0, min(int(value), 2147483647))
+            except (TypeError, ValueError):
+                continue
+        elif name == "approved":
+            value = bool(value)
+        payload[name] = value
+    previous_inside = getattr(_LOCAL, "inside", False)
+    _LOCAL.inside = True
+    try:
+        request = urllib.request.Request(
+            _BRIDGE + "/crawler/diagnostic",
+            data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+            headers={"Content-Type": "application/json; charset=utf-8",
+                     "X-DroidPy-Token": _TOKEN},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=2) as response:
+            response.read(128)
+    except Exception:
+        # Diagnostics must never interrupt or alter the user's original script.
+        pass
+    finally:
+        _LOCAL.inside = previous_inside
+
 
 
 def _host(url):
@@ -323,12 +371,19 @@ def _copy_urllib_request_with_browser_state(request):
 
 def _approved_browser_handoff(url, reason, status):
     handoff = None
+    requested_host = _host(url)
+    started_at = time.monotonic()
     with _INTERVENTION_LOCK:
         _PAUSE_EVENT.clear()
         _LOCAL.inside = True
+        _diagnostic("intervention_wait_started", host=requested_host, status=status, reason=reason)
         try:
             handoff = _request_browser_session(url, reason, status)
-            if handoff and handoff.get("approved"):
+            approved = bool(handoff and handoff.get("approved"))
+            _diagnostic("intervention_approved" if approved else "intervention_not_approved",
+                        host=requested_host, approved=approved,
+                        elapsed_ms=int((time.monotonic() - started_at) * 1000))
+            if approved:
                 session_data = handoff.get("session") or {}
                 session_url = str(session_data.get("url") or url)
                 host = _host(session_url)
@@ -347,6 +402,10 @@ def _approved_browser_handoff(url, reason, status):
                             "session_storage": dict(session_storage) if isinstance(session_storage, dict) else {},
                             "updated_at": time.monotonic(),
                         }
+                    _diagnostic("session_received", host=host,
+                                cookie_count=len(cookies) if isinstance(cookies, dict) else 0,
+                                local_storage_count=len(local_storage) if isinstance(local_storage, dict) else 0,
+                                session_storage_count=len(session_storage) if isinstance(session_storage, dict) else 0)
         finally:
             _LOCAL.inside = False
             _PAUSE_EVENT.set()
@@ -378,12 +437,24 @@ def _install_urllib():
             decision = _urllib_response_decision(error)
             if not decision:
                 raise
-            handoff = _approved_browser_handoff(_response_url(error), decision, _response_status(error))
+            target_url = _response_url(error)
+            _diagnostic("challenge_detected", host=_host(target_url), method=method,
+                        status=_response_status(error), reason=decision, adapter="urllib")
+            handoff = _approved_browser_handoff(target_url, decision, _response_status(error))
             if not handoff or not handoff.get("approved"):
                 raise
             error.close()
             retry_request = _copy_urllib_request_with_browser_state(request)
-            return original_open(opener, retry_request, timeout=timeout)
+            _diagnostic("request_retry_started", host=_host(target_url), method=method, adapter="urllib")
+            try:
+                retried = original_open(opener, retry_request, timeout=timeout)
+                _diagnostic("request_retry_completed", host=_host(_response_url(retried)),
+                            method=method, retry_status=_response_status(retried), adapter="urllib")
+                return retried
+            except Exception as retry_error:
+                _diagnostic("request_retry_failed", host=_host(target_url), method=method,
+                            reason=retry_error.__class__.__name__, adapter="urllib")
+                raise
 
         method = str(request.get_method() or "GET").upper()
         if method not in ("GET", "HEAD", "OPTIONS") or getattr(request, "data", None) is not None:
@@ -391,12 +462,24 @@ def _install_urllib():
         decision = _urllib_response_decision(response)
         if not decision:
             return response
-        handoff = _approved_browser_handoff(_response_url(response), decision, _response_status(response))
+        target_url = _response_url(response)
+        _diagnostic("challenge_detected", host=_host(target_url), method=method,
+                    status=_response_status(response), reason=decision, adapter="urllib")
+        handoff = _approved_browser_handoff(target_url, decision, _response_status(response))
         if not handoff or not handoff.get("approved"):
             return response
         response.close()
         retry_request = _copy_urllib_request_with_browser_state(request)
-        return original_open(opener, retry_request, timeout=timeout)
+        _diagnostic("request_retry_started", host=_host(target_url), method=method, adapter="urllib")
+        try:
+            retried = original_open(opener, retry_request, timeout=timeout)
+            _diagnostic("request_retry_completed", host=_host(_response_url(retried)),
+                        method=method, retry_status=_response_status(retried), adapter="urllib")
+            return retried
+        except Exception as retry_error:
+            _diagnostic("request_retry_failed", host=_host(target_url), method=method,
+                        reason=retry_error.__class__.__name__, adapter="urllib")
+            raise
 
     monitored_open._droidpy_crawler_wrapped = True
     opener_type.open = monitored_open
@@ -430,6 +513,9 @@ def _install_requests():
         decision = _classify(response, inspect_body=not bool(kwargs.get("stream", False)))
         if not decision:
             return response
+        _diagnostic("challenge_detected", host=_host(str(getattr(response, "url", "") or "")),
+                    method=method, status=getattr(response, "status_code", 0),
+                    reason=decision, adapter="requests")
 
         handoff = None
         with _INTERVENTION_LOCK:
@@ -486,5 +572,7 @@ def install():
     if _INSTALLED or not _ENABLED:
         return
     _INSTALLED = True
-    _install_urllib()
-    _install_requests()
+    urllib_ready = _install_urllib()
+    requests_ready = _install_requests()
+    _diagnostic("monitor_started",
+                adapter=",".join(name for name, ready in (("urllib", urllib_ready), ("requests", requests_ready)) if ready))
