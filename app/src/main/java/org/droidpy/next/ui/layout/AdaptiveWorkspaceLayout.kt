@@ -27,7 +27,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.zIndex
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -143,10 +146,37 @@ fun DroidPyAdaptiveWorkspace(
                 }
             }
         } else {
+            // Keep both phone panes composed while switching destinations. The terminal
+            // owns a native PTY session; disposing it on every tab change kills the shell
+            // and resets its streamed-output cursor, replaying the cumulative transcript
+            // into a newly created session whenever the user returns to the terminal.
+            // Keep the inactive pane underneath the active one so its session and output
+            // stream remain alive, while hiding it from rendering and accessibility.
             Box(Modifier.fillMaxSize()) {
-                when (activePane) {
-                    DroidPyWorkspacePane.EDITOR -> editorContent()
-                    DroidPyWorkspacePane.TERMINAL -> terminalContent()
+                if (activePane == DroidPyWorkspacePane.EDITOR) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .alpha(0f)
+                            .zIndex(0f)
+                            .clearAndSetSemantics {},
+                    ) {
+                        terminalContent()
+                    }
+                    Box(Modifier.fillMaxSize().zIndex(1f)) {
+                        editorContent()
+                    }
+                } else {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .alpha(0f)
+                            .zIndex(0f)
+                            .clearAndSetSemantics {},
+                    ) {
+                        editorContent()
+                    }
+                    Box(Modifier.fillMaxSize().zIndex(1f)) {
+                        terminalContent()
+                    }
                 }
             }
         }

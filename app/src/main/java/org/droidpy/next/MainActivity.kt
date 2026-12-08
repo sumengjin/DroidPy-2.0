@@ -972,6 +972,8 @@ private fun WorkspaceFoundation(
     var terminalColumns by remember { mutableStateOf(80) }
     var terminalRows by remember { mutableStateOf(24) }
     var isRunning by remember { mutableStateOf(false) }
+    // Reserve the launch synchronously before the asynchronous Python health check.
+    var isRunRequestPending by remember { mutableStateOf(false) }
     var pendingRunAfterInitialization by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
 
@@ -992,11 +994,13 @@ private fun WorkspaceFoundation(
                     terminal += "\nDroidPy 停止失敗：${error.message}\n"
                 }
             }
-        } else {
+        } else if (!isRunRequestPending) {
             val draft = autosaveDraft
             if (draft == null || !runtimeReady) {
                 terminal += "\nDroidPy Termux 尚未就緒，無法執行。\n"
             } else {
+                // This state update happens in the click callback, before any suspend call.
+                isRunRequestPending = true
                 Log.i("DroidPyInit", "Run tapped; checking Python health")
                 saveScope.launch {
                     val health = runCatching {
@@ -1009,6 +1013,7 @@ private fun WorkspaceFoundation(
                         showEditor = false
                         Log.i("DroidPyInit", "Python unavailable; pending run enabled and switching to native terminal")
                         if (health == null) terminal += "\nDroidPy 無法確認 Python 環境，請在終端機完成初始化後再執行。\n"
+                        isRunRequestPending = false
                         return@launch
                     }
                     isRunning = true
@@ -1058,6 +1063,7 @@ private fun WorkspaceFoundation(
                     } finally {
                         isRunning = false
                         isPaused = false
+                        isRunRequestPending = false
                     }
                 }
             }
