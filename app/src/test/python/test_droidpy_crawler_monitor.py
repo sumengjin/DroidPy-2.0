@@ -294,7 +294,7 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             self.assertIsNone(monitor._urllib_response_decision(response_obj))
         diagnostic.assert_called_once_with(
             "response_not_challenge", host="example.test", status=200,
-            reason="no_login_or_challenge_marker", adapter="urllib"
+            reason="no_match", adapter="urllib"
         )
         self.assertEqual(response_obj.read(), body)
 
