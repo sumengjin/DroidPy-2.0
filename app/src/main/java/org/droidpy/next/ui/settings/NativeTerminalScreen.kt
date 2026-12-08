@@ -631,9 +631,6 @@ fun NativeTerminalScreen(
     var nativePromptGeneration by remember(terminalHost) { mutableStateOf(0L) }
     var nativePromptExitCode by remember(terminalHost) { mutableStateOf(-1) }
     var terminalCommandElapsedMs by remember { mutableStateOf(0L) }
-    // Shell input is not work until Enter submits it. Keep typed prompt echo
-    // from activating the shared activity timer before command execution begins.
-    var terminalCommandInputPending by remember(terminalHost) { mutableStateOf(false) }
     // Any terminal work starts the workspace-owned clock. The timestamp is not
     // stored in this disposable composable, so pane changes cannot reset it.
     fun startTerminalActivityTimer() {
@@ -737,19 +734,18 @@ fun NativeTerminalScreen(
                 enforceTransparentTerminalBackground(changedSession)
                 changedSession.getEmulator()?.let { emulator ->
                     val updatedTranscript = emulator.screen.transcriptText.orEmpty()
-                    if (updatedTranscript != terminalTranscript && !terminalCommandInputPending) {
-                        // Output is activity too: commands, interactive programs and
-                        // background PTY output must all activate the toolbar timer.
-                        // Typed shell prompt echo is excluded until Enter is pressed.
-                        startTerminalActivityTimer()
-                    }
+                    // Text changes also include soft-keyboard echo while editing the prompt.
+                    // They are not proof that a shell command has started.
                     terminalTranscript = updatedTranscript
                 }
                 terminalViewRef.value?.onScreenUpdated()
             }
             override fun onTitleChanged(changedSession: TerminalSession) {
                 val terminalTitle = changedSession.getTitle().orEmpty()
-                if (terminalTitle.startsWith("DROIDPY_PROMPT:")) {
+                if (terminalTitle.startsWith("DROIDPY_COMMAND_START")) {
+                    if (!scriptRunningState.value) startTerminalActivityTimer()
+                    status = runningLabel
+                } else if (terminalTitle.startsWith("DROIDPY_PROMPT:")) {
                     nativePromptExitCode = terminalTitle.substringAfterLast(':').toIntOrNull() ?: -1
                     nativePromptGeneration += 1L
                     if (!scriptRunningState.value) {
@@ -839,14 +835,8 @@ fun NativeTerminalScreen(
                     val input = String(Character.toChars(codePoint))
                     if (terminalHost.writeActivePythonInput(input)) return true
                 }
-                // Start the shell timer only when Enter submits the command.
-                // Character echo while editing the prompt must not count as work.
-                if (codePoint == 10 || codePoint == 13) {
-                    terminalCommandInputPending = false
-                    startTerminalActivityTimer()
-                } else if (!scriptRunningState.value) {
-                    terminalCommandInputPending = true
-                }
+                // Shell timing is driven by Bash PS0 after Enter, immediately before execution.
+                // Key callbacks differ between Android IME and hardware keyboard paths.
                 return false
             }
             override fun onEmulatorSet() {

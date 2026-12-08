@@ -336,6 +336,9 @@ class EmbeddedTermuxBridge(
                 put("TERM_PROGRAM", "DroidPy")
                 // Suppress Bash/sh prompts completely; DroidPy renders a single blinking bar cursor.
                 put("PS1", "")
+                // Bash expands PS0 after a complete command is submitted, immediately before execution.
+                // This works with Android soft-keyboard input, unlike TerminalView key callbacks.
+                put("PS0", "\u001B]0;DROIDPY_COMMAND_START\u0007")
                 // Every prompt must have a unique OSC title. Termux only notifies
                 // onTitleChanged when the title changes; a constant marker causes all
                 // commands after the first one to miss their timer completion callback.
@@ -744,8 +747,10 @@ class EmbeddedTermuxBridge(
             "[ -z \"${d}SUB\" ] && exit 1",
             "shift",
             "fix_prefix_symlinks() {",
+            "  ROOT=\"${d}1\"",
+            "  [ -d \"${d}ROOT\" ] || return 0",
             "  if [ -x \"${d}PREFIX/bin/find\" ]; then",
-            "    \"${d}PREFIX/bin/find\" \"${d}PREFIX/bin\" \"${d}PREFIX/etc\" \"${d}PREFIX/lib\" \"${d}PREFIX/libexec\" \"${d}PREFIX/share\" -maxdepth 5 -type l 2>/dev/null | while IFS= read -r item; do",
+            "    \"${d}PREFIX/bin/find\" \"${d}ROOT\" -maxdepth 10 -type l 2>/dev/null | while IFS= read -r item; do",
             "      tgt=\"${d}(readlink \"${d}item\" 2>/dev/null)\"",
             "      case \"${d}tgt\" in",
             "        /data/data/com.termux/files/usr/*)",
@@ -754,21 +759,18 @@ class EmbeddedTermuxBridge(
             "      esac",
             "    done",
             "  else",
-            "    for linkdir in \"${d}PREFIX/bin\" \"${d}PREFIX/etc/apt/trusted.gpg.d\" \"${d}PREFIX/etc/tls\" \"${d}PREFIX/lib\"; do",
-            "      [ -d \"${d}linkdir\" ] || continue",
-            "      for item in \"${d}linkdir\"/*; do",
-            "        [ -L \"${d}item\" ] || continue",
-            "        tgt=\"${d}(readlink \"${d}item\" 2>/dev/null)\"",
-            "        case \"${d}tgt\" in",
-            "          /data/data/com.termux/files/usr/*)",
-            "            ln -sf \"${d}PREFIX/${d}{tgt#/data/data/com.termux/files/usr/}\" \"${d}item\" 2>/dev/null || true",
-            "            ;;",
-            "        esac",
-            "      done",
+            "    for item in \"${d}ROOT\"/*; do",
+            "      [ -L \"${d}item\" ] || continue",
+            "      tgt=\"${d}(readlink \"${d}item\" 2>/dev/null)\"",
+            "      case \"${d}tgt\" in",
+            "        /data/data/com.termux/files/usr/*)",
+            "          ln -sf \"${d}PREFIX/${d}{tgt#/data/data/com.termux/files/usr/}\" \"${d}item\" 2>/dev/null || true",
+            "          ;;",
+            "      esac",
             "    done",
             "  fi",
             "}",
-            "rewrite_sysconfig_prefix() {",
+                        "rewrite_sysconfig_prefix() {",
             "  for sc in \"${d}PREFIX/lib/python3.\"*/_sysconfigdata*.py \"${d}PREFIX/lib/python3.\"*/config-*/Makefile \"${d}PREFIX/lib/pkgconfig/\"*.pc; do",
             "    [ -f \"${d}sc\" ] || continue",
             "    if grep -q \"/data/data/com.termux/files/usr\" \"${d}sc\" 2>/dev/null; then",
@@ -819,27 +821,24 @@ class EmbeddedTermuxBridge(
             "    fi",
             "    PAYLOAD=\"${d}STAGE/data/data/com.termux/files/usr\"",
             "    if [ -d \"${d}PAYLOAD\" ]; then",
-            "      if [ -x \"${d}PREFIX/bin/tar\" ]; then",
-            "        PAYLOAD_ARCHIVE=\"${d}STAGE/droidpy-payload.tar\"",
-            "        if ! \"${d}PREFIX/bin/tar\" -C \"${d}PAYLOAD\" -cf \"${d}PAYLOAD_ARCHIVE\" .; then",
-            "          echo \"DroidPy pkg 錯誤: 無法封裝 ${d}(basename \"${d}deb\") 的檔案。\" >&2",
-            "          INSTALL_FAILURE=1",
-            "          continue",
+            "      # Repair only the extracted package payload, never the whole PREFIX.",
+            "      chmod -R u+rwX,go+rX \"${d}PAYLOAD\" 2>/dev/null || true",
+            "      chmod -R 755 \"${d}PAYLOAD/libexec\" \"${d}PAYLOAD/lib/llvm-\"*\"/bin\" \"${d}PAYLOAD/aarch64-linux-android/bin\" 2>/dev/null || true",
+            "      fix_prefix_symlinks \"${d}PAYLOAD\"",
+            "      for f in \"${d}PAYLOAD/bin/\"*; do",
+            "        [ -f \"${d}f\" ] || continue",
+            "        chmod 755 \"${d}f\" 2>/dev/null || true",
+            "        if head -c 120 \"${d}f\" 2>/dev/null | grep -q \"#!/data/data/com.termux/files/usr/bin/\"; then",
+            "          sed -i \"1s|^#!/data/data/com.termux/files/usr/bin/|#!${d}PREFIX/bin/|\" \"${d}f\" 2>/dev/null || true",
             "        fi",
-            "        if ! \"${d}PREFIX/bin/tar\" -C \"${d}PREFIX\" -xpf \"${d}PAYLOAD_ARCHIVE\" --no-same-owner --overwrite; then",
-            "          if ! \"${d}PREFIX/bin/cp\" -af \"${d}PAYLOAD/.\" \"${d}PREFIX/\"; then",
-            "            echo \"DroidPy pkg 錯誤: 無法寫入 ${d}(basename \"${d}deb\") 的檔案。\" >&2",
-            "            INSTALL_FAILURE=1",
-            "            continue",
-            "          fi",
-            "        fi",
-            "      elif ! \"${d}PREFIX/bin/cp\" -af \"${d}PAYLOAD/.\" \"${d}PREFIX/\"; then",
+            "      done",
+            "      if ! \"${d}PREFIX/bin/cp\" -af \"${d}PAYLOAD/.\" \"${d}PREFIX/\"; then",
             "        echo \"DroidPy pkg 錯誤: 無法寫入 ${d}(basename \"${d}deb\") 的檔案。\" >&2",
             "        INSTALL_FAILURE=1",
             "        continue",
             "      fi",
             "    fi",
-            "    if ! record_dpkg_status \"${d}deb\"; then",
+                        "    if ! record_dpkg_status \"${d}deb\"; then",
             "      echo \"DroidPy pkg 錯誤: 無法更新 ${d}(basename \"${d}deb\") 的 dpkg 狀態；保留檔案供重試。\" >&2",
             "      INSTALL_FAILURE=1",
             "      continue",
@@ -847,16 +846,6 @@ class EmbeddedTermuxBridge(
             "    rm -f \"${d}deb\"",
             "  done",
             "  rm -rf \"${d}STAGE\"",
-            "  chmod -R u+rwX,go+rX \"${d}PREFIX/etc\" \"${d}PREFIX/lib\" \"${d}PREFIX/share\" \"${d}PREFIX/include\" 2>/dev/null || true",
-            "  chmod -R 755 \"${d}PREFIX/libexec\" \"${d}PREFIX/lib/llvm-\"*\"/bin\" \"${d}PREFIX/aarch64-linux-android/bin\" 2>/dev/null || true",
-            "  fix_prefix_symlinks",
-            "  for f in \"${d}PREFIX/bin/\"*; do",
-            "    [ -f \"${d}f\" ] || continue",
-            "    chmod 755 \"${d}f\" 2>/dev/null || true",
-            "    if head -c 120 \"${d}f\" 2>/dev/null | grep -q \"#!/data/data/com.termux/files/usr/bin/\"; then",
-            "      sed -i \"1s|^#!/data/data/com.termux/files/usr/bin/|#!${d}PREFIX/bin/|\" \"${d}f\" 2>/dev/null || true",
-            "    fi",
-            "  done",
             "  rewrite_sysconfig_prefix",
             "  ensure_python_links",
             "  if [ \"${d}INSTALL_FAILURE\" -ne 0 ]; then",
@@ -866,7 +855,6 @@ class EmbeddedTermuxBridge(
             "  echo \"DroidPy pkg 套件配置完成。\"",
             "  return 0",
             "}",
-            "fix_prefix_symlinks",
             "rewrite_sysconfig_prefix",
             "case \"${d}SUB\" in",
             "  update)",
@@ -2268,77 +2256,75 @@ def clipboard_set(text):
     }
 
     private fun pruneStaleCacheAndTemp(clearAptLists: Boolean = false): Long {
-        val before = collectAppStorageUsage().optLong("reclaimableBytes", 0L)
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         val homeDir = workspaceDir.parentFile!!
         val homeTmp = File(homeDir, "tmp")
         val homeCache = File(homeDir, ".cache")
+        var freedBytes = 0L
+        var removedEntries = 0
 
         fun removeTree(target: File) {
             try {
-                if (!target.exists()) return
-                if (java.nio.file.Files.isSymbolicLink(target.toPath())) {
+                val isSymlink = java.nio.file.Files.isSymbolicLink(target.toPath())
+                if (!target.exists() && !isSymlink) return
+                val bytes = if (isSymlink) 0L else calcDirSize(target)
+                val removed = if (isSymlink) {
                     java.nio.file.Files.deleteIfExists(target.toPath())
                 } else {
                     target.deleteRecursively()
                 }
+                if (removed) {
+                    freedBytes += bytes
+                    removedEntries++
+                }
             } catch (_: Exception) { }
         }
 
-        // App-owned staging directories; do not touch the Termux prefix or user workspace.
+        // Routine post-install cleanup is limited to disposable staging/download files.
+        // Reusable compiler and wheel caches are retained to avoid repeated heavy I/O.
         removeTree(File(appContext.filesDir, "usr_tmp"))
         removeTree(File(usrDir, "tmp_pkg_stage"))
-
-        // Pip build/download leftovers under HOME/tmp.
         homeTmp.listFiles()?.forEach { f ->
             if (f.name.startsWith("pip-") || f.name.startsWith("pip_build_") || f.name == "pip-cache") {
                 removeTree(f)
             }
         }
-
-        // Explicit allow-list of regenerable package/build-tool caches. Model downloads,
-        // user datasets, installed modules and workspace files are intentionally excluded.
-        listOf(
-            "pip", "uv", "poetry", "pip-tools", "wheels", "pip-wheel-cache",
-            "matplotlib", "numba", "pytest", "mypy", "ruff",
-            "ccache", "meson", "ninja", "cmake", "clangd"
-        ).forEach { removeTree(File(homeCache, it)) }
-
-        // Android app cache only; preserve filesDir, databases, package manifests and backups.
-        removeTree(appContext.cacheDir)
-        appContext.externalCacheDir?.let { removeTree(it) }
-
-        // APT and pip prefix caches are downloadable again.
-        removeTree(File(usrDir, "var/cache/pip"))
-        val aptArchives = File(usrDir, "var/cache/apt/archives")
-        aptArchives.listFiles()?.forEach { f ->
-            if (f.isFile && f.extension.equals("deb", true)) removeTree(f)
-            else if (f.isDirectory && f.name == "partial") removeTree(f)
+        File(usrDir, "var/cache/apt/archives").listFiles()?.forEach { f ->
+            if ((f.isFile && f.extension.equals("deb", true)) || (f.isDirectory && f.name == "partial")) {
+                removeTree(f)
+            }
         }
-
-        // Preserve the CA bundles used by Python/pip; clear other transient usr/tmp entries.
         File(usrDir, "tmp").listFiles()?.forEach { f ->
             if (f.name != "cacert.pem" && f.name != "droidpy-cacert.pem") removeTree(f)
         }
 
-        // Keep the newest updater APK in case the user has not installed it yet.
-        val updatesDir = File(appContext.filesDir, "updates")
-        val updateApks = updatesDir.listFiles()?.filter { it.isFile && it.extension.equals("apk", true) }
-            ?.sortedByDescending { it.lastModified() } ?: emptyList()
-        updateApks.drop(1).forEach { removeTree(it) }
-
-        // APT indexes are disposable and will be regenerated by pkg update.
+        // Broad cache purge is opt-in through the Storage cleanup action.
         if (clearAptLists) {
+            listOf(
+                "pip", "uv", "poetry", "pip-tools", "wheels", "pip-wheel-cache",
+                "matplotlib", "numba", "pytest", "mypy", "ruff",
+                "ccache", "meson", "ninja", "cmake", "clangd"
+            ).forEach { removeTree(File(homeCache, it)) }
+            removeTree(appContext.cacheDir)
+            appContext.externalCacheDir?.let { removeTree(it) }
+            val updatesDir = File(appContext.filesDir, "updates")
+            val updateApks = updatesDir.listFiles()?.filter { it.isFile && it.extension.equals("apk", true) }
+                ?.sortedByDescending { it.lastModified() } ?: emptyList()
+            updateApks.drop(1).forEach { removeTree(it) }
             File(usrDir, "var/lib/apt/lists").listFiles()?.forEach { f ->
                 if (f.isDirectory && f.name == "partial") removeTree(f)
                 else if (f.name != "lock") removeTree(f)
             }
         }
 
-        val after = collectAppStorageUsage().optLong("reclaimableBytes", 0L)
-        return (before - after).coerceAtLeast(0L)
+        appendNativeLog(
+            "PackagePerf",
+            "cachePruneMs=${android.os.SystemClock.elapsedRealtime() - startedAt} freedBytes=$freedBytes removedEntries=$removedEntries mode=${if (clearAptLists) "manual" else "automatic"}"
+        )
+        return freedBytes
     }
 
-    private fun collectInstalledPkgInventory(): PkgInventory {
+        private fun collectInstalledPkgInventory(): PkgInventory {
         val pkgSet = mutableSetOf<String>()
         val statusFile = File(usrDir, "var/lib/dpkg/status")
         if (!statusFile.isFile || !statusFile.canRead()) return PkgInventory(emptyList(), false)
@@ -4445,6 +4431,8 @@ def clipboard_set(text):
 
     private fun streamShellCommand(out: OutputStream, command: String, beforeStart: (() -> Unit)? = null) {
         val t0 = System.currentTimeMillis()
+        val appPssBeforeKb = android.os.Debug.getPss()
+        val appCpuBeforeMs = android.os.Process.getElapsedCpuTime()
         val normalizedCommand = normalizeShellCommand(command)
         val shFile = File(usrDir, "bin/sh")
         val isPkgOrPip = Regex("""(^|[;&|]\s*)(?:pkg|apt|apt-get|pip|python(?:3)?\s+-m\s+pip)\b""")
@@ -4638,9 +4626,14 @@ def clipboard_set(text):
         val elapsed = System.currentTimeMillis() - t0
         appendNativeLog("Exec", "Stream shell finished: exitCode=$code, durationMs=$elapsed")
         if (code == 0 && isPkgOrPip) {
-            val isUninstall = Regex("""(^|[;&|]\s*|\s)(uninstall|remove|purge)(\s|$)""", RegexOption.IGNORE_CASE)
+            val isUninstall = Regex("""(^|[;&|]\\s*|\\s)(uninstall|remove|purge)(\\s|$)""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(command)
-            savePackageBackupSnapshot(forceShrink = isUninstall)
+            val snapshotStartedAt = android.os.SystemClock.elapsedRealtime()
+            val saved = savePackageBackupSnapshot(forceShrink = isUninstall)
+            appendNativeLog("PackagePerf", "backupSnapshotMs=${android.os.SystemClock.elapsedRealtime() - snapshotStartedAt} saved=$saved")
+        }
+        if (isPkgOrPip) {
+            appendNativeLog("PackagePerf", "operationMs=$elapsed appProcessCpuDeltaMs=${android.os.Process.getElapsedCpuTime() - appCpuBeforeMs} appPssStartKb=$appPssBeforeKb appPssEndKb=${android.os.Debug.getPss()}")
         }
         if (code != 0 && code != -1) {
             appendNativeLog("Exec", "Operation failed exitCode=$code type=${if (isPkgOrPip) "package-manager" else "shell"}")
