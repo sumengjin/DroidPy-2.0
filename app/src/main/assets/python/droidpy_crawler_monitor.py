@@ -106,7 +106,9 @@ def browser_session(url):
     if not host:
         return {}
     with _SESSION_LOCK:
-        state = _BROWSER_SESSIONS.get(host) or {}
+        state = _BROWSER_SESSIONS.get(host)
+        if not state:
+            return {}
         return {
             "cookies": dict(state.get("cookies") or {}),
             "user_agent": state.get("user_agent"),
