@@ -44,6 +44,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import org.droidpy.next.ui.settings.settingsContainerColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.material3.Checkbox
@@ -2235,6 +2239,46 @@ private fun EditorPane(
     val focusRequester = remember { FocusRequester() }
     val editorCodeFontFamily = DroidPyTypography.codeFamily
     val keyboardController = LocalSoftwareKeyboardController.current
+    val editorScope = rememberCoroutineScope()
+    val systemTextToolbar = LocalTextToolbar.current
+    val keyboardPreservingTextToolbar = remember(systemTextToolbar, focusRequester, keyboardController, editorScope) {
+        object : TextToolbar {
+            override val status get() = systemTextToolbar.status
+
+            override fun showMenu(
+                rect: Rect,
+                onCopyRequested: (() -> Unit)?,
+                onPasteRequested: (() -> Unit)?,
+                onCutRequested: (() -> Unit)?,
+                onSelectAllRequested: (() -> Unit)?
+            ) {
+                fun keepEditorKeyboard(action: (() -> Unit)?): (() -> Unit)? =
+                    action?.let { callback ->
+                        {
+                            callback()
+                            // Android 11 may dismiss the IME after the native selection action.
+                            // Restore it after the system toolbar finishes closing, without
+                            // changing the selected range or replacing the editor value.
+                            editorScope.launch {
+                                delay(120)
+                                focusRequester.requestFocus()
+                                keyboardController?.show()
+                            }
+                        }
+                    }
+
+                systemTextToolbar.showMenu(
+                    rect,
+                    keepEditorKeyboard(onCopyRequested),
+                    keepEditorKeyboard(onPasteRequested),
+                    keepEditorKeyboard(onCutRequested),
+                    keepEditorKeyboard(onSelectAllRequested)
+                )
+            }
+
+            override fun hide() = systemTextToolbar.hide()
+        }
+    }
     var showSymbolPanel by remember { mutableStateOf(false) }
     var editorValue by remember {
         mutableStateOf(
@@ -2372,7 +2416,8 @@ private fun EditorPane(
                 }
                 }
             }
-            OutlinedTextField(
+            CompositionLocalProvider(LocalTextToolbar provides keyboardPreservingTextToolbar) {
+                OutlinedTextField(
                 value = editorValue,
                 onValueChange = {
                     val adjusted = applyPythonEditorInput(editorValue, it, editorTabSize)
@@ -2399,7 +2444,8 @@ private fun EditorPane(
                     unfocusedContainerColor = Color.Transparent,
                     disabledContainerColor = Color.Transparent
                 )
-            )
+                )
+            }
             if (editorSymbolBar && showSymbolPanel) {
                 val pythonSymbols = listOf(
                     "()", "[]", "{}", ":", "=", "==", "!=", "<", "<=", ">", ">=",

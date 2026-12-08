@@ -104,6 +104,26 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         history = [SimpleNamespace(url="https://example.test/login")]
         self.assertIn("登入頁", monitor._classify(response(history=history)))
 
+    def test_generic_not_found_does_not_open_browser(self):
+        self.assertIsNone(monitor._classify(response(
+            status=404,
+            body=b"<html><title>Not Found</title>missing page</html>",
+        )))
+
+    def test_challenge_page_returned_as_404_triggers_handoff(self):
+        result = monitor._classify(response(
+            status=404,
+            body=b"<html>Verify you are human - challenge-platform</html>",
+        ))
+        self.assertIn("人機驗證", result)
+
+    def test_login_form_returned_as_404_triggers_handoff(self):
+        result = monitor._classify(response(
+            status=404,
+            body=b'<form><input type="password" name="password"></form>',
+        ))
+        self.assertIn("登入", result)
+
     def test_generic_forbidden_is_not_assumed_to_be_login(self):
         self.assertIsNone(monitor._classify(response(
             status=403,

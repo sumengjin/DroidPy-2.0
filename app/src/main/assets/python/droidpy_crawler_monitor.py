@@ -69,9 +69,11 @@ def _classify(response, inspect_body=True):
             body = ""
     challenge = mitigated == "challenge" or any(marker in body for marker in _CHALLENGE_MARKERS)
     login_form = any(marker in body for marker in _LOGIN_MARKERS)
-    if challenge and status in (200, 403, 429, 503):
+    # Some sites return a branded challenge or login page with HTTP 404.
+    # Only explicit page markers qualify; a generic 404 must never open the browser.
+    if challenge and status in (200, 403, 404, 429, 503):
         return "網站出現人機驗證或安全挑戰"
-    if login_form and status in (200, 302, 303, 401, 403):
+    if login_form and status in (200, 302, 303, 401, 403, 404):
         return "網站回傳登入表單或登入失效頁面"
     return None
 
