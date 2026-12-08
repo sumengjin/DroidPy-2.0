@@ -891,17 +891,16 @@ fun NativeTerminalScreen(
     }
 
     DisposableEffect(terminalHost, session) {
-        // Capture the session belonging to this exact effect instance.
-        // The diagnostic identifies exactly which composition disposal requests
-        // the PTY shutdown, including its session identity and live PID.
-        val sessionToRelease = session
+        val retainedSession = session
         onDispose {
-            if (sessionToRelease != null) {
+            // A pane transition is a view lifecycle event, not a request to stop
+            // the user's shell. The bridge owns the PTY across Compose disposal;
+            // the next TerminalView reattaches to this same session.
+            if (retainedSession != null) {
                 terminalHost.logDiagnostic(
                     "TerminalLifecycle",
-                    "Screen cleanup requested sessionId=${System.identityHashCode(sessionToRelease)} pid=${sessionToRelease.getPid()} hostId=${System.identityHashCode(terminalHost)}"
+                    "Terminal screen detached; retaining PTY sessionId=${System.identityHashCode(retainedSession)} pid=${retainedSession.getPid()} hostId=${System.identityHashCode(terminalHost)}"
                 )
-                terminalHost.finishSession(sessionToRelease)
             }
         }
     }
@@ -1337,27 +1336,37 @@ fun NativeTerminalScreen(
                         "TerminalLifecycle",
                         "PTY create requested hostId=${System.identityHashCode(terminalHost)} viewId=${System.identityHashCode(terminalView)}"
                     )
-                    val created = terminalHost.createSession(sessionClient)
+                    var created: TerminalSession? = null
+                    // Another pane may still be finishing PTY startup. Retry
+                    // briefly rather than mislabeling our own session as an
+                    // unrelated Termux process.
+                    repeat(40) {
+                        if (created == null) {
+                            created = terminalHost.createSession(sessionClient)
+                            if (created == null) delay(75L)
+                        }
+                    }
                     if (created == null) {
                         terminalHost.logDiagnostic(
                             "TerminalLifecycle",
-                            "PTY create rejected: bridge reports an active or starting session"
+                            "PTY attach deferred: no active session became available before retry deadline"
                         )
-                        errorText = busyLabel
+                        errorText = "原生終端仍在啟動，請稍後再試"
                     } else {
-                        session = created
+                        val attachedSession = created!!
+                        session = attachedSession
                         terminalHost.logDiagnostic(
                             "TerminalLifecycle",
-                            "PTY created sessionId=${System.identityHashCode(created)} pid=${created.getPid()} hostId=${System.identityHashCode(terminalHost)}"
+                            "PTY session attached sessionId=${System.identityHashCode(attachedSession)} pid=${attachedSession.getPid()} hostId=${System.identityHashCode(terminalHost)}"
                         )
-                        terminalView.attachSession(created)
-                        enforceTransparentTerminalBackground(created)
-                        created.getEmulator()?.let { emulator ->
+                        terminalView.attachSession(attachedSession)
+                        enforceTransparentTerminalBackground(attachedSession)
+                        attachedSession.getEmulator()?.let { emulator ->
                             terminalTranscript = emulator.screen.transcriptText.orEmpty()
                             terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
                         }
                         terminalView.onScreenUpdated()
-                        terminalViewReady = created.getPid() > 0
+                        terminalViewReady = attachedSession.getPid() > 0
                     }
                 } catch (error: Exception) {
                     terminalHost.logDiagnostic(

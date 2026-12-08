@@ -294,6 +294,19 @@ class EmbeddedTermuxBridge(
      * keyboard/IME input; this bridge owns the terminal session lifecycle independently from streamed Python execution.
      */
     fun createNativeTerminalSession(client: TerminalSessionClient): TerminalSession? {
+        // The workspace may dispose and recreate its terminal pane when the user
+        // switches between Editor and Terminal. The PTY belongs to the bridge,
+        // not to an individual Compose screen: hand the existing session to the
+        // replacement TerminalView instead of reporting it as a second process.
+        val existing = synchronized(activeProcessLock) { activeTerminalSession }
+        if (existing != null) {
+            appendNativeLog(
+                "TerminalLifecycle",
+                "Existing native PTY session reused sessionId=${System.identityHashCode(existing)} pid=${existing.getPid()}"
+            )
+            return existing
+        }
+
         val reserved = synchronized(activeProcessLock) {
             if (activeTerminalSession != null || activeTerminalStarting) {
                 false
@@ -302,7 +315,19 @@ class EmbeddedTermuxBridge(
                 true
             }
         }
-        if (!reserved) return null
+        if (!reserved) {
+            // Close the small race where another caller completed startup between
+            // the initial lookup and reservation.
+            val appeared = synchronized(activeProcessLock) { activeTerminalSession }
+            if (appeared != null) {
+                appendNativeLog(
+                    "TerminalLifecycle",
+                    "Existing native PTY session reused after reservation race sessionId=${System.identityHashCode(appeared)} pid=${appeared.getPid()}"
+                )
+                return appeared
+            }
+            return null
+        }
 
         return try {
             val baseEnv = buildEnv().toMutableMap().apply {
