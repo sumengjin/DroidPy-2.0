@@ -931,6 +931,10 @@ private fun WorkspaceFoundation(
     var terminalColumns by remember { mutableStateOf(80) }
     var terminalRows by remember { mutableStateOf(24) }
     var isRunning by remember { mutableStateOf(false) }
+    // Keep elapsed time in the workspace owner so switching Editor/Terminal
+    // cannot restart the timer when the terminal pane is recreated.
+    var scriptStartedAtElapsedMs by remember { mutableStateOf<Long?>(null) }
+    var completedScriptDurationMs by remember { mutableStateOf<Long?>(null) }
     // The run request owns the whole check -> initialize -> execute sequence.
     // It lives in the workspace composition, not the disposable terminal pane.
     var isRunRequestPending by remember { mutableStateOf(false) }
@@ -983,6 +987,8 @@ private fun WorkspaceFoundation(
                         val health = termuxRuntimeManager.gateway.pythonHealth()
                         // Initialization is phase one of the existing script run.
                         // Keep the original Run/Stop state and terminal timer active.
+                        scriptStartedAtElapsedMs = SystemClock.elapsedRealtime()
+                        completedScriptDurationMs = null
                         isRunning = true
                         isPaused = false
                         isRunStopRequested = false
@@ -1053,6 +1059,10 @@ private fun WorkspaceFoundation(
                             "\nDroidPy $failureLabel：${error.message ?: error.javaClass.simpleName}\n").takeLast(120000)
                     } finally {
                         isInitializingPython = false
+                        completedScriptDurationMs = scriptStartedAtElapsedMs?.let {
+                            (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L)
+                        } ?: completedScriptDurationMs
+                        scriptStartedAtElapsedMs = null
                         isRunning = false
                         isPaused = false
                         isRunStopRequested = false
@@ -1470,6 +1480,8 @@ private fun WorkspaceFoundation(
                             externalOutput = terminal,
                             isScriptRunning = isRunning,
                             isScriptPaused = isPaused,
+                            scriptStartedAtElapsedMs = scriptStartedAtElapsedMs,
+                            completedScriptDurationMs = completedScriptDurationMs,
                             onRunOrStopScript = onRunOrStopScript,
                             onPauseOrResumeScript = onPauseOrResumeScript,
                             showExecutionControls = false,
@@ -2548,6 +2560,8 @@ private fun RuntimeTerminalPane(
     onClose: () -> Unit = {},
     isScriptRunning: Boolean = false,
     isScriptPaused: Boolean = false,
+    scriptStartedAtElapsedMs: Long? = null,
+    completedScriptDurationMs: Long? = null,
     onRunOrStopScript: () -> Unit = {},
     onPauseOrResumeScript: () -> Unit = {},
     onClearOutput: () -> Unit = {},
@@ -2582,6 +2596,8 @@ private fun RuntimeTerminalPane(
             modifier = modifier,
             isScriptRunning = isScriptRunning,
             isScriptPaused = isScriptPaused,
+            scriptStartedAtElapsedMs = scriptStartedAtElapsedMs,
+            completedScriptDurationMs = completedScriptDurationMs,
             onRunOrStopScript = onRunOrStopScript,
             onPauseOrResumeScript = onPauseOrResumeScript,
             onClearOutput = onClearOutput,

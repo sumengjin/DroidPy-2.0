@@ -6,6 +6,8 @@ import android.util.Log
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
@@ -531,6 +533,8 @@ fun NativeTerminalScreen(
     modifier: Modifier = Modifier,
     isScriptRunning: Boolean = false,
     isScriptPaused: Boolean = false,
+    scriptStartedAtElapsedMs: Long? = null,
+    completedScriptDurationMs: Long? = null,
     showExecutionControls: Boolean = true,
     onRunOrStopScript: () -> Unit = {},
     onPauseOrResumeScript: () -> Unit = {},
@@ -635,9 +639,10 @@ fun NativeTerminalScreen(
             delay(250)
         }
     }
-    LaunchedEffect(isScriptRunning) {
+    LaunchedEffect(isScriptRunning, scriptStartedAtElapsedMs, completedScriptDurationMs) {
         if (isScriptRunning) {
-            val startedAt = SystemClock.elapsedRealtime()
+            // The start timestamp belongs to the workspace, not this disposable pane.
+            val startedAt = scriptStartedAtElapsedMs ?: SystemClock.elapsedRealtime()
             scriptStartedAtMs = startedAt
             displayedScriptDurationMs = null
             while (true) {
@@ -645,11 +650,11 @@ fun NativeTerminalScreen(
                 delay(250)
             }
         } else {
-            scriptStartedAtMs?.let { startedAt ->
-                displayedScriptDurationMs =
-                    (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
-            }
+            displayedScriptDurationMs = completedScriptDurationMs ?: scriptStartedAtMs?.let { startedAt ->
+                (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+            } ?: displayedScriptDurationMs
             scriptStartedAtMs = null
+            displayedScriptDurationMs?.let { elapsedClockMs = it }
         }
     }
     val visibleScriptDurationMs = if (scriptStartedAtMs != null) elapsedClockMs else displayedScriptDurationMs
@@ -1563,6 +1568,10 @@ fun NativeTerminalScreen(
                     onClick = {
                         // Close the prompt immediately and run the restore as a live
                         // terminal operation instead of keeping progress hidden in a dialog.
+                        // Pane switching can dispose this composable and cancel rememberCoroutineScope.
+                        // Keep the restore job attached to the Activity lifecycle instead.
+                        val restoreSession = session
+                        val restoreScope = (context as? ComponentActivity)?.lifecycleScope ?: scope
                         onRequestTerminal()
                         showBackupRestoreDialog = false
                         backupRestoreBusy = true
@@ -1578,16 +1587,15 @@ fun NativeTerminalScreen(
                         fun appendRestoreOutput(chunk: String) {
                             val normalized = lineEndings.normalize(outputPrefix.normalize(chunk))
                             if (normalized.isEmpty()) return
-                            session?.getEmulator()?.let { emulator ->
+                            restoreSession?.getEmulator()?.let { emulator ->
                                 val bytes = normalized.toByteArray(Charsets.UTF_8)
                                 emulator.append(bytes, bytes.size)
-                                terminalTranscript = emulator.screen.transcriptText.orEmpty()
-                                terminalStyledTranscript = buildStyledTerminalTranscript(emulator)
+                                // The retained PTY scrollback is authoritative after pane reattachment.
                                 terminalViewRef.value?.onScreenUpdated()
                             }
                         }
                         appendRestoreOutput("DroidPy 正在恢復套件備份…\r\n")
-                        scope.launch {
+                        restoreScope.launch {
                             try {
                                 val (_, exitCode) = runtimeGateway.restorePackageBackup(::appendRestoreOutput)
                                 appendRestoreOutput(lineEndings.normalize(outputPrefix.finish()))

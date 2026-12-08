@@ -1903,7 +1903,19 @@ def clipboard_set(text):
         // This is an explicit runtime path, not a dependency on sitecustomize.
         val pythonUserSitePackages = File(usrDir, "lib").listFiles()
             ?.filter { it.isDirectory && it.name.startsWith("python3.") }
-            ?.map { File(pyUserDir, "lib/${it.name}/site-packages").absolutePath }
+            ?.map { pythonLib ->
+                // Create the user site directory BEFORE launching Python. If it is
+                // absent at interpreter startup, CPython can cache the missing path
+                // in sys.path_importer_cache; pip may install into it later in that
+                // same script while imports still fail until the next process.
+                File(pyUserDir, "lib/${pythonLib.name}/site-packages").apply {
+                    if (!exists() && !mkdirs()) {
+                        appendNativeLog("Python", "Unable to create Python user site-packages directory")
+                    }
+                    setReadable(true, false)
+                    setExecutable(true, false)
+                }.absolutePath
+            }
             .orEmpty()
         val pythonPath = (listOf(droidLib, workspaceDir.absolutePath) + pythonUserSitePackages)
             .distinct()
@@ -4368,6 +4380,27 @@ def clipboard_set(text):
             appendNativeLog("Exec", "Python execution failed exitCode=" + exitCode)
         }
         appendNativeLog("Exec", "PTY stream completed exitCode=" + exitCode + " durationMs=" + (System.currentTimeMillis() - startedAt))
+        // Scripts may install or uninstall packages through pip/pkg subprocesses.
+        // Reconcile after every script, including one that fails later after a
+        // successful install (for example, an import immediately after pip install).
+        if (exitCode != -1) {
+            val pipInventory = collectInstalledPipInventory()
+            val pkgInventory = collectInstalledPkgInventory()
+            if (pipInventory.complete && pkgInventory.complete) {
+                val saved = savePackageBackupSnapshot(
+                    pipInventory = pipInventory,
+                    pkgInventory = pkgInventory,
+                    forceShrink = true
+                )
+                appendNativeLog("Package", "Post-script package backup reconciliation saved=$saved")
+            } else {
+                appendNativeLog(
+                    "Package",
+                    "Post-script package backup reconciliation skipped; " +
+                        "pipComplete=${pipInventory.complete} pkgComplete=${pkgInventory.complete}"
+                )
+            }
+        }
         sendDone(exitCode)
     }
 
