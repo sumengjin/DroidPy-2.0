@@ -122,12 +122,23 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         ))
         self.assertIn("人機驗證", result)
 
-    def test_login_form_returned_as_404_triggers_handoff(self):
+    def test_login_form_markup_inside_generic_404_does_not_trigger_handoff(self):
         result = monitor._classify(response(
             status=404,
-            body=b'<form><input type="password" name="password"></form>',
+            body=b'<html><form><input type="password" name="password"></form>'
+                 b'<p>Sign in to continue</p><h1>Page not found</h1></html>',
         ))
-        self.assertIn("登入", result)
+        self.assertIsNone(result)
+        self.assertEqual(monitor._LOCAL.classification_reason, "http_404_login_form_ignored")
+
+    def test_explicit_login_path_still_triggers_on_404(self):
+        result = monitor._classify(response(
+            status=404,
+            url="https://example.test/login",
+            body=b"<html>Not found</html>",
+        ))
+        self.assertIn("登入頁", result)
+        self.assertEqual(monitor._LOCAL.classification_reason, "login_path")
 
     def test_generic_forbidden_is_not_assumed_to_be_login(self):
         self.assertIsNone(monitor._classify(response(

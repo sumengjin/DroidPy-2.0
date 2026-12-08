@@ -95,16 +95,20 @@ def _host(url):
 
 
 def _classify(response, inspect_body=True):
+    _LOCAL.classification_reason = "no_match"
     status = int(getattr(response, "status_code", 0) or 0)
     url = str(getattr(response, "url", "") or "")
     host = _host(url)
     if not host:
+        _LOCAL.classification_reason = "invalid_response_host"
         return None
     history = getattr(response, "history", ()) or ()
     redirect_urls = [str(getattr(item, "url", "") or "") for item in history]
     if status == 401:
+        _LOCAL.classification_reason = "http_401"
         return "網站要求重新登入（HTTP 401）"
     if any(_LOGIN_PATH.search(urlsplit(item).path or "") for item in redirect_urls + [url]):
+        _LOCAL.classification_reason = "login_path"
         return "請求被重新導向登入頁"
     headers = getattr(response, "headers", {}) or {}
     mitigated = str(headers.get("cf-mitigated", "")).lower()
@@ -118,12 +122,17 @@ def _classify(response, inspect_body=True):
             body = ""
     challenge = mitigated == "challenge" or any(marker in body for marker in _CHALLENGE_MARKERS)
     login_form = any(marker in body for marker in _LOGIN_MARKERS)
-    # Some sites return a branded challenge or login page with HTTP 404.
-    # Only explicit page markers qualify; a generic 404 must never open the browser.
+    # Explicit challenge markers may be returned with HTTP 404, but generic
+    # login-form markup is common in embedded site chrome and is not enough
+    # to turn an arbitrary 404 page into an authentication challenge.
     if challenge and status in (200, 403, 404, 429, 503):
+        _LOCAL.classification_reason = "challenge_marker"
         return "網站出現人機驗證或安全挑戰"
-    if login_form and status in (200, 302, 303, 401, 403, 404):
+    if login_form and status in (200, 302, 303, 401, 403):
+        _LOCAL.classification_reason = "login_form_marker"
         return "網站回傳登入表單或登入失效頁面"
+    if login_form and status == 404:
+        _LOCAL.classification_reason = "http_404_login_form_ignored"
     return None
 
 
@@ -332,7 +341,7 @@ def _urllib_response_decision(response):
     decision = _classify(view, inspect_body=should_inspect)
     if should_inspect and not decision:
         _diagnostic("response_not_challenge", host=_host(url), status=status,
-                    reason="no_login_or_challenge_marker", adapter="urllib")
+                    reason=getattr(_LOCAL, "classification_reason", "no_match"), adapter="urllib")
     return decision
 
 
@@ -380,7 +389,8 @@ def _approved_browser_handoff(url, reason, status):
     with _INTERVENTION_LOCK:
         _PAUSE_EVENT.clear()
         _LOCAL.inside = True
-        _diagnostic("intervention_wait_started", host=requested_host, status=status, reason=reason)
+        _diagnostic("intervention_wait_started", host=requested_host, status=status,
+                    reason=getattr(_LOCAL, "classification_reason", "unknown"))
         try:
             handoff = _request_browser_session(url, reason, status)
             approved = bool(handoff and handoff.get("approved"))
@@ -443,7 +453,8 @@ def _install_urllib():
                 raise
             target_url = _response_url(error)
             _diagnostic("challenge_detected", host=_host(target_url), method=method,
-                        status=_response_status(error), reason=decision, adapter="urllib")
+                        status=_response_status(error),
+                        reason=getattr(_LOCAL, "classification_reason", "unknown"), adapter="urllib")
             handoff = _approved_browser_handoff(target_url, decision, _response_status(error))
             if not handoff or not handoff.get("approved"):
                 raise
@@ -468,7 +479,8 @@ def _install_urllib():
             return response
         target_url = _response_url(response)
         _diagnostic("challenge_detected", host=_host(target_url), method=method,
-                    status=_response_status(response), reason=decision, adapter="urllib")
+                    status=_response_status(response),
+                    reason=getattr(_LOCAL, "classification_reason", "unknown"), adapter="urllib")
         handoff = _approved_browser_handoff(target_url, decision, _response_status(response))
         if not handoff or not handoff.get("approved"):
             return response
@@ -522,7 +534,7 @@ def _install_requests():
                 _diagnostic("response_not_challenge",
                             host=_host(str(getattr(response, "url", "") or "")),
                             method=method, status=getattr(response, "status_code", 0),
-                            reason="no_login_or_challenge_marker", adapter="requests")
+                            reason=getattr(_LOCAL, "classification_reason", "no_match"), adapter="requests")
             elif streaming:
                 _diagnostic("response_body_not_inspected",
                             host=_host(str(getattr(response, "url", "") or "")),
@@ -531,7 +543,7 @@ def _install_requests():
             return response
         _diagnostic("challenge_detected", host=_host(str(getattr(response, "url", "") or "")),
                     method=method, status=getattr(response, "status_code", 0),
-                    reason=decision, adapter="requests")
+                    reason=getattr(_LOCAL, "classification_reason", "unknown"), adapter="requests")
 
         handoff = None
         with _INTERVENTION_LOCK:
