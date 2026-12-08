@@ -1416,6 +1416,22 @@ private fun WorkspaceFoundation(
                     }
                 }
 
+                DisposableEffect(showEditor, runtimeReady, termuxRuntimeManager.terminalHost) {
+                    val host = termuxRuntimeManager.terminalHost
+                    val pane = if (showEditor) "EDITOR" else "TERMINAL"
+                    val hostId = System.identityHashCode(host)
+                    host.logDiagnostic(
+                        "WorkspaceLifecycle",
+                        "Workspace pane entered pane=$pane runtimeReady=$runtimeReady hostId=$hostId"
+                    )
+                    onDispose {
+                        host.logDiagnostic(
+                            "WorkspaceLifecycle",
+                            "Workspace pane observer disposed pane=$pane hostId=$hostId"
+                        )
+                    }
+                }
+
                 DroidPyAdaptiveWorkspace(
                     activePane = if (showEditor) DroidPyWorkspacePane.EDITOR else DroidPyWorkspacePane.TERMINAL,
                     editorContent = {

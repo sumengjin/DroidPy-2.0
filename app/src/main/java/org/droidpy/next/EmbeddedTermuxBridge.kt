@@ -453,9 +453,19 @@ class EmbeddedTermuxBridge(
 
     fun finishNativeTerminalSession(session: TerminalSession) {
         val isCurrent = synchronized(activeProcessLock) { activeTerminalSession === session }
+        val caller = Throwable().stackTrace.drop(1).take(7).joinToString(" <- ") {
+            "${it.className.substringAfterLast('.') }.${it.methodName}:${it.lineNumber}"
+        }
+        appendNativeLog(
+            "TerminalLifecycle",
+            "PTY finish requested sessionId=${System.identityHashCode(session)} pid=${session.getPid()} isCurrent=$isCurrent caller=$caller"
+        )
         if (!isCurrent) return
         if (session.getPid() > 0) {
-            if (!signalProcessTree(activeTerminalPidFile, 9)) session.finishIfRunning()
+            if (!signalProcessTree(activeTerminalPidFile, 9, "native-terminal-session-finish")) {
+                appendNativeLog("TerminalLifecycle", "PTY finish fallback finishIfRunning sessionId=${System.identityHashCode(session)}")
+                session.finishIfRunning()
+            }
         } else {
             releaseNativeTerminalSession(session)
         }
@@ -473,7 +483,10 @@ class EmbeddedTermuxBridge(
         }
         if (released) {
             try { activeTerminalPidFile.delete() } catch (_: Exception) {}
-            appendNativeLog("Terminal", "Native PTY session released")
+            appendNativeLog(
+                "TerminalLifecycle",
+                "Native PTY session released sessionId=${System.identityHashCode(session)} pid=${session.getPid()}"
+            )
         }
     }
 
@@ -3873,10 +3886,15 @@ def clipboard_set(text):
                 try { Thread.sleep(20L) } catch (_: InterruptedException) { break }
             }
         }
-        return signalProcessTree(pidFile, signal)
+        val operation = if (executionIsActive) "python-execution-control" else "terminal-process-control"
+        return signalProcessTree(pidFile, signal, operation)
     }
 
-    private fun signalProcessTree(pidFile: File, signal: Int): Boolean {
+    private fun signalProcessTree(
+        pidFile: File,
+        signal: Int,
+        operation: String = "shell-process-control"
+    ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         return try {
             val rootPid = pidFile.takeIf { it.isFile }
@@ -3893,7 +3911,10 @@ def clipboard_set(text):
                 } catch (_: Exception) {
                 }
             }
-            appendNativeLog("Exec", "Process-tree signal=$signal descendants=${descendants.size} signaled=$signaled")
+            appendNativeLog(
+                if (operation.startsWith("native-terminal")) "TerminalLifecycle" else "ProcessTree",
+                "Process-tree signal operation=$operation signal=$signal rootPid=$rootPid descendants=${descendants.size} signaled=$signaled"
+            )
             signaled > 0
         } catch (error: Exception) {
             appendNativeLog("Exec", "Process-tree signal failed: ${error.message}")

@@ -876,13 +876,34 @@ fun NativeTerminalScreen(
         }
     }
 
+    DisposableEffect(terminalHost) {
+        val hostId = System.identityHashCode(terminalHost)
+        terminalHost.logDiagnostic(
+            "TerminalLifecycle",
+            "NativeTerminalScreen entered hostId=$hostId"
+        )
+        onDispose {
+            terminalHost.logDiagnostic(
+                "TerminalLifecycle",
+                "NativeTerminalScreen disposed hostId=$hostId"
+            )
+        }
+    }
+
     DisposableEffect(terminalHost, session) {
         // Capture the session belonging to this exact effect instance.
-        // Reading the delegated state inside onDispose can observe the NEW session
-        // while disposing the previous (null) effect, killing a PTY immediately
-        // after it is created and registered.
+        // The diagnostic identifies exactly which composition disposal requests
+        // the PTY shutdown, including its session identity and live PID.
         val sessionToRelease = session
-        onDispose { sessionToRelease?.let(terminalHost::finishSession) }
+        onDispose {
+            if (sessionToRelease != null) {
+                terminalHost.logDiagnostic(
+                    "TerminalLifecycle",
+                    "Screen cleanup requested sessionId=${System.identityHashCode(sessionToRelease)} pid=${sessionToRelease.getPid()} hostId=${System.identityHashCode(terminalHost)}"
+                )
+                terminalHost.finishSession(sessionToRelease)
+            }
+        }
     }
 
     LaunchedEffect(session, terminalForeground) {
@@ -1296,17 +1317,39 @@ fun NativeTerminalScreen(
             LaunchedEffect(terminalHost, terminalViewRef.value) {
                 val terminalView = terminalViewRef.value ?: return@LaunchedEffect
                 val active = session
+                terminalHost.logDiagnostic(
+                    "TerminalLifecycle",
+                    "TerminalView attach check hostId=${System.identityHashCode(terminalHost)} viewId=${System.identityHashCode(terminalView)} sessionId=${active?.let { System.identityHashCode(it) }} pid=${active?.getPid() ?: 0}"
+                )
                 if (active != null) {
-                    if (terminalView.mTermSession !== active) terminalView.attachSession(active)
+                    if (terminalView.mTermSession !== active) {
+                        terminalHost.logDiagnostic(
+                            "TerminalLifecycle",
+                            "Attaching existing session sessionId=${System.identityHashCode(active)} to viewId=${System.identityHashCode(terminalView)}"
+                        )
+                        terminalView.attachSession(active)
+                    }
                     return@LaunchedEffect
                 }
                 try {
                     terminalViewReady = false
+                    terminalHost.logDiagnostic(
+                        "TerminalLifecycle",
+                        "PTY create requested hostId=${System.identityHashCode(terminalHost)} viewId=${System.identityHashCode(terminalView)}"
+                    )
                     val created = terminalHost.createSession(sessionClient)
                     if (created == null) {
+                        terminalHost.logDiagnostic(
+                            "TerminalLifecycle",
+                            "PTY create rejected: bridge reports an active or starting session"
+                        )
                         errorText = busyLabel
                     } else {
                         session = created
+                        terminalHost.logDiagnostic(
+                            "TerminalLifecycle",
+                            "PTY created sessionId=${System.identityHashCode(created)} pid=${created.getPid()} hostId=${System.identityHashCode(terminalHost)}"
+                        )
                         terminalView.attachSession(created)
                         enforceTransparentTerminalBackground(created)
                         created.getEmulator()?.let { emulator ->
@@ -1317,6 +1360,10 @@ fun NativeTerminalScreen(
                         terminalViewReady = created.getPid() > 0
                     }
                 } catch (error: Exception) {
+                    terminalHost.logDiagnostic(
+                        "TerminalLifecycle",
+                        "PTY create failed type=${error.javaClass.simpleName} message=${error.message}"
+                    )
                     errorText = error.message ?: unavailableLabel
                 }
             }
