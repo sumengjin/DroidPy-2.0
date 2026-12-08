@@ -44,6 +44,10 @@ enum class DroidPyWorkspacePane { EDITOR, TERMINAL }
 fun shouldUseLandscapeSplit(isWide: Boolean, splitEnabled: Boolean, isLandscape: Boolean): Boolean =
     isWide && splitEnabled && isLandscape
 
+/** A split tablet exposes both panes; a phone exposes input only on its active pane. */
+fun shouldEnableTerminalInput(activePane: DroidPyWorkspacePane, splitLayout: Boolean): Boolean =
+    splitLayout || activePane == DroidPyWorkspacePane.TERMINAL
+
 /**
  * Divider movement is measured against the width actually shared by the panes.
  * The divider's touch target occupies its own fixed width and is not part of

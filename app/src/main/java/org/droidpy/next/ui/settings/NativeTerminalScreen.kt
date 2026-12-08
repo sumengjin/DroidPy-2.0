@@ -549,11 +549,13 @@ fun NativeTerminalScreen(
     pythonHealthRefreshKey: Int = 0,
     onPythonInitialized: () -> Unit = {},
     onPythonInitializationCancelled: () -> Unit = {},
+    terminalInputEnabled: Boolean = true,
     onTerminalSizeChanged: (Int, Int) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scriptRunningState = rememberUpdatedState(isScriptRunning)
+    val terminalInputEnabledState = rememberUpdatedState(terminalInputEnabled)
     val terminalActivityStartedAtState = rememberUpdatedState(terminalActivityStartedAtElapsedMs)
     val onTerminalActivityStartedState = rememberUpdatedState(onTerminalActivityStarted)
     val onTerminalActivityFinishedState = rememberUpdatedState(onTerminalActivityFinished)
@@ -861,12 +863,15 @@ fun NativeTerminalScreen(
                         if (columns > 0 && rows > 0) terminalSizeCallback.value(columns, rows)
                     }
                     activeView?.onScreenUpdated()
-                    // Rebind the IME after Termux attaches its emulator/session.
-                    // Otherwise Android can retain a stale/empty InputConnection.
+                    // Do not steal focus just because the hidden terminal attached.
+                    // Terminal input is requested only by an actual user tap.
                     terminalInputHostRef.value?.let { host ->
-                        host.requestFocus()
-                        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
-                            .restartInput(host)
+                        val inputEnabled = terminalInputEnabledState.value
+                        host.setInputEnabled(inputEnabled)
+                        terminalHost.logDiagnostic(
+                            "TerminalInputFocus",
+                            "policy_applied enabled=$inputEnabled hostFocusable=${host.isFocusable} hostHasFocus=${host.hasFocus()}"
+                        )
                     }
                 }
             }
@@ -1315,7 +1320,10 @@ fun NativeTerminalScreen(
                             inputDispatcher = { text, _ ->
                                 scriptRunningState.value && terminalHost.writeActivePythonInput(text)
                             }
-                        ).apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
+                        ).apply {
+                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            setInputEnabled(terminalInputEnabledState.value)
+                        }
                         terminalViewRef.value = terminalView
                         terminalInputHostRef.value = host
                         host
@@ -1323,6 +1331,7 @@ fun NativeTerminalScreen(
                     update = { host ->
                         terminalViewRef.value = host.terminalView
                         terminalInputHostRef.value = host
+                        host.setInputEnabled(terminalInputEnabledState.value)
                         host.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         host.terminalView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         host.terminalView.setTextSize(terminalTextSizePx)

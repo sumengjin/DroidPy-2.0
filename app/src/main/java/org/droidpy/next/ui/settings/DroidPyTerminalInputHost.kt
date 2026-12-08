@@ -47,7 +47,7 @@ class DroidPyTerminalInputHost(
     /** Reclaim the IME focus after a normal terminal tap. */
     fun requestTerminalInput() {
         post {
-            if (!isAttachedToWindow) return@post
+            if (!inputEnabled || !isAttachedToWindow) return@post
             requestFocus()
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
             imm.restartInput(this)
@@ -57,13 +57,30 @@ class DroidPyTerminalInputHost(
     }
 
     private var touchDownAtMs: Long = 0L
+    private var inputEnabled: Boolean = true
+
+    /** Enable native focus only while the terminal is a visible, interactive pane. */
+    fun setInputEnabled(enabled: Boolean): Boolean {
+        if (inputEnabled == enabled) return false
+        inputEnabled = enabled
+        isFocusable = enabled
+        isFocusableInTouchMode = enabled
+        terminalView.isFocusable = enabled
+        terminalView.isFocusableInTouchMode = enabled
+        if (!enabled) {
+            clearFocus()
+            terminalView.clearFocus()
+        }
+        Log.i(TAG, "terminal input focus policy enabled=$enabled hostHasFocus=${hasFocus()} terminalHasFocus=${terminalView.hasFocus()}")
+        return true
+    }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             touchDownAtMs = event.eventTime
         }
         val handled = super.dispatchTouchEvent(event)
-        if (event.actionMasked == android.view.MotionEvent.ACTION_UP &&
+        if (inputEnabled && event.actionMasked == android.view.MotionEvent.ACTION_UP &&
             event.pointerCount == 1 && event.eventTime - touchDownAtMs < 500L
         ) {
             // A short tap is an input gesture. Long-press remains exclusively owned

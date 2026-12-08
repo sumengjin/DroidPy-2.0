@@ -13,6 +13,13 @@ class AdaptiveWorkspaceLayoutTest {
     }
 
     @Test
+    fun terminalInputIsDisabledBehindTheEditorButAvailableWhenVisible() {
+        assertEquals(false, shouldEnableTerminalInput(DroidPyWorkspacePane.EDITOR, splitLayout = false))
+        assertEquals(true, shouldEnableTerminalInput(DroidPyWorkspacePane.TERMINAL, splitLayout = false))
+        assertEquals(true, shouldEnableTerminalInput(DroidPyWorkspacePane.EDITOR, splitLayout = true))
+    }
+
+    @Test
     fun dividerMovementUsesPaneWidthExcludingTouchHandle() {
         // A 1000px window with a 48px divider has 952px shared by both panes.
         val next = adjustedWorkspaceSplitRatio(

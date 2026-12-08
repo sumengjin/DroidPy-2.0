@@ -125,6 +125,7 @@ import org.droidpy.next.ui.scene.NativeAtmosphereSurface
 import org.droidpy.next.ui.layout.DroidPyAdaptiveWorkspace
 import org.droidpy.next.ui.layout.DroidPyWorkspacePane
 import org.droidpy.next.ui.layout.shouldUseLandscapeSplit
+import org.droidpy.next.ui.layout.shouldEnableTerminalInput
 import org.droidpy.next.ui.interaction.GestureCoordinator
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import org.droidpy.next.ui.interaction.DoubleBackExitGate
@@ -1550,6 +1551,10 @@ private fun WorkspaceFoundation(
                             onClearOutput = { terminal = "" },
                             onRequestTerminal = { showEditor = false },
                             initializePythonOnDemand = false,
+                            terminalInputEnabled = shouldEnableTerminalInput(
+                                activePane = if (showEditor) DroidPyWorkspacePane.EDITOR else DroidPyWorkspacePane.TERMINAL,
+                                splitLayout = useLandscapeSplit
+                            ),
                             pythonHealthRefreshKey = pythonHealthRefreshKey,
                             onPythonInitialized = {},
                             modifier = Modifier.fillMaxSize(),
@@ -2756,6 +2761,7 @@ private fun RuntimeTerminalPane(
     onPythonInitialized: () -> Unit = {},
     onPythonInitializationCancelled: () -> Unit = {},
     showExecutionControls: Boolean = true,
+    terminalInputEnabled: Boolean = true,
     onTerminalSizeChanged: (Int, Int) -> Unit = { _, _ -> }
 ) {
     val terminalHost = if (runtimeReady) runtimeManager.terminalHostOrNull() else null
@@ -2797,6 +2803,7 @@ private fun RuntimeTerminalPane(
             onPythonInitialized = onPythonInitialized,
             onPythonInitializationCancelled = onPythonInitializationCancelled,
             showExecutionControls = showExecutionControls,
+            terminalInputEnabled = terminalInputEnabled,
             onTerminalSizeChanged = onTerminalSizeChanged
         )
     }
