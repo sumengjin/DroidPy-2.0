@@ -4,6 +4,7 @@ Loaded only inside the user's Python script process. It observes Requests respon
 classifies likely login/challenge pages, and asks the native app for a browser handoff.
 It never logs request headers, cookies, bodies, or query strings.
 """
+import io
 import json
 import os
 import re
@@ -154,6 +155,226 @@ def _apply_browser_state(session, request, create_cookie):
         request.headers["User-Agent"] = str(user_agent)
 
 
+
+def _response_status(response):
+    for name in ("status_code", "status", "code"):
+        value = getattr(response, name, None)
+        if value is not None:
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                continue
+    return 0
+
+
+def _response_url(response):
+    value = getattr(response, "url", None)
+    if value:
+        return str(value)
+    geturl = getattr(response, "geturl", None)
+    if callable(geturl):
+        try:
+            return str(geturl() or "")
+        except Exception:
+            return ""
+    return ""
+
+
+class _ReplayReader:
+    """Replay an inspected prefix, then continue reading the original stream."""
+    def __init__(self, prefix, stream):
+        self._prefix = io.BytesIO(prefix)
+        self._stream = stream
+
+    def read(self, size=-1):
+        if size is None or size < 0:
+            return self._prefix.read() + self._stream.read()
+        head = self._prefix.read(size)
+        return head if len(head) == size else head + self._stream.read(size - len(head))
+
+    def readline(self, size=-1):
+        if size == 0:
+            return b""
+        if size is None or size < 0:
+            head = self._prefix.readline()
+            return head if head.endswith(b"\n") else head + self._stream.readline()
+        head = self._prefix.readline(size)
+        return head if len(head) == size or head.endswith(b"\n") else head + self._stream.readline(size - len(head))
+
+    def readinto(self, buffer):
+        data = self.read(len(buffer))
+        buffer[:len(data)] = data
+        return len(data)
+
+    def close(self):
+        self._prefix.close()
+        close = getattr(self._stream, "close", None)
+        if callable(close):
+            close()
+
+    @property
+    def closed(self):
+        return bool(getattr(self._stream, "closed", False))
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+def _peek_urllib_body(response, limit=65536):
+    stream = getattr(response, "fp", None)
+    if stream is None or not callable(getattr(stream, "read", None)):
+        return b""
+    try:
+        prefix = stream.read(limit)
+    except Exception:
+        return b""
+    if isinstance(prefix, str):
+        prefix = prefix.encode("utf-8", errors="replace")
+    response.fp = _ReplayReader(prefix or b"", stream)
+    return prefix or b""
+
+
+def _urllib_response_decision(response):
+    status = _response_status(response)
+    url = _response_url(response)
+    headers = getattr(response, "headers", {}) or {}
+    content_type = str(headers.get("Content-Type", "") or "").lower()
+    should_inspect = (
+        status in (403, 404, 429, 503)
+        or "text/html" in content_type
+        or "application/xhtml+xml" in content_type
+        or bool(_LOGIN_PATH.search(urlsplit(url).path or ""))
+    )
+    body = _peek_urllib_body(response) if should_inspect else b""
+    view = type("UrllibResponseView", (), {})()
+    view.status_code = status
+    view.url = url
+    view.headers = headers
+    view.content = body
+    view.encoding = "utf-8"
+    view.history = ()
+    return _classify(view, inspect_body=should_inspect)
+
+
+def _copy_urllib_request_with_browser_state(request):
+    import urllib.request
+    url = str(getattr(request, "full_url", "") or "")
+    host = _host(url)
+    if not host:
+        return request
+    with _SESSION_LOCK:
+        state = _BROWSER_SESSIONS.get(host)
+    if not state:
+        return request
+    clone = urllib.request.Request(
+        request.full_url,
+        data=getattr(request, "data", None),
+        headers=dict(request.header_items()),
+        origin_req_host=getattr(request, "origin_req_host", host),
+        unverifiable=getattr(request, "unverifiable", False),
+        method=request.get_method(),
+    )
+    for name, value in getattr(request, "unredirected_hdrs", {}).items():
+        clone.add_unredirected_header(name, value)
+    browser_cookies = state.get("cookies") or {}
+    if isinstance(browser_cookies, dict) and browser_cookies:
+        merged = {}
+        existing = request.get_header("Cookie")
+        if existing:
+            for part in str(existing).split(";"):
+                name, separator, value = part.strip().partition("=")
+                if separator and name:
+                    merged[name] = value
+        merged.update({str(k): str(v) for k, v in browser_cookies.items()})
+        clone.add_header("Cookie", "; ".join(f"{k}={v}" for k, v in merged.items()))
+    user_agent = state.get("user_agent")
+    if user_agent:
+        clone.add_header("User-Agent", str(user_agent))
+    return clone
+
+
+def _approved_browser_handoff(url, reason, status):
+    handoff = None
+    with _INTERVENTION_LOCK:
+        _PAUSE_EVENT.clear()
+        _LOCAL.inside = True
+        try:
+            handoff = _request_browser_session(url, reason, status)
+            if handoff and handoff.get("approved"):
+                session_data = handoff.get("session") or {}
+                session_url = str(session_data.get("url") or url)
+                host = _host(session_url)
+                cookies = session_data.get("cookies") or {}
+                headers = session_data.get("headers") or {}
+                user_agent = headers.get("User-Agent") if isinstance(headers, dict) else None
+                if host:
+                    local_storage = session_data.get("local_storage") or {}
+                    session_storage = session_data.get("session_storage") or {}
+                    with _SESSION_LOCK:
+                        _BROWSER_SESSIONS[host] = {
+                            "cookies": dict(cookies) if isinstance(cookies, dict) else {},
+                            "user_agent": str(user_agent) if user_agent else None,
+                            "origin": str(session_data.get("origin") or ""),
+                            "local_storage": dict(local_storage) if isinstance(local_storage, dict) else {},
+                            "session_storage": dict(session_storage) if isinstance(session_storage, dict) else {},
+                            "updated_at": time.monotonic(),
+                        }
+        finally:
+            _LOCAL.inside = False
+            _PAUSE_EVENT.set()
+    return handoff
+
+
+def _install_urllib():
+    """Monitor stdlib urllib so existing scripts need no DroidPy-specific changes."""
+    import urllib.error
+    import urllib.request
+    opener_type = urllib.request.OpenerDirector
+    original_open = opener_type.open
+    if getattr(original_open, "_droidpy_crawler_wrapped", False):
+        return True
+
+    def monitored_open(opener, fullurl, data=None, timeout=urllib.request.socket._GLOBAL_DEFAULT_TIMEOUT):
+        # The local bridge uses urllib too; bypass the pause gate to avoid deadlock.
+        if getattr(_LOCAL, "inside", False):
+            return original_open(opener, fullurl, data, timeout)
+        _PAUSE_EVENT.wait()
+        request = fullurl if isinstance(fullurl, urllib.request.Request) else urllib.request.Request(fullurl, data)
+        effective_request = _copy_urllib_request_with_browser_state(request)
+        try:
+            response = original_open(opener, effective_request, timeout)
+        except urllib.error.HTTPError as error:
+            method = str(request.get_method() or "GET").upper()
+            if method not in ("GET", "HEAD", "OPTIONS") or getattr(request, "data", None) is not None:
+                raise
+            decision = _urllib_response_decision(error)
+            if not decision:
+                raise
+            handoff = _approved_browser_handoff(_response_url(error), decision, _response_status(error))
+            if not handoff or not handoff.get("approved"):
+                raise
+            error.close()
+            retry_request = _copy_urllib_request_with_browser_state(request)
+            return original_open(opener, retry_request, timeout)
+
+        method = str(request.get_method() or "GET").upper()
+        if method not in ("GET", "HEAD", "OPTIONS") or getattr(request, "data", None) is not None:
+            return response
+        decision = _urllib_response_decision(response)
+        if not decision:
+            return response
+        handoff = _approved_browser_handoff(_response_url(response), decision, _response_status(response))
+        if not handoff or not handoff.get("approved"):
+            return response
+        response.close()
+        retry_request = _copy_urllib_request_with_browser_state(request)
+        return original_open(opener, retry_request, timeout)
+
+    monitored_open._droidpy_crawler_wrapped = True
+    opener_type.open = monitored_open
+    return True
+
+
 def _install_requests():
     try:
         import requests
@@ -167,6 +388,8 @@ def _install_requests():
 
     def monitored_send(session, request, **kwargs):
         # Other request threads wait while one challenge is handed to the user.
+        if getattr(_LOCAL, "inside", False):
+            return original_send(session, request, **kwargs)
         _PAUSE_EVENT.wait()
         if not getattr(_LOCAL, "inside", False):
             _apply_browser_state(session, request, create_cookie)
@@ -235,4 +458,5 @@ def install():
     if _INSTALLED or not _ENABLED:
         return
     _INSTALLED = True
+    _install_urllib()
     _install_requests()

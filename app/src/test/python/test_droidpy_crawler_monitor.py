@@ -1,5 +1,10 @@
+import io
 import textwrap
 import unittest
+from email.message import Message
+from unittest import mock
+import urllib.request
+import urllib.response
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -216,6 +221,95 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             self.assertEqual(request.headers["User-Agent"], "DroidPy Browser UA")
         finally:
             monitor._BROWSER_SESSIONS.pop(host, None)
+
+
+    def test_urllib_response_prefix_is_replayed_without_losing_body(self):
+        headers = Message()
+        headers["Content-Type"] = "text/html; charset=utf-8"
+        body = b"<html>Verify you are human</html>remaining-body"
+        response_obj = urllib.response.addinfourl(io.BytesIO(body), headers, "https://example.test/")
+        response_obj.code = 403
+        response_obj.status = 403
+        response_obj.url = "https://example.test/"
+        decision = monitor._urllib_response_decision(response_obj)
+        self.assertIn("人機驗證", decision)
+        self.assertEqual(response_obj.read(), body)
+
+    def test_urllib_browser_request_clone_merges_cookies_and_user_agent(self):
+        host = "example.test"
+        monitor._BROWSER_SESSIONS[host] = {
+            "cookies": {"session_id": "fresh", "shared": "browser"},
+            "user_agent": "DroidPy Browser UA",
+        }
+        try:
+            request = urllib.request.Request(
+                "https://example.test/data",
+                headers={"Cookie": "legacy=1; shared=script", "X-Caller": "preserved"},
+            )
+            cloned = monitor._copy_urllib_request_with_browser_state(request)
+            self.assertIsNot(cloned, request)
+            self.assertEqual(cloned.get_header("Cookie"), "legacy=1; shared=browser; session_id=fresh")
+            self.assertEqual(cloned.get_header("User-agent"), "DroidPy Browser UA")
+            self.assertEqual(cloned.get_header("X-caller"), "preserved")
+            self.assertIsNone(request.get_header("User-agent"))
+        finally:
+            monitor._BROWSER_SESSIONS.pop(host, None)
+
+    def test_urllib_opener_hands_off_and_retries_with_browser_session(self):
+        from urllib.request import BaseHandler, OpenerDirector
+
+        class ChallengeHandler(BaseHandler):
+            handler_order = 0
+            def __init__(self):
+                self.calls = []
+            def default_open(self, request):
+                self.calls.append(request)
+                headers = Message()
+                headers["Content-Type"] = "text/html; charset=utf-8"
+                if len(self.calls) == 1:
+                    response_obj = urllib.response.addinfourl(
+                        io.BytesIO(b"<html>Verify you are human</html>"),
+                        headers, request.full_url,
+                    )
+                    response_obj.code = 403
+                    response_obj.status = 403
+                    response_obj.url = request.full_url
+                    return response_obj
+                headers["Content-Type"] = "text/plain"
+                response_obj = urllib.response.addinfourl(io.BytesIO(b"ok"), headers, request.full_url)
+                response_obj.code = 200
+                response_obj.status = 200
+                response_obj.url = request.full_url
+                return response_obj
+
+        original_open = OpenerDirector.open
+        monitor._BROWSER_SESSIONS.pop("example.test", None)
+        monitor._PAUSE_EVENT.set()
+        monitor._LOCAL.inside = False
+        monitor._install_urllib()
+        handler = ChallengeHandler()
+        opener = OpenerDirector()
+        opener.add_handler(handler)
+        try:
+            with mock.patch.object(
+                monitor, "_request_browser_session",
+                return_value={"approved": True, "session": {
+                    "url": "https://example.test/",
+                    "headers": {"User-Agent": "Browser UA"},
+                    "cookies": {"session_id": "fresh"},
+                }},
+            ) as handoff:
+                result = opener.open("https://example.test/data")
+                self.assertEqual(result.read(), b"ok")
+                self.assertEqual(len(handler.calls), 2)
+                self.assertEqual(handler.calls[1].get_header("Cookie"), "session_id=fresh")
+                self.assertEqual(handler.calls[1].get_header("User-agent"), "Browser UA")
+                handoff.assert_called_once()
+        finally:
+            OpenerDirector.open = original_open
+            monitor._BROWSER_SESSIONS.pop("example.test", None)
+            monitor._PAUSE_EVENT.set()
+            monitor._LOCAL.inside = False
 
 
 if __name__ == "__main__":
