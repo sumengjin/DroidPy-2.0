@@ -261,6 +261,7 @@ private fun launchVerifiedApkInstaller(context: Context, apk: File): Boolean {
 class MainActivity : ComponentActivity() {
     private val termuxRuntimeManager by lazy { TermuxRuntimeManager(applicationContext) }
     private var runtimeReady by mutableStateOf(false)
+    private var runtimeStartupComplete by mutableStateOf(false)
     private var termuxRuntimeStatus by mutableStateOf("正在準備 Termux…")
 
     private fun shareCrashReport() {
@@ -341,6 +342,7 @@ class MainActivity : ComponentActivity() {
                             preferences.edit().putFloat("paper_opacity_percent", it).apply()
                         },
                         runtimeReady = runtimeReady,
+                        runtimeStartupComplete = runtimeStartupComplete,
                         termuxRuntimeManager = termuxRuntimeManager,
                         termuxRuntimeStatus = termuxRuntimeStatus,
                         onShareCrashReport = { shareCrashReport() }
@@ -349,7 +351,11 @@ class MainActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
+            val startupStartedAt = SystemClock.elapsedRealtime()
+            runtimeStartupComplete = false
+            runtimeReady = false
             termuxRuntimeStatus = "正在準備 Termux 環境…"
+            Log.i("DroidPyRuntimeStartup", "startup_started")
             try {
                 withContext(Dispatchers.IO) {
                     termuxRuntimeManager.initializeAndStart()
@@ -357,10 +363,27 @@ class MainActivity : ComponentActivity() {
                 // The runtime manager retains the concrete bridge; the interface
                 // observes readiness only and talks through RuntimeGateway/Host.
                 runtimeReady = true
+                runtimeStartupComplete = true
                 termuxRuntimeStatus = "Termux 已就緒；首次 Python 初始化會直接顯示在終端機"
+                val elapsedMs = (SystemClock.elapsedRealtime() - startupStartedAt).coerceAtLeast(0L)
+                termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic(
+                    "RuntimeStartup",
+                    "startup_ready elapsedMs=$elapsedMs"
+                )
+                Log.i("DroidPyRuntimeStartup", "startup_ready elapsedMs=$elapsedMs")
             } catch (error: Exception) {
                 runtimeReady = false
+                runtimeStartupComplete = true
                 termuxRuntimeStatus = "Termux／Python 初始化失敗：${error.message ?: error.javaClass.simpleName}"
+                val elapsedMs = (SystemClock.elapsedRealtime() - startupStartedAt).coerceAtLeast(0L)
+                val reason = error.javaClass.simpleName
+                Log.e("DroidPyRuntimeStartup", "startup_failed elapsedMs=$elapsedMs type=$reason", error)
+                DroidPyLogStore.append(
+                    applicationContext,
+                    "RuntimeStartup",
+                    "ERROR",
+                    "startup_failed elapsedMs=$elapsedMs type=$reason"
+                )
             }
         }
     }
@@ -685,6 +708,7 @@ private fun WorkspaceFoundation(
     paneOpacity: Float,
     onPaneOpacityChange: (Float) -> Unit,
     runtimeReady: Boolean,
+    runtimeStartupComplete: Boolean,
     termuxRuntimeManager: TermuxRuntimeManager,
     termuxRuntimeStatus: String,
     onShareCrashReport: () -> Unit
@@ -736,6 +760,7 @@ private fun WorkspaceFoundation(
     val appContext = LocalContext.current
     val workspaceSession = remember(appContext) { NativeWorkspaceSession(appContext) }
     var workspaceState by remember { mutableStateOf<NativeWorkspaceSession.State?>(null) }
+    var workspaceLoadComplete by remember { mutableStateOf(false) }
     var source by remember { mutableStateOf(defaultSource) }
     val editorPreferences = remember(appContext) { appContext.getSharedPreferences("droidpy_editor", android.content.Context.MODE_PRIVATE) }
     var editorFontSize by remember { mutableStateOf(editorPreferences.getInt("font_size", 14)) }
@@ -743,22 +768,29 @@ private fun WorkspaceFoundation(
     var editorSymbolBar by remember { mutableStateOf(editorPreferences.getBoolean("symbol_bar", true)) }
     var editorStatus by remember { mutableStateOf("正在載入本機工作區…") }
     LaunchedEffect(workspaceSession) {
-        val opened = withContext(Dispatchers.IO) {
-            workspaceSession.open(defaultSource)
-        }
-        when (opened) {
-            is NativeWorkspaceSession.OpenResult.Ready -> {
-                workspaceState = opened.state
-                source = opened.state.draft.content
-                editorStatus = when {
-                    opened.state.recoveredUnsavedDraft -> "已復原草稿"
-                    opened.state.recoveryConflict -> "草稿已保留，待確認"
-                    else -> "已載入"
+        try {
+            val opened = withContext(Dispatchers.IO) {
+                workspaceSession.open(defaultSource)
+            }
+            when (opened) {
+                is NativeWorkspaceSession.OpenResult.Ready -> {
+                    workspaceState = opened.state
+                    source = opened.state.draft.content
+                    editorStatus = when {
+                        opened.state.recoveredUnsavedDraft -> "已復原草稿"
+                        opened.state.recoveryConflict -> "草稿已保留，待確認"
+                        else -> "已載入"
+                    }
+                }
+                is NativeWorkspaceSession.OpenResult.Failed -> {
+                    editorStatus = "本機保存初始化失敗：${opened.reason}"
                 }
             }
-            is NativeWorkspaceSession.OpenResult.Failed -> {
-                editorStatus = "本機保存初始化失敗：${opened.reason}"
-            }
+        } catch (error: Exception) {
+            editorStatus = "本機保存初始化失敗：${error.message ?: error.javaClass.simpleName}"
+            Log.e("DroidPyWorkspace", "workspace_open_failed type=${error.javaClass.simpleName}", error)
+        } finally {
+            workspaceLoadComplete = true
         }
     }
     val saveScope = rememberCoroutineScope()
@@ -988,6 +1020,8 @@ private fun WorkspaceFoundation(
     // The run request owns the whole check -> initialize -> execute sequence.
     // It lives in the workspace composition, not the disposable terminal pane.
     var isRunRequestPending by remember { mutableStateOf(false) }
+    var isWaitingForRuntimeRun by remember { mutableStateOf(false) }
+    var queuedRunAtElapsedMs by remember { mutableStateOf<Long?>(null) }
     var isInitializingPython by remember { mutableStateOf(false) }
     var isRunStopRequested by remember { mutableStateOf(false) }
     var pythonHealthRefreshKey by remember { mutableStateOf(0) }
@@ -1028,7 +1062,16 @@ private fun WorkspaceFoundation(
         } else if (!isRunRequestPending) {
             val draft = autosaveDraft
             if (draft == null || !runtimeReady) {
-                terminal += "\nDroidPy Termux 尚未就緒，無法執行。\n"
+                // Do not discard a valid tap during app startup. Hold exactly one
+                // request until both the workspace snapshot and native runtime exist.
+                isRunRequestPending = true
+                isWaitingForRuntimeRun = true
+                queuedRunAtElapsedMs = SystemClock.elapsedRealtime()
+                runNavigationRequestedAtElapsedMs = queuedRunAtElapsedMs
+                showEditor = false
+                val message = "request_queued runtimeReady=$runtimeReady runtimeStartupComplete=$runtimeStartupComplete workspaceReady=${draft != null} workspaceLoadComplete=$workspaceLoadComplete"
+                Log.i("DroidPyRunQueue", message)
+                terminal += "\nDroidPy 正在等待工作區與 Termux 環境就緒，準備接續執行…\n"
             } else {
                 // Reserve synchronously so rapid taps cannot enqueue duplicate runs.
                 isRunRequestPending = true
@@ -1143,6 +1186,64 @@ private fun WorkspaceFoundation(
             }
         }
     }
+
+    LaunchedEffect(
+        isWaitingForRuntimeRun,
+        runtimeReady,
+        runtimeStartupComplete,
+        workspaceLoadComplete,
+        autosaveDraft
+    ) {
+        if (!isWaitingForRuntimeRun) return@LaunchedEffect
+        when (org.droidpy.next.runtime.evaluateRunStartup(
+            runtimeReady = runtimeReady,
+            runtimeStartupComplete = runtimeStartupComplete,
+            workspaceReady = autosaveDraft != null,
+            workspaceLoadComplete = workspaceLoadComplete
+        )) {
+            org.droidpy.next.runtime.RunStartupDecision.WAIT -> Unit
+            org.droidpy.next.runtime.RunStartupDecision.START -> {
+                val waitMs = queuedRunAtElapsedMs?.let {
+                    (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L)
+                } ?: 0L
+                isWaitingForRuntimeRun = false
+                queuedRunAtElapsedMs = null
+                isRunRequestPending = false
+                val message = "request_resumed waitMs=$waitMs"
+                termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic("RunQueue", message)
+                Log.i("DroidPyRunQueue", message)
+                terminal += "\nDroidPy 環境已就緒，接續執行原程式…\n"
+                onRunOrStopScript()
+            }
+            org.droidpy.next.runtime.RunStartupDecision.RUNTIME_FAILED -> {
+                val waitMs = queuedRunAtElapsedMs?.let {
+                    (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L)
+                } ?: 0L
+                isWaitingForRuntimeRun = false
+                queuedRunAtElapsedMs = null
+                isRunRequestPending = false
+                val message = "request_aborted reason=runtime_startup_failed waitMs=$waitMs"
+                termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic("RunQueue", message)
+                Log.e("DroidPyRunQueue", message)
+                DroidPyLogStore.append(appContext, "RunQueue", "ERROR", message)
+                terminal += "\nDroidPy Termux 初始化失敗，原程式尚未執行。請確認環境狀態後再試。\n"
+            }
+            org.droidpy.next.runtime.RunStartupDecision.WORKSPACE_FAILED -> {
+                val waitMs = queuedRunAtElapsedMs?.let {
+                    (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L)
+                } ?: 0L
+                isWaitingForRuntimeRun = false
+                queuedRunAtElapsedMs = null
+                isRunRequestPending = false
+                val message = "request_aborted reason=workspace_open_failed waitMs=$waitMs"
+                termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic("RunQueue", message)
+                Log.e("DroidPyRunQueue", message)
+                DroidPyLogStore.append(appContext, "RunQueue", "ERROR", message)
+                terminal += "\nDroidPy 工作區載入失敗，原程式尚未執行。請重新開啟工作區後再試。\n"
+            }
+        }
+    }
+
     val onPauseOrResumeScript: () -> Unit = {
         if (isRunning) saveScope.launch {
             try {

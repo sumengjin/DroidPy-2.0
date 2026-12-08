@@ -709,6 +709,20 @@ fun NativeTerminalScreen(
     var isTerminalSelectingText by remember(terminalHost, session) { mutableStateOf(false) }
     var pythonConnected by remember(terminalHost) { mutableStateOf(false) }
     val terminalInputHostRef = remember { mutableStateOf<DroidPyTerminalInputHost?>(null) }
+    val terminalInputPolicyLogState = remember(terminalHost) {
+        java.util.concurrent.atomic.AtomicReference<Pair<Int, Boolean>?>(null)
+    }
+    fun applyTerminalInputPolicy(host: DroidPyTerminalInputHost) {
+        val enabled = terminalInputEnabledState.value
+        host.setInputEnabled(enabled)
+        val identity = System.identityHashCode(host) to enabled
+        if (terminalInputPolicyLogState.getAndSet(identity) != identity) {
+            terminalHost.logDiagnostic(
+                "TerminalInputFocus",
+                "policy_applied enabled=$enabled hostFocusable=${host.isFocusable} hostHasFocus=${host.hasFocus()}"
+            )
+        }
+    }
     fun enforceTransparentTerminalBackground(activeSession: TerminalSession?) {
         val terminalView = terminalViewRef.value
         terminalView?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -867,11 +881,7 @@ fun NativeTerminalScreen(
                     // Terminal input is requested only by an actual user tap.
                     terminalInputHostRef.value?.let { host ->
                         val inputEnabled = terminalInputEnabledState.value
-                        host.setInputEnabled(inputEnabled)
-                        terminalHost.logDiagnostic(
-                            "TerminalInputFocus",
-                            "policy_applied enabled=$inputEnabled hostFocusable=${host.isFocusable} hostHasFocus=${host.hasFocus()}"
-                        )
+                        applyTerminalInputPolicy(host)
                     }
                 }
             }
@@ -1322,7 +1332,7 @@ fun NativeTerminalScreen(
                             }
                         ).apply {
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                            setInputEnabled(terminalInputEnabledState.value)
+                            applyTerminalInputPolicy(this)
                         }
                         terminalViewRef.value = terminalView
                         terminalInputHostRef.value = host
@@ -1331,7 +1341,7 @@ fun NativeTerminalScreen(
                     update = { host ->
                         terminalViewRef.value = host.terminalView
                         terminalInputHostRef.value = host
-                        host.setInputEnabled(terminalInputEnabledState.value)
+                        applyTerminalInputPolicy(host)
                         host.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         host.terminalView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         host.terminalView.setTextSize(terminalTextSizePx)
