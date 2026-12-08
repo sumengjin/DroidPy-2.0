@@ -127,6 +127,7 @@ import org.droidpy.next.ui.interaction.DoubleBackExitGate
 import org.droidpy.next.ui.interaction.GestureOwner
 import org.droidpy.next.ui.interaction.GesturePolicy
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -968,6 +969,21 @@ private fun WorkspaceFoundation(
     var isRunStopRequested by remember { mutableStateOf(false) }
     var pythonHealthRefreshKey by remember { mutableStateOf(0) }
     var isPaused by remember { mutableStateOf(false) }
+    var runNavigationRequestedAtElapsedMs by remember { mutableStateOf<Long?>(null) }
+
+    // Measure the first rendered frame after Run requests the terminal pane.
+    // The pane switch itself must never wait for draft persistence or runtime health checks.
+    LaunchedEffect(showEditor, runNavigationRequestedAtElapsedMs) {
+        val requestedAt = runNavigationRequestedAtElapsedMs ?: return@LaunchedEffect
+        if (showEditor) {
+            runNavigationRequestedAtElapsedMs = null
+            return@LaunchedEffect
+        }
+        withFrameNanos { }
+        val elapsedMs = (SystemClock.elapsedRealtime() - requestedAt).coerceAtLeast(0L)
+        Log.i("DroidPyNavigation", "runToTerminalFirstFrameMs=$elapsedMs")
+        runNavigationRequestedAtElapsedMs = null
+    }
 
     var command by remember { mutableStateOf("") }
     var tabletSplitEnabled by remember { mutableStateOf(true) }
@@ -993,6 +1009,9 @@ private fun WorkspaceFoundation(
             } else {
                 // Reserve synchronously so rapid taps cannot enqueue duplicate runs.
                 isRunRequestPending = true
+                // Switch immediately; persistence and runtime checks continue asynchronously.
+                runNavigationRequestedAtElapsedMs = SystemClock.elapsedRealtime()
+                showEditor = false
                 saveScope.launch {
                     try {
                         val saved = withContext(Dispatchers.IO) {
@@ -1019,7 +1038,6 @@ private fun WorkspaceFoundation(
                         isPaused = false
                         isRunStopRequested = false
                         if (!health.optBoolean("hasPython")) {
-                            showEditor = false
                             isInitializingPython = true
                             terminal = (terminal +
                                 "\nDroidPy 正在準備執行 ${committed.draft.fileName}。\n" +
@@ -1052,7 +1070,6 @@ private fun WorkspaceFoundation(
                             return@launch
                         }
                         isInitializingPython = false
-                        showEditor = false
                         terminal = (terminal +
                             "\nDroidPy ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())} 正在執行 ${committed.draft.fileName}…\n").takeLast(120000)
                         val exitCode = termuxRuntimeManager.gateway.runPython(
