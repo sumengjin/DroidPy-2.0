@@ -409,7 +409,7 @@ class EmbeddedTermuxBridge(
             synchronized(activeProcessLock) {
                 activeTerminalSession = session
             }
-            appendNativeLog("Terminal", "Native PTY session created")
+            appendNativeLog("Terminal", "Native PTY session created shell=${shell.name}")
             session
         } catch (error: Exception) {
             synchronized(activeProcessLock) {
@@ -770,7 +770,7 @@ class EmbeddedTermuxBridge(
             "    done",
             "  fi",
             "}",
-                        "rewrite_sysconfig_prefix() {",
+            "rewrite_sysconfig_prefix() {",
             "  for sc in \"${d}PREFIX/lib/python3.\"*/_sysconfigdata*.py \"${d}PREFIX/lib/python3.\"*/config-*/Makefile \"${d}PREFIX/lib/pkgconfig/\"*.pc; do",
             "    [ -f \"${d}sc\" ] || continue",
             "    if grep -q \"/data/data/com.termux/files/usr\" \"${d}sc\" 2>/dev/null; then",
@@ -838,7 +838,7 @@ class EmbeddedTermuxBridge(
             "        continue",
             "      fi",
             "    fi",
-                        "    if ! record_dpkg_status \"${d}deb\"; then",
+            "    if ! record_dpkg_status \"${d}deb\"; then",
             "      echo \"DroidPy pkg 錯誤: 無法更新 ${d}(basename \"${d}deb\") 的 dpkg 狀態；保留檔案供重試。\" >&2",
             "      INSTALL_FAILURE=1",
             "      continue",
@@ -855,7 +855,6 @@ class EmbeddedTermuxBridge(
             "  echo \"DroidPy pkg 套件配置完成。\"",
             "  return 0",
             "}",
-            "rewrite_sysconfig_prefix",
             "case \"${d}SUB\" in",
             "  update)",
             "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS update \"${d}@\"",
@@ -2300,6 +2299,7 @@ def clipboard_set(text):
 
         // Broad cache purge is opt-in through the Storage cleanup action.
         if (clearAptLists) {
+            removeTree(File(usrDir, "var/cache/pip"))
             listOf(
                 "pip", "uv", "poetry", "pip-tools", "wheels", "pip-wheel-cache",
                 "matplotlib", "numba", "pytest", "mypy", "ruff",
@@ -2324,7 +2324,7 @@ def clipboard_set(text):
         return freedBytes
     }
 
-        private fun collectInstalledPkgInventory(): PkgInventory {
+    private fun collectInstalledPkgInventory(): PkgInventory {
         val pkgSet = mutableSetOf<String>()
         val statusFile = File(usrDir, "var/lib/dpkg/status")
         if (!statusFile.isFile || !statusFile.canRead()) return PkgInventory(emptyList(), false)
@@ -4626,7 +4626,7 @@ def clipboard_set(text):
         val elapsed = System.currentTimeMillis() - t0
         appendNativeLog("Exec", "Stream shell finished: exitCode=$code, durationMs=$elapsed")
         if (code == 0 && isPkgOrPip) {
-            val isUninstall = Regex("""(^|[;&|]\\s*|\\s)(uninstall|remove|purge)(\\s|$)""", RegexOption.IGNORE_CASE)
+            val isUninstall = Regex("""(^|[;&|]\s*|\s)(uninstall|remove|purge)(\s|$)""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(command)
             val snapshotStartedAt = android.os.SystemClock.elapsedRealtime()
             val saved = savePackageBackupSnapshot(forceShrink = isUninstall)

@@ -743,10 +743,12 @@ fun NativeTerminalScreen(
             override fun onTitleChanged(changedSession: TerminalSession) {
                 val terminalTitle = changedSession.getTitle().orEmpty()
                 if (terminalTitle.startsWith("DROIDPY_COMMAND_START")) {
+                    terminalHost.logDiagnostic("TerminalPerf", "shellCommandStartSignal=PS0")
                     if (!scriptRunningState.value) startTerminalActivityTimer()
                     status = runningLabel
                 } else if (terminalTitle.startsWith("DROIDPY_PROMPT:")) {
                     nativePromptExitCode = terminalTitle.substringAfterLast(':').toIntOrNull() ?: -1
+                    terminalHost.logDiagnostic("TerminalPerf", "shellPromptReturned=true exitCode=$nativePromptExitCode")
                     nativePromptGeneration += 1L
                     if (!scriptRunningState.value) {
                         terminalActivityStartedAtState.value?.let { startedAt ->
