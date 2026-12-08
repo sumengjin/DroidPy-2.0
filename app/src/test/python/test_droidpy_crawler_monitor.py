@@ -229,7 +229,6 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         body = b"<html>Verify you are human</html>remaining-body"
         response_obj = urllib.response.addinfourl(io.BytesIO(body), headers, "https://example.test/")
         response_obj.code = 403
-        response_obj.status = 403
         response_obj.url = "https://example.test/"
         decision = monitor._urllib_response_decision(response_obj)
         self.assertIn("人機驗證", decision)
@@ -272,13 +271,11 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                         headers, request.full_url,
                     )
                     response_obj.code = 403
-                    response_obj.status = 403
                     response_obj.url = request.full_url
                     return response_obj
                 headers["Content-Type"] = "text/plain"
                 response_obj = urllib.response.addinfourl(io.BytesIO(b"ok"), headers, request.full_url)
                 response_obj.code = 200
-                response_obj.status = 200
                 response_obj.url = request.full_url
                 return response_obj
 
