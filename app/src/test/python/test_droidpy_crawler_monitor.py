@@ -497,6 +497,7 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                 headers["Content-Type"] = "text/plain"
                 response_obj = urllib.response.addinfourl(io.BytesIO(b"ok"), headers, request.full_url)
                 response_obj.code = 200
+                response_obj.msg = "OK"
                 response_obj.url = request.full_url
                 return response_obj
 
