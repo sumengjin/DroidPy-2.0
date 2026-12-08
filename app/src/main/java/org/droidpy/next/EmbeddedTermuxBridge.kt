@@ -85,26 +85,9 @@ class EmbeddedTermuxBridge(
     @Volatile private var lastLoggedPythonVersion: String? = null
     private val nativeLogFile: File
         get() = File(appContext.filesDir, "droidpy_native.log")
-    // User-visible mirror: /storage/emulated/0/DroidPy/logs/
-    private val publicNativeLogFile: File
-        get() = File(Environment.getExternalStorageDirectory(), "DroidPy/logs/droidpy_native.log")
-
+    // Shared log writes and retention are centralized in DroidPyLogStore.
     private fun appendPublicLog(line: String) {
-        try {
-            val granted = ContextCompat.checkSelfPermission(
-                appContext, Manifest.permission.WRITE_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted || Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) return
-            val file = publicNativeLogFile
-            file.parentFile?.mkdirs()
-            if (file.exists() && file.length() > 220 * 1024L) {
-                val retained = file.readLines(Charsets.UTF_8).takeLast(250)
-                file.writeText(retained.joinToString("\n") + "\n", Charsets.UTF_8)
-            }
-            file.appendText(line, Charsets.UTF_8)
-        } catch (_: Exception) {
-            // Private filesDir log remains the reliable fallback when shared storage is unavailable.
-        }
+        DroidPyLogStore.appendPublicLog(appContext, line)
     }
     private val activeProcessPidFile: File
         get() = File(usrDir, "tmp/droidpy-active-process.pid")
@@ -188,20 +171,15 @@ class EmbeddedTermuxBridge(
             } catch (_: Exception) {
                 // Diagnostics are best-effort and must never block runtime startup/shutdown.
             }
-            try {
-                if (publicNativeLogFile.exists()) publicNativeLogFile.writeText("", Charsets.UTF_8)
-            } catch (_: Exception) {
-            }
+            // Archive the shared log before starting a new session; never discard it.
+            DroidPyLogStore.archivePublicSession(appContext)
         }
     }
 
     private fun clearAllDiagnosticLogs() {
         synchronized(logLock) {
             DroidPyLogStore.clearAll(appContext, nativeLogFile)
-            try {
-                if (publicNativeLogFile.exists()) publicNativeLogFile.writeText("", Charsets.UTF_8)
-            } catch (_: Exception) {
-            }
+            DroidPyLogStore.clearPublic(appContext)
         }
     }
 
@@ -219,7 +197,7 @@ class EmbeddedTermuxBridge(
                 else -> android.util.Log.i("DroidPy", "[$tag] $cleanMsg")
             }
             val ts = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date())
-            val line = "[$ts] [$level] [$tag] $cleanMsg\n"
+            val line = "[$ts] [$level] [$tag] [v${DroidPyLogStore.internalVersionCode(appContext)}] $cleanMsg\n"
             synchronized(logLock) {
                 val f = nativeLogFile
                 f.parentFile?.mkdirs()

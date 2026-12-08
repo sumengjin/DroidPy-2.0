@@ -119,25 +119,7 @@ internal object CrashDiagnostics {
         report.setReadable(true, true)
         report.setWritable(false, false)
         report.setWritable(true, true)
-        // Mirror crash reports to shared storage for recovery when the main screen cannot launch.
-        try {
-            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
-                context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            val mounted = android.os.Environment.getExternalStorageState() == android.os.Environment.MEDIA_MOUNTED
-            if (granted && mounted) {
-                val publicDirectory = File(
-                    android.os.Environment.getExternalStorageDirectory(),
-                    "DroidPy/logs/crash-reports"
-                )
-                if (publicDirectory.exists() || publicDirectory.mkdirs()) {
-                    File(publicDirectory, "latest.txt").writeText(
-                        title + "\n\n" + body, Charsets.UTF_8
-                    )
-                }
-            }
-        } catch (error: Exception) {
-            Log.w(TAG, "Unable to mirror crash report to shared storage", error)
-        }
+        // Keep an accessible copy beside the native logs for crash recovery.
+        DroidPyLogStore.writePublicCrashReport(context, title, body)
     }
 }
