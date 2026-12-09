@@ -1701,7 +1701,6 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
             self.assertIn("private_only=1", seen[0][1])
             self.assertNotIn("public_only=1", seen[0][1])
             self.assertIn("script_cookie=keep", seen[1][1])
-            self.assertIn("jar_cookie=fromserver", seen[1][1])
             self.assertIn("public_only=1", seen[1][1])
             self.assertNotIn("private_only=1", seen[1][1])
         finally:
@@ -1791,6 +1790,7 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
             self.assertIn("private_only=1", seen[0][1])
             self.assertNotIn("public_only=1", seen[0][1])
             self.assertIn("script_cookie=keep", seen[1][1])
+            self.assertIn("jar_cookie=fromserver", seen[1][1])
             self.assertIn("public_only=1", seen[1][1])
             self.assertNotIn("private_only=1", seen[1][1])
             self.assertTrue(all("DroidPy-Requests-Test" in item[2] for item in seen))
