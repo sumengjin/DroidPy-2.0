@@ -2736,20 +2736,27 @@ def clipboard_set(text):
                             val submittedHost = runCatching {
                                 android.net.Uri.parse(session.optString("url", "")).host?.lowercase().orEmpty()
                             }.getOrDefault("")
-                            val currentRevision = CrawlerSessionStore.revision(appContext, pending.host)
-                            if (submittedHost != pending.host || currentRevision != pending.sessionRevision) {
-                                result.put("approved", false).put("reason", "session_cleared")
-                                appendNativeLog("Crawler", "Rejected stale browser Session handoff host=${pending.host}")
+                            if (submittedHost != pending.host) {
+                                result.put("approved", false).put("reason", "session_host_mismatch")
                             } else {
-                                val persistedHost = runCatching { CrawlerSessionStore.save(appContext, session) }
-                                    .onFailure { appendNativeLog("Crawler", "Encrypted Session persistence failed type=${it.javaClass.simpleName}") }
-                                    .getOrNull()
-                                if (persistedHost != null) {
-                                    appendNativeLog("Crawler", "Encrypted Session persisted host=$persistedHost")
-                                    result.put("session", session)
-                                    result.put("revision", CrawlerSessionStore.revision(appContext, persistedHost))
-                                } else {
-                                    result.put("approved", false).put("reason", "session_save_failed")
+                                val saveResult = runCatching {
+                                    CrawlerSessionStore.saveIfRevision(appContext, session, pending.host, pending.sessionRevision)
+                                }
+                                val persistedHost = saveResult.getOrNull()
+                                when {
+                                    saveResult.isFailure -> {
+                                        appendNativeLog("Crawler", "Encrypted Session persistence failed type=${saveResult.exceptionOrNull()?.javaClass?.simpleName}")
+                                        result.put("approved", false).put("reason", "session_save_failed")
+                                    }
+                                    persistedHost == null -> {
+                                        result.put("approved", false).put("reason", "session_cleared")
+                                        appendNativeLog("Crawler", "Rejected stale browser Session handoff host=${pending.host}")
+                                    }
+                                    else -> {
+                                        appendNativeLog("Crawler", "Encrypted Session persisted host=$persistedHost")
+                                        result.put("session", session)
+                                        result.put("revision", CrawlerSessionStore.revision(appContext, persistedHost))
+                                    }
                                 }
                             }
                         } else {

@@ -41,7 +41,7 @@ fun NativeSettingsHub(
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
     onCleanupStorage: () -> Unit,
     onOpenLogs: () -> Unit,
-    onOpenAbout: () -> Unit, onClose: () -> Unit,
+    onOpenAbout: () -> Unit, onCrawlerSessions: () -> Unit, onClose: () -> Unit,
     onCategoryChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -112,7 +112,7 @@ fun NativeSettingsHub(
                             editorSymbolBar, onEditorSymbolBarChange,
                             onOpenPackageManager,
                             onOpenPythonEnvironment,
-                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenLogs, onOpenAbout,
+                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenLogs, onOpenAbout, onCrawlerSessions,
                             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
                         )
                     }

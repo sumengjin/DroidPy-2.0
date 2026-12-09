@@ -656,6 +656,7 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             "cookies": {"sid": "stale"}, "cookie_header": "sid=stale",
             "native_revision": 1,
         }
+        monitor._SESSION_LOAD_REVISIONS[host] = 1
         try:
             monitor._BRIDGE = "http://127.0.0.1:8767"
             monitor._TOKEN = "run-token"
@@ -677,6 +678,10 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('"/crawler/session/revision"', bridge_source)
         self.assertIn("pending.sessionRevision", bridge_source)
+        self.assertIn("saveIfRevision", bridge_source)
+        self.assertIn("fun saveIfRevision(", Path(
+            "app/src/main/java/org/droidpy/next/data/session/CrawlerSessionStore.kt"
+        ).read_text(encoding="utf-8"))
         self.assertIn("Rejected stale browser Session handoff", bridge_source)
 
 

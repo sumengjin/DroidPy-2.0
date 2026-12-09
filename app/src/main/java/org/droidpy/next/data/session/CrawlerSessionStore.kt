@@ -82,6 +82,14 @@ object CrawlerSessionStore {
         return host
     }
 
+    /** Atomically reject a browser handoff if its host Session was cleared or replaced. */
+    @Synchronized
+    fun saveIfRevision(context: Context, session: JSONObject, expectedHost: String, expectedRevision: Long): String? {
+        val host = runCatching { normalizedHost(session) }.getOrNull() ?: return null
+        if (host != expectedHost.trim().lowercase() || revision(context, host) != expectedRevision) return null
+        return save(context, session)
+    }
+
     @Synchronized
     fun load(context: Context, host: String): JSONObject? {
         val normalized = host.trim().lowercase()
