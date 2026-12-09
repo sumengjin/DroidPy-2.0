@@ -1065,7 +1065,6 @@ private fun WorkspaceFoundation(
                     "RunAction", "request_cancelled phase=startup_wait"
                 )
             } else {
-                terminal += "\\nDroidPy 正在取消執行要求…\\n"
                 termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic(
                     "RunAction", "request_cancelled phase=preflight"
                 )
@@ -1125,7 +1124,6 @@ private fun WorkspaceFoundation(
                             "RunAction", "phase=draft_saved elapsedMs=$draftSavedMs"
                         )
                         if (isRunStopRequested) {
-                            terminal += "\\nDroidPy 執行要求已取消。\\n"
                             return@launch
                         }
                         workspaceState = committed
@@ -1142,7 +1140,6 @@ private fun WorkspaceFoundation(
                             "phase=python_health_complete elapsedMs=$healthCompletedMs hasPython=${health.optBoolean("hasPython")}"
                         )
                         if (isRunStopRequested) {
-                            terminal += "\\nDroidPy 執行要求已取消。\\n"
                             return@launch
                         }
                         // The button already shows Stop from request acceptance.
