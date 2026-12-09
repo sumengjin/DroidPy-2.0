@@ -2085,7 +2085,8 @@ assert monitor._install_scrapy_twisted()
 class Spider(scrapy.Spider):
     name = "droidpy_twisted_adapter_test"
 
-    def start_requests(self):
+    async def start(self):
+        print("DROIDPY_START")
         yield scrapy.Request(base + "/private/start", headers={"Cookie": "script=keep"})
         yield scrapy.Request(base + "/challenge")
 
@@ -2093,7 +2094,8 @@ class Spider(scrapy.Spider):
         print("DROIDPY_RESULT:" + response.text)
 
 process = CrawlerProcess(settings={
-    "LOG_ENABLED": False,
+    "LOG_ENABLED": True,
+    "LOG_LEVEL": "ERROR",
     "ROBOTSTXT_OBEY": False,
     "CONCURRENT_REQUESTS": 1,
     "DOWNLOAD_TIMEOUT": 10,
@@ -2115,7 +2117,14 @@ print("DROIDPY_HANDOFFS:" + str(handoff_count))
                 env=env,
             )
             self.assertEqual(result.returncode, 0, msg=result.stdout + "\n" + result.stderr)
-            self.assertIn("DROIDPY_RESULT:scrapy redirect completed", result.stdout)
+            self.assertIn(
+                "DROIDPY_START", result.stdout,
+                msg="stdout=%r stderr=%r seen=%r" % (result.stdout, result.stderr, seen),
+            )
+            self.assertIn(
+                "DROIDPY_RESULT:scrapy redirect completed", result.stdout,
+                msg="stdout=%r stderr=%r seen=%r" % (result.stdout, result.stderr, seen),
+            )
             self.assertIn("DROIDPY_RESULT:authenticated", result.stdout)
             self.assertIn("DROIDPY_HANDOFFS:1", result.stdout)
 

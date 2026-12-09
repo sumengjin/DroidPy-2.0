@@ -1306,7 +1306,6 @@ def _install_scrapy_twisted():
     try:
         from types import SimpleNamespace
         from urllib.parse import urljoin
-        from twisted.internet.threads import deferToThread
         from scrapy.core.downloader.handlers.http11 import _ScrapyAgent
     except Exception:
         return False
@@ -1397,6 +1396,9 @@ def _install_scrapy_twisted():
     def monitored_download_request(agent, request):
         if getattr(_LOCAL, "inside", False):
             return original_download_request(agent, request)
+
+        # Import only after Scrapy has installed its configured reactor.
+        from twisted.internet.threads import deferToThread
 
         method = header_text(request.method).upper()
         safe_method = method in ("GET", "HEAD", "OPTIONS") and not bool(request.body)
