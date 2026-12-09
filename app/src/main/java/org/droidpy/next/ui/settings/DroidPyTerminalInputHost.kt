@@ -3,7 +3,6 @@ package org.droidpy.next.ui.settings
 import android.content.Context
 import android.util.Log
 import android.view.KeyEvent
-import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
@@ -67,7 +66,6 @@ class DroidPyTerminalInputHost(
         }
     }
 
-    private var touchDownAtMs: Long = 0L
     private var inputEnabled: Boolean = true
 
     /** Enable native focus only while the terminal is a visible, interactive pane. */
@@ -94,23 +92,15 @@ class DroidPyTerminalInputHost(
         return true
     }
 
-    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-            touchDownAtMs = event.eventTime
-        }
-        val handled = super.dispatchTouchEvent(event)
-        if (inputEnabled && event.actionMasked == android.view.MotionEvent.ACTION_UP &&
-            event.pointerCount == 1 && event.eventTime - touchDownAtMs < 500L
-        ) {
-            // A short tap is an input gesture. Long-press remains exclusively owned
-            // by Termux selection, so Copy/Select never gets interrupted by the IME.
-            requestTerminalInput()
-        }
-        return handled
-    }
-
     private fun writeToPty(text: String, source: String): Boolean {
-        if (inputDispatcher?.invoke(text, source) == true) return true
+        val forwardedToActiveProcess = inputDispatcher?.invoke(text, source) == true
+        if (forwardedToActiveProcess) {
+            val byteCount = text.toByteArray(Charsets.UTF_8).size
+            traceInput(
+                "pty_input_accepted route=active_python_process source=$source chars=${text.length} bytes=$byteCount"
+            )
+            return true
+        }
         val session = sessionProvider()
         if (session == null) {
             traceInput("input_rejected source=$source reason=no_session")

@@ -827,6 +827,10 @@ fun NativeTerminalScreen(
     val viewClient = remember(context) {
         object : TerminalViewClient {
             override fun onScale(scale: Float): Float = scale.coerceIn(0.65f, 2.5f)
+            // Keep Termux's native single-tap callback as the sole IME request path.
+            override fun onSingleTapUp(e: MotionEvent) {
+                terminalInputHostRef.value?.requestTerminalInput()
+            }
             // Android Back is owned by the workspace BackHandler; never inject it into the PTY as ESC.
             override fun shouldBackButtonBeMappedToEscape(): Boolean = false
             override fun shouldEnforceCharBasedInput(): Boolean = true
