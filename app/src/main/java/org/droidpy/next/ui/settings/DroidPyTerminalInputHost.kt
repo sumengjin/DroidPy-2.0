@@ -48,21 +48,53 @@ class DroidPyTerminalInputHost(
         runCatching { diagnosticLogger?.invoke(message) }
     }
 
-    /** Reclaim the IME focus after a normal terminal tap. */
+    /**
+     * Reclaim the actual Android input focus after a normal terminal tap.
+     *
+     * TerminalView is focusable for Termux selection mode, so it can remain the
+     * focused child even while this parent reports hasFocus() == true. The IME
+     * connection, however, belongs to this host. Transfer focus to the host
+     * before asking InputMethodManager to show the keyboard.
+     */
     fun requestTerminalInput() {
         post {
             if (!inputEnabled || !isAttachedToWindow) return@post
-            val alreadyFocused = hasFocus()
-            val focusRequested = alreadyFocused || requestFocus()
+
+            val terminalWasFocused = terminalView.isFocused
+            if (terminalWasFocused) terminalView.clearFocus()
+
+            val focusRequested = isFocused || requestFocus()
+            val hostIsFocused = isFocused
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-            if (focusRequested && !alreadyFocused) imm.restartInput(this)
-            val imeShowRequested = focusRequested &&
-                imm.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-            val pid = sessionProvider()?.getPid() ?: 0
-            traceInput(
-                "input_requested focusRequested=$focusRequested hostHasFocus=${hasFocus()} terminalHasFocus=${terminalView.hasFocus()} imeShowRequested=$imeShowRequested sessionReady=${pid > 0}"
-            )
-            Log.i(TAG, "terminal tap requested IME; focused=${hasFocus()} sessionPid=$pid")
+
+            if (focusRequested && hostIsFocused) {
+                // Rebuild the connection for the view that actually owns the PTY
+                // InputConnection. Show on the next UI-queue turn so Android has
+                // time to query onCreateInputConnection() after the focus transfer.
+                imm.restartInput(this)
+                post {
+                    if (!inputEnabled || !isAttachedToWindow || !isFocused || !hasWindowFocus()) {
+                        traceInput(
+                            "ime_show_skipped enabled=$inputEnabled attached=$isAttachedToWindow hostIsFocused=$isFocused windowHasFocus=${hasWindowFocus()}"
+                        )
+                        return@post
+                    }
+                    val imeShowRequested = imm.showSoftInput(
+                        this,
+                        android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT
+                    )
+                    val pid = sessionProvider()?.getPid() ?: 0
+                    traceInput(
+                        "input_requested focusRequested=$focusRequested hostIsFocused=$isFocused terminalIsFocused=${terminalView.isFocused} hostHasFocus=${hasFocus()} windowHasFocus=${hasWindowFocus()} imeShowRequested=$imeShowRequested sessionReady=${pid > 0}"
+                    )
+                    Log.i(TAG, "terminal tap requested IME; hostFocused=$isFocused windowFocused=${hasWindowFocus()} sessionPid=$pid")
+                }
+            } else {
+                val pid = sessionProvider()?.getPid() ?: 0
+                traceInput(
+                    "input_requested focusRequested=$focusRequested hostIsFocused=$hostIsFocused terminalIsFocused=${terminalView.isFocused} hostHasFocus=${hasFocus()} windowHasFocus=${hasWindowFocus()} imeShowRequested=false sessionReady=${pid > 0}"
+                )
+            }
         }
     }
 
