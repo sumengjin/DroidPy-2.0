@@ -1300,6 +1300,210 @@ def _install_aiohttp():
     return installed_any
 
 
+
+def _install_scrapy_twisted():
+    """Monitor Scrapy's default Twisted HTTP/1.1 downloader without script changes."""
+    try:
+        from types import SimpleNamespace
+        from urllib.parse import urljoin
+        from twisted.internet.threads import deferToThread
+        from scrapy.core.downloader.handlers.http11 import _ScrapyAgent
+    except Exception:
+        return False
+
+    original_download_request = getattr(_ScrapyAgent, "download_request", None)
+    if original_download_request is None or getattr(
+        original_download_request, "_droidpy_crawler_wrapped", False
+    ):
+        return original_download_request is not None
+
+    def header_text(value):
+        if isinstance(value, bytes):
+            return value.decode("latin-1", errors="replace")
+        return str(value or "")
+
+    def cookie_names(header):
+        names = set()
+        for part in str(header or "").split(";"):
+            name, separator, _value = part.strip().partition("=")
+            if separator and name:
+                names.add(name.strip())
+        return names
+
+    def without_cookie_names(header, names):
+        if not names:
+            return str(header or "")
+        kept = []
+        for part in str(header or "").split(";"):
+            name, separator, _value = part.strip().partition("=")
+            if not separator or name.strip() not in names:
+                if part.strip():
+                    kept.append(part.strip())
+        return "; ".join(kept)
+
+    def request_origin(url):
+        try:
+            parsed = urlsplit(str(url or ""))
+            scheme = parsed.scheme.lower()
+            host = (parsed.hostname or "").lower()
+            port = parsed.port or (443 if scheme == "https" else 80)
+            return scheme, host, port
+        except Exception:
+            return None
+
+    def prepare_request(request):
+        outgoing = request.replace(meta=dict(request.meta))
+        meta = outgoing.meta
+        previous_injected = set(meta.get("_droidpy_browser_cookie_names") or ())
+        current_cookie = header_text(request.headers.get("Cookie", ""))
+        cleaned_cookie = without_cookie_names(current_cookie, previous_injected)
+
+        script_cookie = meta.get("_droidpy_script_cookie")
+        if script_cookie is None:
+            script_cookie = cleaned_cookie
+            meta["_droidpy_script_cookie"] = script_cookie
+            meta["_droidpy_script_cookie_origin"] = request_origin(request.url)
+        else:
+            script_cookie = header_text(script_cookie)
+
+        initial_origin = meta.get("_droidpy_script_cookie_origin")
+        allow_script = request_origin(request.url) == initial_origin
+        if allow_script:
+            outgoing_cookie = _merge_cookie_headers(cleaned_cookie, script_cookie)
+        else:
+            outgoing_cookie = without_cookie_names(
+                cleaned_cookie, cookie_names(script_cookie)
+            )
+
+        outgoing.headers.pop("Cookie", None)
+        if outgoing_cookie:
+            outgoing.headers["Cookie"] = outgoing_cookie
+
+        host = _host(request.url)
+        state = _browser_state(host) if host else None
+        browser_cookie = _fetch_browser_cookie_header(request.url, state) if state else ""
+        merged_cookie = _merge_cookie_headers(
+            outgoing.headers.get("Cookie"), browser_cookie
+        )
+        if merged_cookie:
+            outgoing.headers["Cookie"] = merged_cookie
+        meta["_droidpy_browser_cookie_names"] = list(cookie_names(browser_cookie))
+
+        user_agent = state.get("user_agent") if state else None
+        if user_agent:
+            outgoing.headers["User-Agent"] = str(user_agent)
+        return outgoing
+
+    def monitored_download_request(agent, request):
+        if getattr(_LOCAL, "inside", False):
+            return original_download_request(agent, request)
+
+        method = header_text(request.method).upper()
+        safe_method = method in ("GET", "HEAD", "OPTIONS") and not bool(request.body)
+
+        def prepare_after_pause():
+            _PAUSE_EVENT.wait()
+            return prepare_request(request)
+
+        prepared = deferToThread(prepare_after_pause)
+
+        def send(prepared_request):
+            deferred = original_download_request(agent, prepared_request)
+            if not safe_method:
+                return deferred
+
+            def inspect_response(response):
+                response_headers = {
+                    "cf-mitigated": header_text(
+                        response.headers.get("cf-mitigated", "")
+                    ).lower()
+                }
+                location = header_text(response.headers.get("Location", ""))
+                redirect_history = []
+                if location:
+                    redirect_history.append(
+                        SimpleNamespace(url=urljoin(str(response.url), location))
+                    )
+                response_view = SimpleNamespace(
+                    status_code=int(getattr(response, "status", 0) or 0),
+                    status=int(getattr(response, "status", 0) or 0),
+                    url=str(getattr(response, "url", "") or ""),
+                    headers=response_headers,
+                    content=getattr(response, "body", b"") or b"",
+                    encoding=getattr(response, "encoding", None) or "utf-8",
+                    history=redirect_history,
+                )
+                decision = _classify(
+                    response_view, inspect_body=True, request_url=request.url
+                )
+                if not decision:
+                    return response
+
+                target_url = (
+                    redirect_history[-1].url if redirect_history else response_view.url
+                )
+                status = response_view.status_code
+                _diagnostic(
+                    "challenge_detected", host=_host(target_url), method=method,
+                    status=status,
+                    reason=getattr(_LOCAL, "classification_reason", "unknown"),
+                    adapter="scrapy_twisted",
+                )
+                handoff_deferred = deferToThread(
+                    _approved_browser_handoff, target_url, decision, status
+                )
+
+                def retry_after_handoff(handoff):
+                    if not handoff or not handoff.get("approved"):
+                        return response
+                    _diagnostic(
+                        "request_retry_started", host=_host(target_url),
+                        method=method, adapter="scrapy_twisted",
+                    )
+                    retry_prepared = deferToThread(prepare_request, prepared_request)
+
+                    def retry(retry_request):
+                        retried = original_download_request(agent, retry_request)
+
+                        def completed(retry_response):
+                            _diagnostic(
+                                "request_retry_completed",
+                                host=_host(str(getattr(retry_response, "url", "") or target_url)),
+                                method=method,
+                                retry_status=int(getattr(retry_response, "status", 0) or 0),
+                                adapter="scrapy_twisted",
+                            )
+                            return retry_response
+
+                        def failed(failure):
+                            _diagnostic(
+                                "request_retry_failed", host=_host(target_url),
+                                method=method,
+                                reason=getattr(failure, "type", Exception).__name__,
+                                adapter="scrapy_twisted",
+                            )
+                            return failure
+
+                        retried.addCallbacks(completed, failed)
+                        return retried
+
+                    retry_prepared.addCallback(retry)
+                    return retry_prepared
+
+                handoff_deferred.addCallback(retry_after_handoff)
+                return handoff_deferred
+
+            deferred.addCallback(inspect_response)
+            return deferred
+
+        prepared.addCallback(send)
+        return prepared
+
+    monitored_download_request._droidpy_crawler_wrapped = True
+    _ScrapyAgent.download_request = monitored_download_request
+    return True
+
+
 def _install_urllib3():
     """Scope Android WebView cookies to each urllib3 URL/redirect hop.
 
@@ -2002,7 +2206,8 @@ def install():
     requests_ready = _install_requests()
     httpx_ready = _install_httpx()
     aiohttp_ready = _install_aiohttp()
+    scrapy_twisted_ready = _install_scrapy_twisted()
     urllib3_ready = _install_urllib3()
     curl_cffi_ready = _install_curl_cffi()
     _diagnostic("monitor_started",
-                adapter=",".join(name for name, ready in (("urllib", urllib_ready), ("requests", requests_ready), ("httpx", httpx_ready), ("aiohttp", aiohttp_ready), ("urllib3", urllib3_ready), ("curl_cffi", curl_cffi_ready)) if ready))
+                adapter=",".join(name for name, ready in (("urllib", urllib_ready), ("requests", requests_ready), ("httpx", httpx_ready), ("aiohttp", aiohttp_ready), ("scrapy_twisted", scrapy_twisted_ready), ("urllib3", urllib3_ready), ("curl_cffi", curl_cffi_ready)) if ready))

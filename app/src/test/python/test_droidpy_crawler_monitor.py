@@ -2004,6 +2004,141 @@ class ScrapyCrawlerAdapterTests(unittest.TestCase):
             monitor._LOCAL.inside = False
 
 
+    def test_scrapy_default_twisted_handler_scopes_cookies_and_hands_off_challenge(self):
+        import os
+        import subprocess
+        import sys
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                cookie = self.headers.get("Cookie", "")
+                user_agent = self.headers.get("User-Agent", "")
+                seen.append((self.path, cookie, user_agent))
+                if self.path == "/private/start":
+                    body = b"redirecting"
+                    self.send_response(302)
+                    self.send_header("Location", "/public/data")
+                    self.send_header("Set-Cookie", "server_cookie=fromserver; Path=/")
+                elif self.path == "/challenge" and "browser_auth=ok" not in cookie:
+                    body = b"challenge page"
+                    self.send_response(403)
+                    self.send_header("cf-mitigated", "challenge")
+                elif self.path == "/public/data":
+                    body = b"scrapy redirect completed"
+                    self.send_response(200)
+                else:
+                    body = b"authenticated"
+                    self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = "http://127.0.0.1:%d" % server.server_port
+        monitor_dir = os.path.dirname(monitor.__file__)
+        script = r"""
+import sys
+import scrapy
+from scrapy.crawler import CrawlerProcess
+import droidpy_crawler_monitor as monitor
+
+base = sys.argv[1]
+approved = False
+handoff_count = 0
+
+def browser_state(host):
+    return {"user_agent": "DroidPy Scrapy Twisted WebView UA"} if host == "127.0.0.1" else None
+
+def cookie_lookup(url, _state=None):
+    from urllib.parse import urlsplit
+    path = urlsplit(url).path
+    if path == "/private/start":
+        return "private_sid=private"
+    if path == "/public/data":
+        return "public_sid=public"
+    if path == "/challenge" and approved:
+        return "browser_auth=ok"
+    return ""
+
+def handoff(url, reason, status):
+    global approved, handoff_count
+    approved = True
+    handoff_count += 1
+    return {"approved": True}
+
+monitor._PAUSE_EVENT.set()
+monitor._browser_state = browser_state
+monitor._fetch_browser_cookie_header = cookie_lookup
+monitor._approved_browser_handoff = handoff
+monitor._diagnostic = lambda *args, **kwargs: None
+assert monitor._install_scrapy_twisted()
+
+class Spider(scrapy.Spider):
+    name = "droidpy_twisted_adapter_test"
+
+    def start_requests(self):
+        yield scrapy.Request(base + "/private/start", headers={"Cookie": "script=keep"})
+        yield scrapy.Request(base + "/challenge")
+
+    def parse(self, response):
+        print("DROIDPY_RESULT:" + response.text)
+
+process = CrawlerProcess(settings={
+    "LOG_ENABLED": False,
+    "ROBOTSTXT_OBEY": False,
+    "CONCURRENT_REQUESTS": 1,
+    "DOWNLOAD_TIMEOUT": 10,
+    "RETRY_ENABLED": False,
+    "TELNETCONSOLE_ENABLED": False,
+})
+process.crawl(Spider)
+process.start()
+print("DROIDPY_HANDOFFS:" + str(handoff_count))
+"""
+        env = os.environ.copy()
+        env["PYTHONPATH"] = monitor_dir + os.pathsep + env.get("PYTHONPATH", "")
+        try:
+            result = subprocess.run(
+                [sys.executable, "-c", script, base],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                env=env,
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stdout + "\n" + result.stderr)
+            self.assertIn("DROIDPY_RESULT:scrapy redirect completed", result.stdout)
+            self.assertIn("DROIDPY_RESULT:authenticated", result.stdout)
+            self.assertIn("DROIDPY_HANDOFFS:1", result.stdout)
+
+            private = next(item for item in seen if item[0] == "/private/start")
+            public = next(item for item in seen if item[0] == "/public/data")
+            self.assertIn("script=keep", private[1])
+            self.assertIn("private_sid=private", private[1])
+            self.assertNotIn("public_sid=public", private[1])
+            self.assertIn("script=keep", public[1])
+            self.assertIn("public_sid=public", public[1])
+            self.assertIn("server_cookie=fromserver", public[1])
+            self.assertNotIn("private_sid=private", public[1])
+            challenge = [item for item in seen if item[0] == "/challenge"]
+            self.assertEqual(len(challenge), 2)
+            self.assertNotIn("browser_auth=ok", challenge[0][1])
+            self.assertIn("browser_auth=ok", challenge[1][1])
+            self.assertTrue(all("DroidPy Scrapy Twisted WebView UA" in item[2] for item in seen))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+
 class Urllib3CrawlerAdapterTests(unittest.TestCase):
     def test_pool_manager_redirect_rescopes_browser_cookie_for_each_path(self):
         import urllib3
