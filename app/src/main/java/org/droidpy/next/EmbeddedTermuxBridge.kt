@@ -75,6 +75,8 @@ class EmbeddedTermuxBridge(
     private val activeProcessStartedAt = AtomicLong(0L)
     private data class PendingCrawlerIntervention(
         val requestId: String,
+        val host: String,
+        val sessionRevision: Long,
         val latch: CountDownLatch = CountDownLatch(1),
         @Volatile var response: JSONObject? = null
     )
@@ -2567,6 +2569,7 @@ def clipboard_set(text):
                 "/crawler/intervention",
                 "/crawler/intervention/respond",
                 "/crawler/session/load",
+                "/crawler/session/revision",
                 "/crawler/diagnostic",
                 "/initialize-python",
                 "/install-stream",
@@ -2592,7 +2595,7 @@ def clipboard_set(text):
             }
 
             val suppliedToken = headers["x-droidpy-token"]
-            val crawlerMonitorAuthorized = path in setOf("/crawler/intervention", "/crawler/diagnostic", "/crawler/session/load") &&
+            val crawlerMonitorAuthorized = path in setOf("/crawler/intervention", "/crawler/diagnostic", "/crawler/session/load", "/crawler/session/revision") &&
                 suppliedToken != null && suppliedToken == activeCrawlerInterventionToken
             if (suppliedToken != token && !crawlerMonitorAuthorized) {
                 writeJson(out, 401, JSONObject().put("error", "Invalid token"))
@@ -2629,6 +2632,16 @@ def clipboard_set(text):
             }
 
             when {
+                method == "POST" && path == "/crawler/session/revision" -> {
+                    val host = bodyJson.optString("host", "").trim().lowercase()
+                    if (host.isBlank() || !host.matches(Regex("[a-z0-9.-]{1,253}"))) {
+                        writeJson(out, 400, JSONObject().put("ok", false).put("error", "Invalid host"))
+                    } else {
+                        writeJson(out, 200, JSONObject().put("host", host)
+                            .put("revision", CrawlerSessionStore.revision(appContext, host)))
+                    }
+                }
+
                 method == "POST" && path == "/crawler/session/load" -> {
                     val host = bodyJson.optString("host", "").trim().lowercase()
                     if (host.isBlank() || !host.matches(Regex("[a-z0-9.-]{1,253}"))) {
@@ -2637,7 +2650,8 @@ def clipboard_set(text):
                         val session = runCatching { CrawlerSessionStore.load(appContext, host) }
                             .onFailure { appendNativeLog("Crawler", "Encrypted Session restore failed type=${it.javaClass.simpleName}") }
                             .getOrNull()
-                        writeJson(out, 200, JSONObject().put("session", session))
+                        writeJson(out, 200, JSONObject().put("session", session)
+                            .put("revision", CrawlerSessionStore.revision(appContext, host)))
                     }
                 }
 
@@ -2671,13 +2685,16 @@ def clipboard_set(text):
 
                 method == "POST" && path == "/crawler/intervention" -> {
                     val requestId = UUID.randomUUID().toString()
-                    val pending = PendingCrawlerIntervention(requestId)
+                    val safeHost = bodyJson.optString("host", "").trim().lowercase()
+                        .replace(Regex("[^A-Za-z0-9.-]"), "").take(253)
+                    val pending = PendingCrawlerIntervention(
+                        requestId, safeHost, CrawlerSessionStore.revision(appContext, safeHost)
+                    )
                     val sink = activeCrawlerEventSink
                     if (sink == null) {
                         writeJson(out, 409, JSONObject().put("approved", false).put("reason", "no_active_run"))
                     } else {
                         pendingCrawlerInterventions[requestId] = pending
-                        val safeHost = bodyJson.optString("host", "").replace(Regex("[^A-Za-z0-9.-]"), "").take(253)
                         val event = JSONObject()
                             .put("type", "browser_request")
                             .put("requestId", requestId)
@@ -2716,13 +2733,25 @@ def clipboard_set(text):
                                 writeJson(out, 400, JSONObject().put("ok", false).put("error", "Missing browser session"))
                                 return
                             }
-                            val persistedHost = runCatching { CrawlerSessionStore.save(appContext, session) }
-                                .onFailure { appendNativeLog("Crawler", "Encrypted Session persistence failed type=${it.javaClass.simpleName}") }
-                                .getOrNull()
-                            if (persistedHost != null) {
-                                appendNativeLog("Crawler", "Encrypted Session persisted host=$persistedHost")
+                            val submittedHost = runCatching {
+                                android.net.Uri.parse(session.optString("url", "")).host?.lowercase().orEmpty()
+                            }.getOrDefault("")
+                            val currentRevision = CrawlerSessionStore.revision(appContext, pending.host)
+                            if (submittedHost != pending.host || currentRevision != pending.sessionRevision) {
+                                result.put("approved", false).put("reason", "session_cleared")
+                                appendNativeLog("Crawler", "Rejected stale browser Session handoff host=${pending.host}")
+                            } else {
+                                val persistedHost = runCatching { CrawlerSessionStore.save(appContext, session) }
+                                    .onFailure { appendNativeLog("Crawler", "Encrypted Session persistence failed type=${it.javaClass.simpleName}") }
+                                    .getOrNull()
+                                if (persistedHost != null) {
+                                    appendNativeLog("Crawler", "Encrypted Session persisted host=$persistedHost")
+                                    result.put("session", session)
+                                    result.put("revision", CrawlerSessionStore.revision(appContext, persistedHost))
+                                } else {
+                                    result.put("approved", false).put("reason", "session_save_failed")
+                                }
                             }
-                            result.put("session", session)
                         } else {
                             result.put("reason", bodyJson.optString("reason", "user_cancelled"))
                         }

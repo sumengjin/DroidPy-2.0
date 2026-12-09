@@ -115,6 +115,30 @@ def _merge_cookie_headers(existing, browser):
     return "; ".join(extras + browser_parts)
 
 
+def _fetch_session_revision(host):
+    """Read native invalidation metadata without requesting or logging secrets."""
+    if not host or not _BRIDGE or not _TOKEN:
+        return None
+    payload = json.dumps({"host": host}, separators=(",", ":")).encode("utf-8")
+    request = urllib.request.Request(
+        _BRIDGE + "/crawler/session/revision",
+        data=payload,
+        headers={"Content-Type": "application/json; charset=utf-8",
+                 "X-DroidPy-Token": _TOKEN},
+        method="POST",
+    )
+    previous_inside = getattr(_LOCAL, "inside", False)
+    _LOCAL.inside = True
+    try:
+        with urllib.request.urlopen(request, timeout=2) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        return int(result.get("revision")) if isinstance(result, dict) else None
+    except Exception:
+        return None
+    finally:
+        _LOCAL.inside = previous_inside
+
+
 def _fetch_persisted_browser_session(host):
     """Load one encrypted native Session without exposing secrets to diagnostics."""
     if not host or not _BRIDGE or not _TOKEN:
@@ -147,6 +171,7 @@ def _fetch_persisted_browser_session(host):
             "local_storage": dict(local_storage) if isinstance(local_storage, dict) else {},
             "session_storage": dict(session_storage) if isinstance(session_storage, dict) else {},
             "updated_at": time.monotonic(),
+            "native_revision": int(result.get("revision", 0)),
         }
     except Exception:
         return None
@@ -157,15 +182,26 @@ def _fetch_persisted_browser_session(host):
 def _browser_state(host):
     if not host:
         return None
+    native_revision = _fetch_session_revision(host) if _BRIDGE and _TOKEN else None
+    # Fail closed when the native revision cannot be checked: never use a possibly
+    # deleted Session from this process's memory cache.
+    if _BRIDGE and _TOKEN and native_revision is None:
+        with _SESSION_LOCK:
+            _BROWSER_SESSIONS.pop(host, None)
+            _SESSION_LOAD_ATTEMPTED.discard(host)
+        return None
     with _SESSION_LOCK:
         state = _BROWSER_SESSIONS.get(host)
-        if state:
+        if state and (native_revision is None or state.get("native_revision") == native_revision):
             return state
+        if state:
+            _BROWSER_SESSIONS.pop(host, None)
+            _SESSION_LOAD_ATTEMPTED.discard(host)
         if host in _SESSION_LOAD_ATTEMPTED:
             return None
         _SESSION_LOAD_ATTEMPTED.add(host)
     restored = _fetch_persisted_browser_session(host)
-    if restored:
+    if restored and (native_revision is None or restored.get("native_revision") == native_revision):
         with _SESSION_LOCK:
             state = _BROWSER_SESSIONS.setdefault(host, restored)
         _diagnostic(
@@ -200,6 +236,7 @@ def _publish_browser_session(session_data, fallback_url):
             "local_storage": dict(local_storage) if isinstance(local_storage, dict) else {},
             "session_storage": dict(session_storage) if isinstance(session_storage, dict) else {},
             "updated_at": time.monotonic(),
+            "native_revision": _fetch_session_revision(host) if _BRIDGE and _TOKEN else None,
         }
     count = (sum(1 for part in cookie_header.split(";") if "=" in part)
              if cookie_header else len(cookies) if isinstance(cookies, dict) else 0)
