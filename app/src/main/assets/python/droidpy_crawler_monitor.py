@@ -221,6 +221,48 @@ def _browser_state(host):
     return None
 
 
+def _fetch_browser_cookie_header(url, state=None):
+    """Ask Android WebView for cookies valid for this exact request URL.
+
+    CookieManager applies domain, path, Secure and expiry rules. Never broaden a
+    flattened cookie snapshot to every path on a host.
+    """
+    host = _host(url)
+    if not host:
+        return ""
+    if not _BRIDGE or not _TOKEN:
+        state = state if isinstance(state, dict) else _browser_state(host)
+        if not state:
+            return ""
+        header = str(state.get("cookie_header") or "").strip()
+        if header:
+            return header
+        return ""
+
+    payload = json.dumps({"url": str(url), "host": host}, separators=(",", ":")).encode("utf-8")
+    request = urllib.request.Request(
+        _BRIDGE + "/crawler/session/cookies",
+        data=payload,
+        headers={"Content-Type": "application/json; charset=utf-8",
+                 "X-DroidPy-Token": _TOKEN},
+        method="POST",
+    )
+    previous_inside = getattr(_LOCAL, "inside", False)
+    _LOCAL.inside = True
+    try:
+        with urllib.request.urlopen(request, timeout=3) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if not isinstance(result, dict) or str(result.get("host") or "").lower() != host:
+            return ""
+        return str(result.get("cookie_header") or "").strip()
+    except Exception:
+        # Missing native cookies must fail closed; never fall back to a stale,
+        # path-unscoped cookie snapshot from the encrypted Session.
+        return ""
+    finally:
+        _LOCAL.inside = previous_inside
+
+
 def _publish_browser_session(session_data, fallback_url):
     session_data = session_data if isinstance(session_data, dict) else {}
     session_url = str(session_data.get("url") or fallback_url or "")
@@ -366,6 +408,7 @@ def _apply_browser_state(session, request, create_cookie):
     state = _browser_state(host)
     if not state:
         return
+    native_cookie_lookup = bool(_BRIDGE and _TOKEN)
     tracked = getattr(session, "_droidpy_browser_cookie_keys", None)
     if not isinstance(tracked, dict):
         tracked = {}
@@ -374,32 +417,38 @@ def _apply_browser_state(session, request, create_cookie):
         except Exception:
             tracked = {}
     injected = set()
-    for name, value in state.get("cookies", {}).items():
-        try:
-            cookie = create_cookie(name=str(name), value=str(value), domain=host, path="/")
-            session.cookies.set_cookie(cookie)
-            injected.add((host, "/", str(name)))
-        except Exception:
-            continue
+    # Legacy/offline fallback only. In DroidPy, Android CookieManager is the
+    # authority and filters cookies for this exact URL on every request.
+    if not native_cookie_lookup:
+        for name, value in (state.get("cookies") or {}).items():
+            try:
+                cookie = create_cookie(name=str(name), value=str(value), domain=host, path="/")
+                session.cookies.set_cookie(cookie)
+                injected.add((host, "/", str(name)))
+            except Exception:
+                continue
     if injected and isinstance(tracked, dict):
         tracked[host] = injected
     user_agent = state.get("user_agent")
     if user_agent:
         session.headers["User-Agent"] = str(user_agent)
-    browser_cookie_header = str(state.get("cookie_header") or "").strip()
+    browser_cookie_header = _fetch_browser_cookie_header(
+        getattr(request, "url", ""), state
+    )
     if browser_cookie_header:
         request.headers["Cookie"] = _merge_cookie_headers(
             request.headers.get("Cookie"), browser_cookie_header
         )
-    else:
+    elif not native_cookie_lookup:
         request.headers.pop("Cookie", None)
         try:
             request.prepare_cookies(session.cookies)
         except Exception:
             pass
+    # When Android returns no applicable cookie, preserve the script's own
+    # Cookie header and jar; do not resurrect stale browser cookies.
     if user_agent:
         request.headers["User-Agent"] = str(user_agent)
-
 
 
 def _response_status(response):
@@ -544,29 +593,30 @@ def _copy_urllib_request_with_browser_state(request):
     )
     for name, value in getattr(request, "unredirected_hdrs", {}).items():
         clone.add_unredirected_header(name, value)
-    browser_cookies = state.get("cookies") or {}
-    browser_cookie_header = str(state.get("cookie_header") or "").strip()
+    native_cookie_lookup = bool(_BRIDGE and _TOKEN)
+    browser_cookie_header = _fetch_browser_cookie_header(url, state)
     if browser_cookie_header:
         merged_cookie_header = _merge_cookie_headers(
             request.get_header("Cookie"), browser_cookie_header
         )
         if merged_cookie_header:
             clone.add_header("Cookie", merged_cookie_header)
-    elif isinstance(browser_cookies, dict) and browser_cookies:
-        merged = {}
-        existing = request.get_header("Cookie")
-        if existing:
-            for part in str(existing).split(";"):
-                name, separator, value = part.strip().partition("=")
-                if separator and name:
-                    merged[name] = value
-        merged.update({str(k): str(v) for k, v in browser_cookies.items()})
-        clone.add_header("Cookie", "; ".join(f"{k}={v}" for k, v in merged.items()))
+    elif not native_cookie_lookup:
+        browser_cookies = state.get("cookies") or {}
+        if isinstance(browser_cookies, dict) and browser_cookies:
+            merged = {}
+            existing = request.get_header("Cookie")
+            if existing:
+                for part in str(existing).split(";"):
+                    name, separator, value = part.strip().partition("=")
+                    if separator and name:
+                        merged[name] = value
+            merged.update({str(k): str(v) for k, v in browser_cookies.items()})
+            clone.add_header("Cookie", "; ".join(f"{k}={v}" for k, v in merged.items()))
     user_agent = state.get("user_agent")
     if user_agent:
         clone.add_header("User-Agent", str(user_agent))
     return clone
-
 
 def _approved_browser_handoff(url, reason, status):
     handoff = None
@@ -761,13 +811,11 @@ def _install_requests():
 
 
 def _copy_httpx_request_with_browser_state(request, httpx):
-    """Clone a replayable HTTPX request and merge the captured browser identity."""
+    """Clone a replayable HTTPX request and merge URL-scoped browser cookies."""
     try:
         content = request.content
     except Exception:
-        # Streaming request bodies cannot be safely replayed after a challenge.
-        return None
-    if content:
+        # Streaming request bodies cannot be safely cloned or replayed.
         return None
     url = str(getattr(request, "url", "") or "")
     host = _host(url)
@@ -777,20 +825,24 @@ def _copy_httpx_request_with_browser_state(request, httpx):
     if not state:
         return request
     headers = dict(request.headers)
-    browser_cookie_header = str(state.get("cookie_header") or "").strip()
-    browser_cookies = state.get("cookies") or {}
+    native_cookie_lookup = bool(_BRIDGE and _TOKEN)
+    browser_cookie_header = _fetch_browser_cookie_header(url, state)
     existing_cookie = headers.get("Cookie") or headers.get("cookie") or ""
     if browser_cookie_header:
-        headers["Cookie"] = _merge_cookie_headers(existing_cookie, browser_cookie_header)
-        headers.pop("cookie", None)
-    elif isinstance(browser_cookies, dict) and browser_cookies:
-        merged = _merge_cookie_headers(
-            existing_cookie,
-            "; ".join(f"{name}={value}" for name, value in browser_cookies.items())
-        )
+        merged = _merge_cookie_headers(existing_cookie, browser_cookie_header)
         if merged:
             headers["Cookie"] = merged
             headers.pop("cookie", None)
+    elif not native_cookie_lookup:
+        browser_cookies = state.get("cookies") or {}
+        if isinstance(browser_cookies, dict) and browser_cookies:
+            merged = _merge_cookie_headers(
+                existing_cookie,
+                "; ".join(f"{name}={value}" for name, value in browser_cookies.items())
+            )
+            if merged:
+                headers["Cookie"] = merged
+                headers.pop("cookie", None)
     user_agent = state.get("user_agent")
     if user_agent:
         headers["User-Agent"] = str(user_agent)
@@ -802,7 +854,6 @@ def _copy_httpx_request_with_browser_state(request, httpx):
         content=content,
         extensions=dict(getattr(request, "extensions", {}) or {}),
     )
-
 
 def _install_httpx():
     """Monitor optional HTTPX clients without changing existing script call sites."""
@@ -821,11 +872,15 @@ def _install_httpx():
                     return original_send(client, request, **kwargs)
                 _PAUSE_EVENT.wait()
                 method = str(getattr(request, "method", "GET") or "GET").upper()
-                if method not in ("GET", "HEAD", "OPTIONS"):
-                    return original_send(client, request, **kwargs)
                 stream = bool(kwargs.get("stream", False))
+                try:
+                    request_has_body = bool(request.content)
+                except Exception:
+                    request_has_body = True
                 effective_request = _copy_httpx_request_with_browser_state(request, httpx)
                 response = original_send(client, effective_request or request, **kwargs)
+                if method not in ("GET", "HEAD", "OPTIONS") or request_has_body:
+                    return response
                 if stream:
                     _diagnostic("response_body_not_inspected", host=_host(str(response.url)),
                                 method=method, status=response.status_code,
@@ -881,11 +936,15 @@ def _install_httpx():
                     return await original_async_send(client, request, **kwargs)
                 await asyncio.to_thread(_PAUSE_EVENT.wait)
                 method = str(getattr(request, "method", "GET") or "GET").upper()
-                if method not in ("GET", "HEAD", "OPTIONS"):
-                    return await original_async_send(client, request, **kwargs)
                 stream = bool(kwargs.get("stream", False))
+                try:
+                    request_has_body = bool(request.content)
+                except Exception:
+                    request_has_body = True
                 effective_request = _copy_httpx_request_with_browser_state(request, httpx)
                 response = await original_async_send(client, effective_request or request, **kwargs)
+                if method not in ("GET", "HEAD", "OPTIONS") or request_has_body:
+                    return response
                 if stream:
                     _diagnostic("response_body_not_inspected", host=_host(str(response.url)),
                                 method=method, status=response.status_code,

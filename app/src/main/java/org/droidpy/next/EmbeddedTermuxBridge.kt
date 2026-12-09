@@ -14,6 +14,7 @@ import android.os.StatFs
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.webkit.CookieManager
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
@@ -46,6 +47,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.CountDownLatch
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class EmbeddedTermuxBridge(
     private val appContext: Context,
@@ -2570,6 +2572,7 @@ def clipboard_set(text):
                 "/crawler/intervention/respond",
                 "/crawler/session/load",
                 "/crawler/session/revision",
+                "/crawler/session/cookies",
                 "/crawler/diagnostic",
                 "/initialize-python",
                 "/install-stream",
@@ -2595,7 +2598,7 @@ def clipboard_set(text):
             }
 
             val suppliedToken = headers["x-droidpy-token"]
-            val crawlerMonitorAuthorized = path in setOf("/crawler/intervention", "/crawler/diagnostic", "/crawler/session/load", "/crawler/session/revision") &&
+            val crawlerMonitorAuthorized = path in setOf("/crawler/intervention", "/crawler/diagnostic", "/crawler/session/load", "/crawler/session/revision", "/crawler/session/cookies") &&
                 suppliedToken != null && suppliedToken == activeCrawlerInterventionToken
             if (suppliedToken != token && !crawlerMonitorAuthorized) {
                 writeJson(out, 401, JSONObject().put("error", "Invalid token"))
@@ -2639,6 +2642,60 @@ def clipboard_set(text):
                     } else {
                         writeJson(out, 200, JSONObject().put("host", host)
                             .put("revision", CrawlerSessionStore.revision(appContext, host)))
+                    }
+                }
+
+                method == "POST" && path == "/crawler/session/cookies" -> {
+                    val requestUrl = bodyJson.optString("url", "")
+                    val parsedUrl = runCatching { Uri.parse(requestUrl) }.getOrNull()
+                    val scheme = parsedUrl?.scheme?.lowercase().orEmpty()
+                    val host = parsedUrl?.host?.lowercase().orEmpty()
+                    val validUrl = requestUrl.length <= 8192 &&
+                        scheme in setOf("http", "https") &&
+                        parsedUrl?.userInfo.isNullOrBlank() &&
+                        host.matches(Regex("[a-z0-9.-]{1,253}"))
+                    if (!validUrl) {
+                        writeJson(out, 400, JSONObject().put("ok", false).put("error", "Invalid crawler request URL"))
+                    } else {
+                        // A saved encrypted Session is the permission gate. Deleting it
+                        // disables Python reuse even if WebView's cookie database remains.
+                        val savedSession = runCatching { CrawlerSessionStore.load(appContext, host) }.getOrNull()
+                        if (savedSession == null) {
+                            writeJson(out, 200, JSONObject()
+                                .put("host", host)
+                                .put("sessionAvailable", false)
+                                .put("cookie_header", ""))
+                        } else {
+                            val cookieValue = AtomicReference<String?>(null)
+                            val cookieLatch = CountDownLatch(1)
+                            val readCookies = Runnable {
+                                try {
+                                    cookieValue.set(CookieManager.getInstance().getCookie(requestUrl))
+                                } catch (_: Exception) {
+                                } finally {
+                                    cookieLatch.countDown()
+                                }
+                            }
+                            val cookieReadCompleted = try {
+                                if (Looper.myLooper() == Looper.getMainLooper()) {
+                                    readCookies.run()
+                                    true
+                                } else {
+                                    Handler(Looper.getMainLooper()).post(readCookies) &&
+                                        cookieLatch.await(3, TimeUnit.SECONDS)
+                                }
+                            } catch (error: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                false
+                            }
+                            val cookieHeader = if (cookieReadCompleted) cookieValue.get().orEmpty() else ""
+                            val cookieCount = cookieHeader.split(";").count { it.contains("=") }
+                            appendNativeLog("CrawlerDiag", "stage=browser_cookie_lookup host=$host cookieCount=$cookieCount")
+                            writeJson(out, 200, JSONObject()
+                                .put("host", host)
+                                .put("sessionAvailable", true)
+                                .put("cookie_header", cookieHeader))
+                        }
                     }
                 }
 

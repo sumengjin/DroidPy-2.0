@@ -315,6 +315,117 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         self.assertIn('path == "/crawler/diagnostic"', source)
         self.assertIn('appendNativeLog("CrawlerDiag"', source)
 
+    def test_native_cookie_lookup_uses_exact_request_url_and_restores_thread_state(self):
+        old = (monitor._BRIDGE, monitor._TOKEN, getattr(monitor._LOCAL, "inside", False))
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self):
+                return b'{"host":"example.test","cookie_header":"path_sid=fresh"}'
+        try:
+            monitor._BRIDGE = "http://127.0.0.1:8767"
+            monitor._TOKEN = "run-token"
+            monitor._LOCAL.inside = False
+            with mock.patch.object(monitor.urllib.request, "urlopen", return_value=FakeResponse()) as opened:
+                header = monitor._fetch_browser_cookie_header(
+                    "https://example.test/private/account?view=1"
+                )
+            self.assertEqual(header, "path_sid=fresh")
+            request = opened.call_args.args[0]
+            payload = __import__("json").loads(request.data.decode("utf-8"))
+            self.assertEqual(payload["url"], "https://example.test/private/account?view=1")
+            self.assertEqual(payload["host"], "example.test")
+            self.assertFalse(monitor._LOCAL.inside)
+        finally:
+            monitor._BRIDGE, monitor._TOKEN, monitor._LOCAL.inside = old
+
+    def test_native_cookie_lookup_fails_closed_instead_of_using_cached_snapshot(self):
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        try:
+            monitor._BRIDGE = "http://127.0.0.1:8767"
+            monitor._TOKEN = "run-token"
+            with mock.patch.object(monitor.urllib.request, "urlopen", side_effect=OSError("offline")):
+                self.assertEqual(
+                    monitor._fetch_browser_cookie_header(
+                        "https://example.test/private",
+                        {"cookie_header": "stale=must-not-leak", "cookies": {"stale": "must-not-leak"}},
+                    ),
+                    "",
+                )
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+
+    def test_urllib_cookie_header_uses_native_url_scoped_result(self):
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        host = "example.test"
+        monitor._BROWSER_SESSIONS[host] = {
+            "cookies": {"broad": "must-not-send"},
+            "cookie_header": "broad=must-not-send",
+            "user_agent": "DroidPy Browser UA",
+        }
+        try:
+            monitor._BRIDGE = "http://127.0.0.1:8767"
+            monitor._TOKEN = "run-token"
+            request = urllib.request.Request(
+                "https://example.test/private/account",
+                headers={"Cookie": "caller=1"},
+            )
+            with mock.patch.object(
+                monitor, "_browser_state", return_value=monitor._BROWSER_SESSIONS[host]
+            ), mock.patch.object(
+                monitor, "_fetch_browser_cookie_header", return_value="private_sid=valid"
+            ) as lookup:
+                cloned = monitor._copy_urllib_request_with_browser_state(request)
+            self.assertEqual(cloned.get_header("Cookie"), "caller=1; private_sid=valid")
+            lookup.assert_called_once_with("https://example.test/private/account", monitor._BROWSER_SESSIONS[host])
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+            monitor._BROWSER_SESSIONS.pop(host, None)
+
+    def test_requests_cookie_header_uses_native_url_scoped_result(self):
+        class CookieJar:
+            def __init__(self): self.values = []
+            def clear(self, **kwargs): self.values = []
+            def set_cookie(self, cookie): self.values.append(cookie)
+        class Session:
+            def __init__(self):
+                self.cookies = CookieJar()
+                self.headers = {}
+        class Prepared:
+            url = "https://example.test/private/account"
+            headers = {"Cookie": "caller=1"}
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        host = "example.test"
+        monitor._BROWSER_SESSIONS[host] = {
+            "cookies": {"broad": "must-not-send"},
+            "cookie_header": "broad=must-not-send",
+            "user_agent": "DroidPy Browser UA",
+        }
+        try:
+            monitor._BRIDGE = "http://127.0.0.1:8767"
+            monitor._TOKEN = "run-token"
+            request = Prepared()
+            with mock.patch.object(
+                monitor, "_browser_state", return_value=monitor._BROWSER_SESSIONS[host]
+            ), mock.patch.object(
+                monitor, "_fetch_browser_cookie_header", return_value="private_sid=valid"
+            ) as lookup:
+                monitor._apply_browser_state(Session(), request, lambda **kwargs: kwargs)
+            self.assertEqual(request.headers["Cookie"], "caller=1; private_sid=valid")
+            lookup.assert_called_once_with(request.url, monitor._BROWSER_SESSIONS[host])
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+            monitor._BROWSER_SESSIONS.pop(host, None)
+
+    def test_native_cookie_lookup_endpoint_is_host_bound_and_uses_webview_cookie_manager(self):
+        source = Path(
+            "app/src/main/java/org/droidpy/next/EmbeddedTermuxBridge.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn('path == "/crawler/session/cookies"', source)
+        self.assertIn('CookieManager.getInstance().getCookie(requestUrl)', source)
+        self.assertIn('CrawlerSessionStore.load(appContext, host)', source)
+        self.assertIn('"/crawler/session/cookies"', source)
+
     def test_browser_session_is_reused_by_new_requests_sessions(self):
         class CookieJar:
             def __init__(self):
@@ -783,6 +894,58 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             monitor._SESSION_LOAD_REVISIONS.pop(host, None)
             monitor._PAUSE_EVENT.set()
             monitor._LOCAL.inside = False
+
+    def test_httpx_post_receives_browser_cookies_without_challenge_replay(self):
+        class FakeRequest:
+            def __init__(self, method, url, headers=None, content=b"", extensions=None):
+                self.method, self.url = method, url
+                self.headers = dict(headers or {})
+                self.content = content
+                self.extensions = dict(extensions or {})
+        class FakeResponse:
+            status_code = 200
+            url = "https://httpx-post.example.test/api"
+            headers = {"Content-Type": "application/json"}
+            content = b'{"ok":true}'
+            encoding = "utf-8"
+            history = []
+        class FakeClient:
+            def __init__(self): self.calls = []
+            def send(self, request, **kwargs):
+                self.calls.append(request)
+                return FakeResponse()
+        fake_httpx = SimpleNamespace(Client=FakeClient, AsyncClient=None, Request=FakeRequest)
+        host = "httpx-post.example.test"
+        monitor._BROWSER_SESSIONS[host] = {
+            "cookies": {"sid": "fresh"},
+            "user_agent": "Browser UA",
+        }
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        try:
+            monitor._BRIDGE = "http://127.0.0.1:8767"
+            monitor._TOKEN = "run-token"
+            with mock.patch.dict("sys.modules", {"httpx": fake_httpx}), \
+                 mock.patch.object(
+                     monitor, "_browser_state", return_value=monitor._BROWSER_SESSIONS[host]
+                 ), mock.patch.object(
+                     monitor, "_fetch_browser_cookie_header", return_value="sid=path-valid"
+                 ) as lookup, \
+                 mock.patch.object(monitor, "_request_browser_session") as handoff:
+                self.assertTrue(monitor._install_httpx())
+                client = FakeClient()
+                request = FakeRequest(
+                    "POST", "https://httpx-post.example.test/api",
+                    headers={"Content-Type": "application/json"}, content=b'{"q":1}'
+                )
+                response_obj = client.send(request)
+                self.assertEqual(response_obj.status_code, 200)
+                self.assertEqual(client.calls[0].headers["Cookie"], "sid=path-valid")
+                self.assertEqual(client.calls[0].headers["User-Agent"], "Browser UA")
+                lookup.assert_called_once()
+                handoff.assert_not_called()
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+            monitor._BROWSER_SESSIONS.pop(host, None)
 
     def test_httpx_async_client_hands_off_without_blocking_event_loop(self):
         class FakeRequest:
