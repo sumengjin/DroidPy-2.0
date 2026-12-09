@@ -131,9 +131,8 @@ public final class TerminalView extends View {
                 } else {
                     scrolledWithFinger = true;
                     // GestureDetector reports positive distanceY for an upward
-                    // finger movement (lastY - currentY). Terminal scrollback uses
-                    // negative row offsets for older output, so invert the finger
-                    // delta before converting pixels into terminal rows.
+                    // finger movement (lastY - currentY). Keep the visual direction
+                    // consistent with the terminal's expected touch-scroll behavior.
                     final float lineSpacing = mRenderer.mFontLineSpacing;
                     final int deltaRows = TerminalScrollMotionPolicy.dragRowsFromFingerDistance(
                         distanceY, mScrollRemainder, lineSpacing
@@ -141,12 +140,16 @@ public final class TerminalView extends View {
                     mScrollRemainder = TerminalScrollMotionPolicy.dragRemainderFromFingerDistance(
                         distanceY, mScrollRemainder, lineSpacing, deltaRows
                     );
-                    if (deltaRows != 0 && !scrollDragLogged) {
+                    if (!scrollDragLogged) {
                         scrollDragLogged = true;
+                        final int distanceBucket = Math.round(Math.abs(distanceY) / 24.0f) * 24;
+                        final int lineHeightBucket = Math.round(lineSpacing / 4.0f) * 4;
                         mClient.logInfo(
                             LOG_TAG,
-                            "scroll_drag_started direction=" + (deltaRows < 0 ? "up" : "down")
+                            "scroll_drag_started fingerDirection=" + (distanceY > 0 ? "up" : distanceY < 0 ? "down" : "still")
+                                + " distanceBucketPx=" + distanceBucket
                                 + " rows=" + deltaRows
+                                + " lineHeightBucketPx=" + lineHeightBucket
                         );
                     }
                     doScroll(e, deltaRows);
