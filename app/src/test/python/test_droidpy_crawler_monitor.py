@@ -1691,8 +1691,17 @@ class CurlCffiCrawlerAdapterTests(unittest.TestCase):
         original_browser_state = monitor._browser_state
         original_cookie_lookup = monitor._fetch_browser_cookie_header
         original_diagnostic = monitor._diagnostic
+        original_merge = monitor._merge_cookie_headers
+        merge_calls = []
+        state_hosts = []
+
+        def tracked_merge(existing, browser):
+            merged = original_merge(existing, browser)
+            merge_calls.append((existing, browser, merged))
+            return merged
 
         def browser_state(host):
+            state_hosts.append(host)
             return {"user_agent": "DroidPy curl_cffi WebView UA"} if host == "127.0.0.1" else None
 
         def cookie_for_url(url, _state=None):
@@ -1720,6 +1729,7 @@ class CurlCffiCrawlerAdapterTests(unittest.TestCase):
             monitor._browser_state = browser_state
             monitor._fetch_browser_cookie_header = cookie_for_url
             monitor._diagnostic = lambda *args, **kwargs: None
+            monitor._merge_cookie_headers = tracked_merge
             self.assertTrue(monitor._install_curl_cffi())
 
             with curl_requests.Session() as session:
@@ -1744,7 +1754,12 @@ class CurlCffiCrawlerAdapterTests(unittest.TestCase):
                 self.assertIn("script=keep", private[1])
                 self.assertIn("private_sid=private", private[1])
                 self.assertNotIn("public_sid=public", private[1])
-                self.assertIn("script=keep", public[1])
+                self.assertIn(
+                    "script=keep", public[1],
+                    "lookup_paths=%r state_hosts=%r seen=%r merges=%r" % (
+                        lookup_paths, state_hosts, seen, merge_calls
+                    ),
+                )
                 self.assertIn("jar_cookie=fromserver", public[1])
                 self.assertIn("public_sid=public", public[1])
                 self.assertNotIn("private_sid=private", public[1])
@@ -1759,6 +1774,7 @@ class CurlCffiCrawlerAdapterTests(unittest.TestCase):
             monitor._browser_state = original_browser_state
             monitor._fetch_browser_cookie_header = original_cookie_lookup
             monitor._diagnostic = original_diagnostic
+            monitor._merge_cookie_headers = original_merge
             monitor._PAUSE_EVENT.set()
             monitor._LOCAL.inside = False
 
