@@ -2022,6 +2022,17 @@ class ScrapyCrawlerAdapterTests(unittest.TestCase):
                     self.send_response(302)
                     self.send_header("Location", "/public/data")
                     self.send_header("Set-Cookie", "server_cookie=fromserver; Path=/")
+                elif self.path == "/cross/private/start":
+                    body = b"cross redirecting"
+                    self.send_response(302)
+                    self.send_header(
+                        "Location",
+                        "http://127.0.0.2:%d/cross/public/data" % server.server_port,
+                    )
+                    self.send_header("Set-Cookie", "cross_server=from_host1; Path=/")
+                elif self.path == "/cross/public/data":
+                    body = b"cross origin completed"
+                    self.send_response(200)
                 elif self.path == "/challenge" and "browser_auth=ok" not in cookie:
                     body = b"challenge page"
                     self.send_response(403)
@@ -2040,7 +2051,7 @@ class ScrapyCrawlerAdapterTests(unittest.TestCase):
             def log_message(self, *args):
                 pass
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server = ThreadingHTTPServer(("0.0.0.0", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         base = "http://127.0.0.1:%d" % server.server_port
@@ -2052,11 +2063,13 @@ from scrapy.crawler import CrawlerProcess
 import droidpy_crawler_monitor as monitor
 
 base = sys.argv[1]
+from urllib.parse import urlsplit
+cross_base = "http://127.0.0.2:%d" % urlsplit(base).port
 approved = False
 handoff_count = 0
 
 def browser_state(host):
-    return {"user_agent": "DroidPy Scrapy Twisted WebView UA"} if host == "127.0.0.1" else None
+    return {"user_agent": "DroidPy Scrapy Twisted WebView UA"} if host in ("127.0.0.1", "127.0.0.2") else None
 
 def cookie_lookup(url, _state=None):
     from urllib.parse import urlsplit
@@ -2065,6 +2078,10 @@ def cookie_lookup(url, _state=None):
         return "private_sid=private"
     if path == "/public/data":
         return "public_sid=public"
+    if path == "/cross/private/start":
+        return "cross_private=private"
+    if path == "/cross/public/data":
+        return "cross_public=public"
     if path == "/challenge" and approved:
         return "browser_auth=ok"
     return ""
@@ -2088,6 +2105,7 @@ class Spider(scrapy.Spider):
     async def start(self):
         print("DROIDPY_START")
         yield scrapy.Request(base + "/private/start", headers={"Cookie": "script=keep"})
+        yield scrapy.Request(base + "/cross/private/start", headers={"Cookie": "cross_script=secret"})
         yield scrapy.Request(base + "/challenge")
 
     def parse(self, response):
@@ -2125,6 +2143,7 @@ print("DROIDPY_HANDOFFS:" + str(handoff_count))
                 "DROIDPY_RESULT:scrapy redirect completed", result.stdout,
                 msg="stdout=%r stderr=%r seen=%r" % (result.stdout, result.stderr, seen),
             )
+            self.assertIn("DROIDPY_RESULT:cross origin completed", result.stdout)
             self.assertIn("DROIDPY_RESULT:authenticated", result.stdout)
             self.assertIn("DROIDPY_HANDOFFS:1", result.stdout)
 
@@ -2137,6 +2156,16 @@ print("DROIDPY_HANDOFFS:" + str(handoff_count))
             self.assertIn("public_sid=public", public[1])
             self.assertIn("server_cookie=fromserver", public[1])
             self.assertNotIn("private_sid=private", public[1])
+
+            cross_private = next(item for item in seen if item[0] == "/cross/private/start")
+            cross_public = next(item for item in seen if item[0] == "/cross/public/data")
+            self.assertIn("cross_script=secret", cross_private[1])
+            self.assertIn("cross_private=private", cross_private[1])
+            self.assertNotIn("cross_script=secret", cross_public[1])
+            self.assertNotIn("cross_private=private", cross_public[1])
+            self.assertNotIn("cross_server=from_host1", cross_public[1])
+            self.assertIn("cross_public=public", cross_public[1])
+
             challenge = [item for item in seen if item[0] == "/challenge"]
             self.assertEqual(len(challenge), 2)
             self.assertNotIn("browser_auth=ok", challenge[0][1])
