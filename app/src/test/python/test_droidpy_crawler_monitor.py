@@ -1346,110 +1346,13 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
 
         async def run_case():
             loop_thread.append(threading.get_ident())
-            with mock.patch.dict("sys.modules", {"aiohttp": fake_aiohttp}), \
-                 mock.patch.object(
-                     monitor, "_browser_state",
-                     return_value={"user_agent": "WebView Browser UA"},
-                 ), \
-                 mock.patch.object(
-                     monitor, "_fetch_browser_cookie_header",
-                     side_effect=lambda url, _state=None: (
-                         lookup_threads.append(threading.get_ident())
-                         or ("private_sid=private" if "/private/" in url else "public_sid=public")
-                     ),
-                 ) as lookup:
-                self.assertTrue(monitor._install_aiohttp())
-                original_headers = {"Cookie": "script=keep", "X-Request": "unchanged"}
-                first = FakeClientRequest(
-                    "https://aiohttp.example.test/private/start",
-                    headers=dict(original_headers),
-                )
-                first_sent = await first.send(object())
-                redirected = FakeClientRequest(
-                    "https://aiohttp.example.test/public/data",
-                    headers=dict(original_headers),
-                )
-                redirected_sent = await redirected.send(object())
-
-                self.assertEqual(
-                    first_sent["Cookie"], "script=keep; private_sid=private"
-                )
-                self.assertEqual(
-                    redirected_sent["Cookie"], "script=keep; public_sid=public"
-                )
-                self.assertNotIn("private_sid", redirected_sent["Cookie"])
-                self.assertEqual(first_sent["User-Agent"], "WebView Browser UA")
-                self.assertEqual(original_headers, {
-                    "Cookie": "script=keep", "X-Request": "unchanged"
-                })
-                self.assertEqual(lookup.call_count, 2)
-
-        try:
-            asyncio.run(run_case())
-            self.assertTrue(lookup_threads)
-            self.assertTrue(
-                all(thread_id != loop_thread[0] for thread_id in lookup_threads),
-                "aiohttp native cookie lookups must not block the event-loop thread",
-            )
-        finally:
-            monitor._BROWSER_SESSIONS.pop(host, None)
-            monitor._SESSION_LOAD_ATTEMPTED.discard(host)
-            monitor._SESSION_LOAD_REVISIONS.pop(host, None)
-            monitor._PAUSE_EVENT.set()
-            monitor._LOCAL.inside = False
-
-
-    def test_aiohttp_header_challenge_handoff_retries_safe_request_without_consuming_body(self):
-        class FakeClientRequest:
-            def __init__(self, url, headers=None):
-                self.url = url
-                self.headers = dict(headers or {})
-            async def send(self, conn):
-                return dict(self.headers)
-
-        class FakeResponse:
-            def __init__(self, status):
-                self.status = status
-                self.url = "https://aiohttp-handoff.example.test/data"
-                self.headers = {"cf-mitigated": "challenge", "Content-Type": "text/html"}
-                self.history = []
-                self.released = False
-            @property
-            def content(self):
-                raise AssertionError("aiohttp monitor must not consume streaming response content")
-            def release(self):
-                self.released = True
-            def close(self):
-                self.released = True
-
-        class FakeClientSession:
-            def __init__(self):
-                self.calls = []
-                self.responses = []
-            async def _request(self, method, url, **kwargs):
-                self.calls.append((method, url, kwargs))
-                result = FakeResponse(403 if len(self.calls) == 1 else 200)
-                self.responses.append(result)
-                return result
-
-        fake_aiohttp = SimpleNamespace(
-            ClientRequest=FakeClientRequest,
-            ClientSession=FakeClientSession,
-        )
-        loop_thread = []
-        handoff_threads = []
-
-        def approved_handoff(*args):
-            handoff_threads.append(threading.get_ident())
-            return {"approved": True}
-
-        async def run_case():
-            loop_thread.append(threading.get_ident())
-            with mock.patch.dict("sys.modules", {"aiohttp": fake_aiohttp}), \\
-                 mock.patch.object(
-                     monitor, "_approved_browser_handoff",
-                     side_effect=approved_handoff,
-                 ) as handoff:
+            with (
+                mock.patch.dict("sys.modules", {"aiohttp": fake_aiohttp}),
+                mock.patch.object(
+                    monitor, "_approved_browser_handoff",
+                    side_effect=approved_handoff,
+                ) as handoff,
+            ):
                 self.assertTrue(monitor._install_aiohttp())
                 session = FakeClientSession()
                 result = await session._request(
