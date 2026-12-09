@@ -211,10 +211,17 @@ public final class TerminalView extends View {
                 // Android reports finger velocity as negative for an upward swipe,
                 // which must therefore remain negative for normal terminal scrolling.
                 // Mouse-wheel emulation retains Termux's original inverted mapping.
-                final float lineSpacing = mRenderer.mFontLineSpacing;
+                final float lineSpacing = Math.max(1f, mRenderer.mFontLineSpacing);
+                // Keep scrollback fling physics in physical pixels, just like Android's
+                // editor scrolling. Convert pixel deltas to terminal rows only when
+                // applying each animation frame. Converting velocity to rows/second
+                // before Scroller applies pixel-based deceleration made flings stop early.
                 final int flingVelocityY = TerminalScrollMotionPolicy.flingVelocityY(
-                    velocityY, SCALE, lineSpacing, mouseTrackingAtStartOfFling
+                    velocityY, SCALE, mouseTrackingAtStartOfFling
                 );
+                final int flingStartY = mouseTrackingAtStartOfFling
+                    ? 0
+                    : TerminalScrollMotionPolicy.flingScrollPositionPx(mTopRow, lineSpacing);
                 final long flingStartedAtMs = SystemClock.elapsedRealtime();
                 final int flingStartTopRow = mTopRow;
                 final int[] flingFrameCount = new int[]{0};
@@ -231,11 +238,15 @@ public final class TerminalView extends View {
                 if (mouseTrackingAtStartOfFling) {
                     mScroller.fling(0, 0, 0, flingVelocityY, 0, 0, -mEmulator.mRows / 2, mEmulator.mRows / 2);
                 } else {
-                    mScroller.fling(0, mTopRow, 0, flingVelocityY, 0, 0, -mEmulator.getScreen().getActiveTranscriptRows(), 0);
+                    final int historyMaxY = TerminalScrollMotionPolicy.flingScrollPositionPx(
+                        -mEmulator.getScreen().getActiveTranscriptRows(), lineSpacing
+                    );
+                    mScroller.fling(0, flingStartY, 0, flingVelocityY, 0, 0, historyMaxY, 0);
                 }
 
                 post(new Runnable() {
-                    private int mLastY = 0;
+                    private int mLastY = flingStartY;
+                    private float mFlingRemainderPx = 0f;
 
                     @Override
                     public void run() {
@@ -247,7 +258,17 @@ public final class TerminalView extends View {
                         if (mScroller.isFinished()) return;
                         boolean more = mScroller.computeScrollOffset();
                         int newY = mScroller.getCurrY();
-                        int diff = mouseTrackingAtStartOfFling ? (newY - mLastY) : (newY - mTopRow);
+                        int diff;
+                        if (mouseTrackingAtStartOfFling) {
+                            diff = newY - mLastY;
+                        } else {
+                            diff = TerminalScrollMotionPolicy.flingDeltaRowsFromPixelDistance(
+                                newY - mLastY, mFlingRemainderPx, lineSpacing
+                            );
+                            mFlingRemainderPx = TerminalScrollMotionPolicy.flingRemainderFromPixelDistance(
+                                newY - mLastY, mFlingRemainderPx, lineSpacing, diff
+                            );
+                        }
                         doScroll(e2, diff);
                         flingFrameCount[0]++;
                         mLastY = newY;
