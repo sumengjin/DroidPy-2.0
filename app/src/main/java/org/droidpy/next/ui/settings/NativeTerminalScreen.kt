@@ -616,7 +616,7 @@ fun NativeTerminalScreen(
     val unavailableLabel = when { zh -> "無法啟動原生 PTY"; ja -> "ネイティブ PTY を起動できません"; else -> "Unable to start native PTY" }
 
     var session by remember(terminalHost) { mutableStateOf<TerminalSession?>(null) }
-    // Keep VT protocol/input in Termux; render its transcript with Android's proportional system font.
+    // Keep VT protocol, rendering and input in Termux's native TerminalView; Compose owns the surrounding workspace controls.
     var status by remember(terminalHost) { mutableStateOf(readyLabel) }
     var scriptStartedAtMs by remember { mutableStateOf<Long?>(null) }
     var displayedScriptDurationMs by remember { mutableStateOf<Long?>(null) }
@@ -737,7 +737,7 @@ fun NativeTerminalScreen(
     val sessionClient = remember(terminalHost) {
         object : TerminalSessionClient {
             override fun onTextChanged(changedSession: TerminalSession) {
-                // Termux updates scroll position, cursor and transcript state here, not just pixels.
+                // Refresh native VT rendering and cursor state after PTY output.
                 enforceTransparentTerminalBackground(changedSession)
                 terminalViewRef.value?.onScreenUpdated()
             }
@@ -1384,8 +1384,6 @@ fun NativeTerminalScreen(
                         )
                         terminalView.attachSession(attachedSession)
                         enforceTransparentTerminalBackground(attachedSession)
-                        attachedSession.getEmulator()?.let { emulator ->
-                        }
                         terminalView.onScreenUpdated()
                         terminalViewReady = attachedSession.getPid() > 0
                     }

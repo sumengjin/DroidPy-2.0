@@ -18,7 +18,7 @@ android {
 }
 
 dependencies {
-    api("com.termux:terminal-emulator:0.118.0")
+    api("com.termux.termux-app:terminal-emulator:0.118.0")
     implementation("androidx.annotation:annotation:1.3.0")
     testImplementation("junit:junit:4.13.2")
 }
