@@ -56,6 +56,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -555,6 +557,8 @@ fun NativeTerminalScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scriptRunningState = rememberUpdatedState(isScriptRunning)
+    // Keep the latest cumulative transcript observable without restarting the collector.
+    val externalOutputState = rememberUpdatedState(externalOutput)
     val terminalInputEnabledState = rememberUpdatedState(terminalInputEnabled)
     val terminalActivityStartedAtState = rememberUpdatedState(terminalActivityStartedAtElapsedMs)
     val onTerminalActivityStartedState = rememberUpdatedState(onTerminalActivityStarted)
@@ -1408,44 +1412,49 @@ fun NativeTerminalScreen(
 
             // Bridge-produced Python output is still injected into the same VT session,
             // so its line endings and terminal control handling remain consistent.
-            LaunchedEffect(externalOutput, session, terminalViewReady, terminalViewRef.value) {
-                val activeSession = session ?: return@LaunchedEffect
-                val emulator = activeSession.getEmulator() ?: return@LaunchedEffect
-                val previous = terminalHost.externalOutputCursor(activeSession)
-                val outputDelta = TerminalOutputWindowPolicy.diff(previous, externalOutput)
-                val appended = outputDelta.appendText
-                if (outputDelta.clearTerminal) {
-                    // Only an explicit empty transcript (the user's Clear action) may
-                    // erase the VT scrollback. A rolling 120k output window is not a reset.
-                    val clear = "\u001b[3J\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
-                    emulator.append(clear, clear.size)
-                    terminalHost.logDiagnostic("TerminalOutput", "explicit_clear_applied")
-                } else if (outputDelta.rolledWindow) {
-                    terminalHost.logDiagnostic(
-                        "TerminalOutput",
-                        "rolling_window_advanced overlapChars=${outputDelta.overlapChars} appendChars=${appended.length}"
-                    )
-                }
-                if (appended.isNotEmpty()) {
-                    // LF advances the VT cursor vertically but does not necessarily return
-                    // it to column zero. DroidPy's run/finish markers are composed with
-                    // '\n'; without CRLF, the following Python output starts at the
-                    // marker's final column and long frames wrap at the right edge.
-                    // Normalize LF only, preserving intentional standalone CR progress updates
-                    // and avoiding duplicate CR when a streamed chunk already contains CRLF.
-                    val terminalSafeOutput = buildString(appended.length + 8) {
-                        appended.forEachIndexed { index, character ->
-                            val precededByCarriageReturn = if (index == 0) previous.endsWith('\r')
-                                else appended[index - 1] == '\r'
-                            if (character == '\n' && !precededByCarriageReturn) append('\r')
-                            append(character)
-                        }
+            // Coalesce rapid bridge callbacks to at most one VT refresh per ~16 ms.
+            // snapshotFlow conflates intermediate snapshots; because externalOutput is a
+            // cumulative transcript, diffing the latest value preserves every byte while
+            // avoiding repeated emulator invalidation during fast output or touch scrolling.
+            LaunchedEffect(session, terminalViewReady, terminalViewRef.value) {
+                snapshotFlow { externalOutputState.value }.collect {
+                    delay(16L)
+                    val activeSession = session ?: return@collect
+                    val emulator = activeSession.getEmulator() ?: return@collect
+                    val currentOutput = externalOutputState.value
+                    val previous = terminalHost.externalOutputCursor(activeSession)
+                    val outputDelta = TerminalOutputWindowPolicy.diff(previous, currentOutput)
+                    val appended = outputDelta.appendText
+                    if (outputDelta.clearTerminal) {
+                        // Only an explicit empty transcript (the user's Clear action) may
+                        // erase the VT scrollback. A rolling 120k output window is not a reset.
+                        val clear = "\u001b[3J\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
+                        emulator.append(clear, clear.size)
+                        terminalHost.logDiagnostic("TerminalOutput", "explicit_clear_applied")
+                    } else if (outputDelta.rolledWindow) {
+                        terminalHost.logDiagnostic(
+                            "TerminalOutput",
+                            "rolling_window_advanced overlapChars=${outputDelta.overlapChars} appendChars=${appended.length}"
+                        )
                     }
-                    val bytes = terminalSafeOutput.toByteArray(Charsets.UTF_8)
-                    emulator.append(bytes, bytes.size)
-                    terminalViewRef.value?.onScreenUpdated("external_output_sync")
+                    if (appended.isNotEmpty()) {
+                        // LF advances the VT cursor vertically but does not necessarily return
+                        // it to column zero. Normalize LF only, preserving standalone CR progress
+                        // updates and avoiding duplicate CR when a chunk already contains CRLF.
+                        val terminalSafeOutput = buildString(appended.length + 8) {
+                            appended.forEachIndexed { index, character ->
+                                val precededByCarriageReturn = if (index == 0) previous.endsWith('\r')
+                                    else appended[index - 1] == '\r'
+                                if (character == '\n' && !precededByCarriageReturn) append('\r')
+                                append(character)
+                            }
+                        }
+                        val bytes = terminalSafeOutput.toByteArray(Charsets.UTF_8)
+                        emulator.append(bytes, bytes.size)
+                        terminalViewRef.value?.onScreenUpdated("external_output_sync")
+                    }
+                    terminalHost.updateExternalOutputCursor(activeSession, currentOutput)
                 }
-                terminalHost.updateExternalOutputCursor(activeSession, externalOutput)
             }
 
             errorText?.let {
