@@ -1658,7 +1658,6 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
                 if self.path == "/private/start":
                     self.send_response(302)
                     self.send_header("Location", "/public/data")
-                    self.send_header("Set-Cookie", "jar_cookie=fromserver; Path=/")
                     self.end_headers()
                     return
                 self.send_response(200)
@@ -1734,6 +1733,7 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
                 if self.path == "/private/start":
                     self.send_response(302)
                     self.send_header("Location", "/public/data")
+                    self.send_header("Set-Cookie", "jar_cookie=fromserver; Path=/")
                     self.end_headers()
                     return
                 self.send_response(200)
