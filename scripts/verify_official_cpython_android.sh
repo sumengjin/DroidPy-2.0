@@ -22,7 +22,7 @@ curl --fail --location --retry 3 --retry-delay 2 "${ARCHIVE_URL}" --output "${AR
 
 echo "${EXPECTED_SHA256}  ${ARCHIVE}" | sha256sum --check -
 
-tar -tzf "${ARCHIVE}" > "${WORK_DIR}/archive-members.txt"
+tar -tzf "${ARCHIVE}" | sed 's#^\./##' > "${WORK_DIR}/archive-members.txt"
 if ! grep -Eq '^prefix/lib/libpython3\.14\.so(\.[0-9.]+)?$' "${WORK_DIR}/archive-members.txt"; then
   echo "::error::Official Android package is missing libpython3.14.so"
   exit 1
