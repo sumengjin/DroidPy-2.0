@@ -1079,7 +1079,7 @@ private fun WorkspaceFoundation(
                 saveScope.launch {
                     try {
                         termuxRuntimeManager.gateway.post("/stop")
-                        terminal += "DroidPy 已送出停止要求。\\n"
+                        terminal += "DroidPy 已送出停止要求。\n"
                     } catch (error: Exception) {
                         terminal += "\\nDroidPy 停止失敗：${error.message}\\n"
                     }
