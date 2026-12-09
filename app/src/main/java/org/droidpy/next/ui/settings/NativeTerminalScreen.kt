@@ -804,7 +804,7 @@ fun NativeTerminalScreen(
             override fun logInfo(tag: String, message: String) {
                 // TerminalView emits only gesture-start/cancellation summaries here;
                 // never forward terminal output, typed input, URLs or clipboard text.
-                if (tag == "TerminalView" && message.startsWith("scroll_fling_")) {
+                if (tag == "TerminalView" && message.startsWith("scroll_")) {
                     terminalHost.logDiagnostic("TerminalScroll", message)
                 }
             }

@@ -19,3 +19,11 @@ DroidPy's changes are intentionally limited to:
 
 All other upstream terminal rendering, keyboard input, mouse handling,
 selection, and clipboard behavior is retained from v0.118.0.
+
+
+### Follow-up drag direction correction
+- Android GestureDetector reports upward finger travel as positive distanceY,
+  while TerminalView.doScroll expects negative rows to move into scrollback.
+  Convert finger distance to the terminal's row coordinate before applying
+  the pixel-to-row remainder, and cover both directions plus sub-row accumulation
+  with unit tests.

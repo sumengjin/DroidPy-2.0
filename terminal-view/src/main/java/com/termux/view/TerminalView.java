@@ -90,6 +90,7 @@ public final class TerminalView extends View {
         mGestureRecognizer = new GestureAndScaleRecognizer(context, new GestureAndScaleRecognizer.Listener() {
 
             boolean scrolledWithFinger;
+            boolean scrollDragLogged;
 
             @Override
             public boolean onUp(MotionEvent event) {
@@ -129,9 +130,25 @@ public final class TerminalView extends View {
                     sendMouseEventCode(e, TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, true);
                 } else {
                     scrolledWithFinger = true;
-                    distanceY += mScrollRemainder;
-                    int deltaRows = (int) (distanceY / mRenderer.mFontLineSpacing);
-                    mScrollRemainder = distanceY - deltaRows * mRenderer.mFontLineSpacing;
+                    // GestureDetector reports positive distanceY for an upward
+                    // finger movement (lastY - currentY). Terminal scrollback uses
+                    // negative row offsets for older output, so invert the finger
+                    // delta before converting pixels into terminal rows.
+                    final float lineSpacing = mRenderer.mFontLineSpacing;
+                    final int deltaRows = TerminalScrollMotionPolicy.dragRowsFromFingerDistance(
+                        distanceY, mScrollRemainder, lineSpacing
+                    );
+                    mScrollRemainder = TerminalScrollMotionPolicy.dragRemainderFromFingerDistance(
+                        distanceY, mScrollRemainder, lineSpacing, deltaRows
+                    );
+                    if (deltaRows != 0 && !scrollDragLogged) {
+                        scrollDragLogged = true;
+                        mClient.logInfo(
+                            LOG_TAG,
+                            "scroll_drag_started direction=" + (deltaRows < 0 ? "up" : "down")
+                                + " rows=" + deltaRows
+                        );
+                    }
                     doScroll(e, deltaRows);
                 }
                 return true;
@@ -200,6 +217,7 @@ public final class TerminalView extends View {
                 // A new finger gesture must take ownership from any previous fling.
                 // Otherwise onFling() may reject the new gesture while the old Scroller
                 // is still marked active, leaving only the one-row drag movement.
+                scrollDragLogged = false;
                 if (!mScroller.isFinished()) {
                     mScroller.forceFinished(true);
                     mClient.logInfo(LOG_TAG, "scroll_fling_cancelled reason=new_touch");
