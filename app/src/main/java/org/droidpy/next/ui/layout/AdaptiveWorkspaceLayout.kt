@@ -31,7 +31,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import org.droidpy.next.ui.interaction.GestureCoordinator
@@ -47,6 +49,13 @@ fun shouldUseLandscapeSplit(isWide: Boolean, splitEnabled: Boolean, isLandscape:
 /** A split tablet exposes both panes; a phone exposes input only on its active pane. */
 fun shouldEnableTerminalInput(activePane: DroidPyWorkspacePane, splitLayout: Boolean): Boolean =
     splitLayout || activePane == DroidPyWorkspacePane.TERMINAL
+
+/** Hidden panes in the single-pane phone layout must not retain keyboard focus. */
+fun shouldWorkspacePaneAcceptFocus(paneActive: Boolean, splitLayout: Boolean): Boolean =
+    splitLayout || paneActive
+
+/** A single-pane switch changes the input owner; split panes remain independently focusable. */
+fun shouldClearWorkspaceFocusOnPaneChange(splitLayout: Boolean): Boolean = !splitLayout
 
 /**
  * Divider movement is measured against the width actually shared by the panes.
@@ -74,10 +83,16 @@ fun DroidPyAdaptiveWorkspace(
     modifier: Modifier = Modifier,
 ) {
     val configuration = LocalConfiguration.current
+    val focusManager = LocalFocusManager.current
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val useSplit = shouldUseLandscapeSplit(configuration.smallestScreenWidthDp >= 600, splitEnabled, isLandscape)
+        LaunchedEffect(activePane, useSplit) {
+            if (shouldClearWorkspaceFocusOnPaneChange(useSplit)) {
+                focusManager.clearFocus(force = true)
+            }
+        }
         val workspaceHeight = maxHeight
         var localSplitRatio by rememberSaveable { mutableFloatStateOf(splitRatio.coerceIn(0.25f, 0.75f)) }
         val latestOnSplitRatioChange by rememberUpdatedState(onSplitRatioChange)
@@ -169,6 +184,9 @@ fun DroidPyAdaptiveWorkspace(
                     Modifier.fillMaxSize()
                         .alpha(if (editorActive) 1f else 0f)
                         .zIndex(if (editorActive) 1f else 0f)
+                        .focusProperties {
+                            canFocus = shouldWorkspacePaneAcceptFocus(editorActive, useSplit)
+                        }
                         .then(if (editorActive) Modifier else Modifier.clearAndSetSemantics {}),
                 ) {
                     editorContent()

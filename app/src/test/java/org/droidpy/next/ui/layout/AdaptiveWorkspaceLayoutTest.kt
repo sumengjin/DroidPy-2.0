@@ -20,6 +20,20 @@ class AdaptiveWorkspaceLayoutTest {
     }
 
     @Test
+    fun inactiveSinglePaneCannotKeepEditorFocusButSplitKeepsBothPanesFocusable() {
+        assertEquals(false, shouldWorkspacePaneAcceptFocus(paneActive = false, splitLayout = false))
+        assertEquals(true, shouldWorkspacePaneAcceptFocus(paneActive = true, splitLayout = false))
+        assertEquals(true, shouldWorkspacePaneAcceptFocus(paneActive = false, splitLayout = true))
+        assertEquals(true, shouldWorkspacePaneAcceptFocus(paneActive = true, splitLayout = true))
+    }
+
+    @Test
+    fun focusIsClearedOnSinglePaneSwitchButNotOnSplitPaneSwitch() {
+        assertEquals(true, shouldClearWorkspaceFocusOnPaneChange(splitLayout = false))
+        assertEquals(false, shouldClearWorkspaceFocusOnPaneChange(splitLayout = true))
+    }
+
+    @Test
     fun dividerMovementUsesPaneWidthExcludingTouchHandle() {
         // A 1000px window with a 48px divider has 952px shared by both panes.
         val next = adjustedWorkspaceSplitRatio(

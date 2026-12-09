@@ -827,10 +827,6 @@ fun NativeTerminalScreen(
     val viewClient = remember(context) {
         object : TerminalViewClient {
             override fun onScale(scale: Float): Float = scale.coerceIn(0.65f, 2.5f)
-            override fun onSingleTapUp(e: MotionEvent) {
-                val host = terminalInputHostRef.value ?: return
-                host.requestTerminalInput()
-            }
             // Android Back is owned by the workspace BackHandler; never inject it into the PTY as ESC.
             override fun shouldBackButtonBeMappedToEscape(): Boolean = false
             override fun shouldEnforceCharBasedInput(): Boolean = true
@@ -1329,6 +1325,9 @@ fun NativeTerminalScreen(
                             { session },
                             inputDispatcher = { text, _ ->
                                 scriptRunningState.value && terminalHost.writeActivePythonInput(text)
+                            },
+                            diagnosticLogger = { message ->
+                                terminalHost.logDiagnostic("TerminalInputFocus", message)
                             }
                         ).apply {
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)

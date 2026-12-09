@@ -24,7 +24,8 @@ class DroidPyTerminalInputHost(
     context: Context,
     val terminalView: TerminalView,
     private val sessionProvider: () -> TerminalSession?,
-    private val inputDispatcher: ((String, String) -> Boolean)? = null
+    private val inputDispatcher: ((String, String) -> Boolean)? = null,
+    private val diagnosticLogger: ((String) -> Unit)? = null
 ) : FrameLayout(context) {
 
     init {
@@ -44,15 +45,25 @@ class DroidPyTerminalInputHost(
         )
     }
 
+    private fun traceInput(message: String) {
+        runCatching { diagnosticLogger?.invoke(message) }
+    }
+
     /** Reclaim the IME focus after a normal terminal tap. */
     fun requestTerminalInput() {
         post {
             if (!inputEnabled || !isAttachedToWindow) return@post
-            requestFocus()
+            val alreadyFocused = hasFocus()
+            val focusRequested = alreadyFocused || requestFocus()
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-            imm.restartInput(this)
-            imm.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-            Log.i(TAG, "terminal tap requested IME; focused=${hasFocus()} sessionPid=${sessionProvider()?.getPid()}")
+            if (focusRequested && !alreadyFocused) imm.restartInput(this)
+            val imeShowRequested = focusRequested &&
+                imm.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            val pid = sessionProvider()?.getPid() ?: 0
+            traceInput(
+                "input_requested focusRequested=$focusRequested hostHasFocus=${hasFocus()} terminalHasFocus=${terminalView.hasFocus()} imeShowRequested=$imeShowRequested sessionReady=${pid > 0}"
+            )
+            Log.i(TAG, "terminal tap requested IME; focused=${hasFocus()} sessionPid=$pid")
         }
     }
 
@@ -62,6 +73,7 @@ class DroidPyTerminalInputHost(
     /** Enable native focus only while the terminal is a visible, interactive pane. */
     fun setInputEnabled(enabled: Boolean): Boolean {
         if (inputEnabled == enabled) return false
+        val hadFocus = hasFocus() || terminalView.hasFocus()
         inputEnabled = enabled
         isFocusable = enabled
         isFocusableInTouchMode = enabled
@@ -70,7 +82,14 @@ class DroidPyTerminalInputHost(
         if (!enabled) {
             clearFocus()
             terminalView.clearFocus()
+            if (hadFocus) {
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                imm.hideSoftInputFromWindow(windowToken, 0)
+            }
         }
+        traceInput(
+            "policy_changed enabled=$enabled hostHasFocus=${hasFocus()} terminalHasFocus=${terminalView.hasFocus()} hadFocus=$hadFocus"
+        )
         Log.i(TAG, "terminal input focus policy enabled=$enabled hostHasFocus=${hasFocus()} terminalHasFocus=${terminalView.hasFocus()}")
         return true
     }
@@ -94,11 +113,13 @@ class DroidPyTerminalInputHost(
         if (inputDispatcher?.invoke(text, source) == true) return true
         val session = sessionProvider()
         if (session == null) {
+            traceInput("input_rejected source=$source reason=no_session")
             Log.w(TAG, "input dropped: no attached terminal session source=$source")
             return false
         }
         val pid = session.getPid()
         if (pid <= 0) {
+            traceInput("input_rejected source=$source reason=pty_not_ready")
             Log.w(TAG, "input dropped: PTY not ready pid=$pid source=$source")
             return false
         }
@@ -106,6 +127,7 @@ class DroidPyTerminalInputHost(
         val bytes = normalized.toByteArray(Charsets.UTF_8)
         if (bytes.isEmpty()) return true
         session.write(bytes, 0, bytes.size)
+        traceInput("pty_input_accepted source=$source chars=${text.length} bytes=${bytes.size} pid=$pid")
         Log.i(TAG, "PTY input accepted source=$source chars=${text.length} bytes=${bytes.size} pid=$pid")
         return true
     }
@@ -121,7 +143,9 @@ class DroidPyTerminalInputHost(
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN
-        Log.i(TAG, "creating PTY input host connection sessionReady=${sessionProvider()?.getPid()?.let { it > 0 } == true}")
+        val sessionReady = sessionProvider()?.getPid()?.let { it > 0 } == true
+        traceInput("ime_connection_created sessionReady=$sessionReady hostHasFocus=${hasFocus()}")
+        Log.i(TAG, "creating PTY input host connection sessionReady=$sessionReady")
         return object : BaseInputConnection(this, true) {
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
                 super.commitText(text, newCursorPosition)
