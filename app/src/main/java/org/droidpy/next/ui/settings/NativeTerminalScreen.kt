@@ -1408,14 +1408,19 @@ fun NativeTerminalScreen(
                 val activeSession = session ?: return@LaunchedEffect
                 val emulator = activeSession.getEmulator() ?: return@LaunchedEffect
                 val previous = terminalHost.externalOutputCursor(activeSession)
-                val appended = if (externalOutput.startsWith(previous)) {
-                    externalOutput.substring(previous.length)
-                } else {
-                    // A replacement/truncated stream must clear saved scrollback too;
-                    // ED2 alone leaves older transcript rows behind in Termux's buffer.
+                val outputDelta = TerminalOutputWindowPolicy.diff(previous, externalOutput)
+                val appended = outputDelta.appendText
+                if (outputDelta.clearTerminal) {
+                    // Only an explicit empty transcript (the user's Clear action) may
+                    // erase the VT scrollback. A rolling 120k output window is not a reset.
                     val clear = "\u001b[3J\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
                     emulator.append(clear, clear.size)
-                    externalOutput
+                    terminalHost.logDiagnostic("TerminalOutput", "explicit_clear_applied")
+                } else if (outputDelta.rolledWindow) {
+                    terminalHost.logDiagnostic(
+                        "TerminalOutput",
+                        "rolling_window_advanced overlapChars=${outputDelta.overlapChars} appendChars=${appended.length}"
+                    )
                 }
                 if (appended.isNotEmpty()) {
                     // LF advances the VT cursor vertically but does not necessarily return

@@ -78,6 +78,15 @@ public final class TerminalView extends View {
     /** What was left in from scrolling movement. */
     float mScrollRemainder;
 
+    // Privacy-safe gesture diagnostics: counts and coarse distances only, never text/input.
+    private int mScrollRawMoveCount;
+    private int mScrollGestureEventCount;
+    private int mScrollAppliedRows;
+    private float mScrollRawDistanceY;
+    private float mScrollGestureDistanceY;
+    private float mScrollLastTouchY;
+    private int mScrollGestureStartTopRow;
+
     /** If non-zero, this is the last unicode code point received if that was a combining character. */
     int mCombiningAccent;
 
@@ -94,6 +103,7 @@ public final class TerminalView extends View {
 
             @Override
             public boolean onUp(MotionEvent event) {
+                logScrollGestureSummary("up");
                 mScrollRemainder = 0.0f;
                 if (mEmulator != null && mEmulator.isMouseTrackingActive() && !event.isFromSource(InputDevice.SOURCE_MOUSE) && !isSelectingText() && !scrolledWithFinger) {
                     // Quick event processing when mouse tracking is active - do not wait for check of double tapping
@@ -130,6 +140,8 @@ public final class TerminalView extends View {
                     sendMouseEventCode(e, TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, true);
                 } else {
                     scrolledWithFinger = true;
+                    mScrollGestureEventCount++;
+                    mScrollGestureDistanceY += distanceY;
                     // GestureDetector reports positive distanceY for an upward
                     // finger movement (lastY - currentY). Keep the visual direction
                     // consistent with the terminal's expected touch-scroll behavior.
@@ -152,6 +164,7 @@ public final class TerminalView extends View {
                                 + " lineHeightBucketPx=" + lineHeightBucket
                         );
                     }
+                    mScrollAppliedRows += deltaRows;
                     doScroll(e, deltaRows);
                 }
                 return true;
@@ -172,7 +185,8 @@ public final class TerminalView extends View {
                 if (!mScroller.isFinished()) return true;
 
                 final boolean mouseTrackingAtStartOfFling = mEmulator.isMouseTrackingActive();
-                final float SCALE = 0.5f;
+                // Full velocity keeps a quick swipe from collapsing into a one-row nudge.
+                final float SCALE = 1.0f;
                 // Scroller's Y coordinate is the terminal's top-row offset:
                 // negative values reveal older scrollback, zero is the live bottom.
                 // Android reports finger velocity as negative for an upward swipe,
@@ -184,8 +198,11 @@ public final class TerminalView extends View {
                 mClient.logInfo(
                     LOG_TAG,
                     "scroll_fling_started mode=" + (mouseTrackingAtStartOfFling ? "mouse" : "scrollback")
+                        + " fingerVelocityBucket=" + (Math.round(Math.abs(velocityY) / 500.0f) * 500)
+                        + " flingVelocityBucket=" + (Math.round(Math.abs(flingVelocityY) / 500.0f) * 500)
                         + " direction=" + (flingVelocityY < 0 ? "up" : "down")
-                        + " velocityBucket=" + (Math.round(Math.abs(flingVelocityY) / 500.0f) * 500)
+                        + " topRow=" + mTopRow
+                        + " historyRows=" + mEmulator.getScreen().getActiveTranscriptRows()
                 );
                 if (mouseTrackingAtStartOfFling) {
                     mScroller.fling(0, 0, 0, flingVelocityY, 0, 0, -mEmulator.mRows / 2, mEmulator.mRows / 2);
@@ -221,6 +238,12 @@ public final class TerminalView extends View {
                 // Otherwise onFling() may reject the new gesture while the old Scroller
                 // is still marked active, leaving only the one-row drag movement.
                 scrollDragLogged = false;
+                mScrollGestureStartTopRow = mTopRow;
+                mScrollRawMoveCount = 0;
+                mScrollGestureEventCount = 0;
+                mScrollAppliedRows = 0;
+                mScrollRawDistanceY = 0f;
+                mScrollGestureDistanceY = 0f;
                 if (!mScroller.isFinished()) {
                     mScroller.forceFinished(true);
                     mClient.logInfo(LOG_TAG, "scroll_fling_cancelled reason=new_touch");
@@ -577,6 +600,13 @@ public final class TerminalView extends View {
     public boolean onTouchEvent(MotionEvent event) {
         if (mEmulator == null) return true;
         final int action = event.getAction();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mScrollLastTouchY = event.getY();
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            mScrollRawMoveCount++;
+            mScrollRawDistanceY += mScrollLastTouchY - event.getY();
+            mScrollLastTouchY = event.getY();
+        }
 
         if (isSelectingText()) {
             updateFloatingToolbarVisibility(event);
@@ -607,7 +637,28 @@ public final class TerminalView extends View {
         }
 
         mGestureRecognizer.onTouchEvent(event);
+        if (action == MotionEvent.ACTION_CANCEL) {
+            logScrollGestureSummary("cancel");
+            mScrollRemainder = 0f;
+        }
         return true;
+    }
+
+    private void logScrollGestureSummary(String reason) {
+        if (mScrollRawMoveCount == 0 && mScrollGestureEventCount == 0) return;
+        if (mClient != null) {
+            mClient.logInfo(
+                LOG_TAG,
+                "scroll_gesture_end reason=" + reason
+                    + " rawMoves=" + mScrollRawMoveCount
+                    + " rawDistanceBucketPx=" + (Math.round(Math.abs(mScrollRawDistanceY) / 24.0f) * 24)
+                    + " onScrollCalls=" + mScrollGestureEventCount
+                    + " gestureDistanceBucketPx=" + (Math.round(Math.abs(mScrollGestureDistanceY) / 24.0f) * 24)
+                    + " rowsApplied=" + mScrollAppliedRows
+                    + " topRowStart=" + mScrollGestureStartTopRow
+                    + " topRowEnd=" + mTopRow
+            );
+        }
     }
 
     @Override
