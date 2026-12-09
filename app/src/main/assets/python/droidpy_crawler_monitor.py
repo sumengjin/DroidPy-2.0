@@ -1309,6 +1309,7 @@ def _install_urllib3():
     """
     try:
         import urllib3
+        from types import SimpleNamespace
         from urllib3._collections import HTTPHeaderDict
     except Exception:
         return False
@@ -1381,7 +1382,86 @@ def _install_urllib3():
                 if pool_mode:
                     outgoing = scoped_headers(owner, url, kwargs.get("headers"), context)
                     kwargs["headers"] = outgoing
-                return original(owner, method, url, *args, **kwargs)
+                response = original(owner, method, url, *args, **kwargs)
+
+                body = kwargs.get("body")
+                if body is None and args:
+                    body = args[0]
+                method_name = str(method or "GET").upper()
+                if owns_context and method_name in ("GET", "HEAD", "OPTIONS") and body is None:
+                    status = int(getattr(response, "status", 0) or 0)
+                    target_url = str(getattr(response, "url", "") or "")
+                    if not target_url:
+                        try:
+                            target_url = str(response.geturl() or "")
+                        except Exception:
+                            target_url = ""
+                    if not target_url:
+                        target_url = absolute_url(owner, url)
+                    retry_state = getattr(response, "retries", None)
+                    redirect_history = [
+                        SimpleNamespace(url=str(getattr(item, "url", "") or ""))
+                        for item in (getattr(retry_state, "history", ()) or ())
+                    ]
+                    response_view = SimpleNamespace(
+                        status_code=status,
+                        status=status,
+                        url=target_url,
+                        headers=getattr(response, "headers", {}) or {},
+                        content=getattr(response, "data", b"") or b"",
+                        encoding="utf-8",
+                        history=redirect_history,
+                    )
+                    decision = _classify(
+                        response_view,
+                        inspect_body=bool(kwargs.get("preload_content", True)),
+                        request_url=target_url,
+                    )
+                    if decision:
+                        _diagnostic(
+                            "challenge_detected", host=_host(target_url), method=method_name,
+                            status=status,
+                            reason=getattr(_LOCAL, "classification_reason", "unknown"),
+                            adapter="urllib3",
+                        )
+                        handoff = _approved_browser_handoff(target_url, decision, status)
+                        if handoff and handoff.get("approved"):
+                            if bool(kwargs.get("preload_content", True)):
+                                try:
+                                    response.release_conn()
+                                except Exception:
+                                    try:
+                                        response.close()
+                                    except Exception:
+                                        pass
+                            else:
+                                try:
+                                    response.close()
+                                except Exception:
+                                    pass
+                            _diagnostic(
+                                "request_retry_started", host=_host(target_url),
+                                method=method_name, adapter="urllib3",
+                            )
+                            try:
+                                retried = scoped_urlopen(owner, method, url, *args, **kwargs)
+                                _diagnostic(
+                                    "request_retry_completed",
+                                    host=_host(str(getattr(retried, "url", "") or target_url)),
+                                    method=method_name,
+                                    retry_status=int(getattr(retried, "status", 0) or 0),
+                                    adapter="urllib3",
+                                )
+                                return retried
+                            except Exception as retry_error:
+                                _diagnostic(
+                                    "request_retry_failed", host=_host(target_url),
+                                    method=method_name,
+                                    reason=retry_error.__class__.__name__,
+                                    adapter="urllib3",
+                                )
+                                raise
+                return response
             finally:
                 if owns_context:
                     try:

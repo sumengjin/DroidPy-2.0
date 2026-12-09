@@ -2078,6 +2078,128 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
                 pass
 
 
+    def test_pool_manager_safe_get_handoff_retries_once_but_post_does_not(self):
+        import urllib3
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        seen = []
+        handoffs = []
+        approved = set()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                cookie = self.headers.get("Cookie", "")
+                seen.append(("GET", self.path, cookie))
+                if self.path.endswith("/challenge") and "browser_auth=ok" not in cookie:
+                    body = b"challenge page"
+                    self.send_response(403)
+                    self.send_header("cf-mitigated", "challenge")
+                else:
+                    body = b"authenticated"
+                    self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", "0") or "0"))
+                seen.append(("POST", self.path, self.headers.get("Cookie", "")))
+                body = b"challenge page"
+                self.send_response(403)
+                self.send_header("cf-mitigated", "challenge")
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        manager = urllib3.PoolManager()
+        original_enabled = monitor._ENABLED
+        original_bridge, original_token = monitor._BRIDGE, monitor._TOKEN
+        original_installed = monitor._INSTALLED
+        original_browser_state = monitor._browser_state
+        original_cookie_lookup = monitor._fetch_browser_cookie_header
+        original_diagnostic = monitor._diagnostic
+        original_handoff = monitor._approved_browser_handoff
+        original_manager_urlopen = urllib3.PoolManager.urlopen
+        original_pool_urlopen = urllib3.HTTPConnectionPool.urlopen
+        original_skip = getattr(monitor._LOCAL, "urllib3_skip", False)
+        had_context = hasattr(monitor._LOCAL, "urllib3_cookie_context")
+        original_context = getattr(monitor._LOCAL, "urllib3_cookie_context", None)
+
+        def browser_state(host):
+            return {"user_agent": "DroidPy urllib3 WebView UA"} if host == "127.0.0.1" else None
+
+        def cookie_for_url(url, _state=None):
+            path = monitor.urlsplit(url).path
+            scope = path.split("/")[1]
+            return "browser_auth=ok" if scope in approved and path.endswith("/challenge") else ""
+
+        def handoff(url, reason, status):
+            scope = monitor.urlsplit(url).path.split("/")[1]
+            handoffs.append((scope, status))
+            approved.add(scope)
+            return {"approved": True}
+
+        try:
+            monitor._ENABLED = True
+            monitor._BRIDGE = ""
+            monitor._TOKEN = ""
+            monitor._browser_state = browser_state
+            monitor._fetch_browser_cookie_header = cookie_for_url
+            monitor._diagnostic = lambda *args, **kwargs: None
+            monitor._approved_browser_handoff = handoff
+            monitor._PAUSE_EVENT.set()
+            self.assertTrue(monitor._install_urllib3())
+
+            base = "http://127.0.0.1:%d" % server.server_port
+            response = manager.request("GET", base + "/sync/challenge")
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.data, b"authenticated")
+
+            post = manager.request("POST", base + "/sync/post-challenge", body=b"payload")
+            self.assertEqual(post.status, 403)
+
+            self.assertEqual(handoffs, [("sync", 403)])
+            self.assertEqual(
+                sum(1 for method, path, _ in seen if path.endswith("/sync/challenge")), 2
+            )
+            self.assertEqual(
+                sum(1 for method, path, _ in seen if path.endswith("/sync/post-challenge")), 1
+            )
+            challenge_requests = [item for item in seen if item[1].endswith("/sync/challenge")]
+            self.assertNotIn("browser_auth=ok", challenge_requests[0][2])
+            self.assertIn("browser_auth=ok", challenge_requests[1][2])
+        finally:
+            manager.clear()
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+            monitor._ENABLED = original_enabled
+            monitor._BRIDGE, monitor._TOKEN = original_bridge, original_token
+            monitor._INSTALLED = original_installed
+            monitor._browser_state = original_browser_state
+            monitor._fetch_browser_cookie_header = original_cookie_lookup
+            monitor._diagnostic = original_diagnostic
+            monitor._approved_browser_handoff = original_handoff
+            urllib3.PoolManager.urlopen = original_manager_urlopen
+            urllib3.HTTPConnectionPool.urlopen = original_pool_urlopen
+            monitor._LOCAL.urllib3_skip = original_skip
+            if had_context:
+                monitor._LOCAL.urllib3_cookie_context = original_context
+            else:
+                try:
+                    delattr(monitor._LOCAL, "urllib3_cookie_context")
+                except AttributeError:
+                    pass
+
+
     def test_requests_redirect_uses_one_cookie_scope_per_hop_with_urllib3_enabled(self):
         import requests
         import urllib3
