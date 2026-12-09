@@ -30,7 +30,7 @@ fi
 for required in \
   "prefix/lib/python3.14/os.py" \
   "prefix/lib/python3.14/encodings/__init__.py" \
-  "prefix/lib/python3.14/sysconfig.py"; do
+  "prefix/lib/python3.14/sysconfig/__init__.py"; do
   if ! grep -Fqx "${required}" "${WORK_DIR}/archive-members.txt"; then
     echo "::error::Official Android package is missing ${required}"
     exit 1
