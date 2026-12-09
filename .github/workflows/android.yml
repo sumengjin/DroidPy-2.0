@@ -7,6 +7,7 @@ on:
     branches: [main, fix/terminal-elapsed-duration-format]
     paths:
       - "app/**"
+      - "terminal-view/**"
       - "gradle/**"
       - "build.gradle*"
       - "settings.gradle*"
@@ -48,7 +49,7 @@ jobs:
           PYTHONPATH=app/src/main/assets/python python3 -m unittest discover -s app/src/test/python -v
 
       - name: Run Stable and Beta regression tests
-        run: gradle --no-daemon :app:testStableReleaseUnitTest :app:testBetaReleaseUnitTest --stacktrace
+        run: gradle --no-daemon :app:testStableReleaseUnitTest :app:testBetaReleaseUnitTest :terminal-view:testReleaseUnitTest --stacktrace
       - name: Download official Termux ARM64 bootstrap
         run: |
           set -euo pipefail

@@ -617,15 +617,6 @@ fun NativeTerminalScreen(
 
     var session by remember(terminalHost) { mutableStateOf<TerminalSession?>(null) }
     // Keep VT protocol/input in Termux; render its transcript with Android's proportional system font.
-    var terminalTranscript by remember(terminalHost) { mutableStateOf("") }
-    var terminalClearGeneration by remember(terminalHost) { mutableStateOf(0) }
-    val transcriptScrollState = rememberScrollState()
-    val transcriptHorizontalScrollState = rememberScrollState()
-    // PTY output can arrive in rapid bursts. Jump to the newest row instead of
-    // queuing a separate scroll animation for every progress update.
-    LaunchedEffect(terminalTranscript) {
-        if (terminalTranscript.isNotEmpty()) transcriptScrollState.scrollTo(transcriptScrollState.maxValue)
-    }
     var status by remember(terminalHost) { mutableStateOf(readyLabel) }
     var scriptStartedAtMs by remember { mutableStateOf<Long?>(null) }
     var displayedScriptDurationMs by remember { mutableStateOf<Long?>(null) }
@@ -748,12 +739,6 @@ fun NativeTerminalScreen(
             override fun onTextChanged(changedSession: TerminalSession) {
                 // Termux updates scroll position, cursor and transcript state here, not just pixels.
                 enforceTransparentTerminalBackground(changedSession)
-                changedSession.getEmulator()?.let { emulator ->
-                    val updatedTranscript = emulator.screen.transcriptText.orEmpty()
-                    // Text changes also include soft-keyboard echo while editing the prompt.
-                    // They are not proof that a shell command has started.
-                    terminalTranscript = updatedTranscript
-                }
                 terminalViewRef.value?.onScreenUpdated()
             }
             override fun onTitleChanged(changedSession: TerminalSession) {
@@ -1215,9 +1200,6 @@ fun NativeTerminalScreen(
                     if (emulator != null) {
                         val clear = "\u001b[3J\u001b[2J\u001b[H".toByteArray(Charsets.UTF_8)
                         emulator.append(clear, clear.size)
-                        terminalTranscript = emulator.screen.transcriptText.orEmpty()
-                    } else {
-                        terminalTranscript = ""
                     }
                     if (!isScriptRunning) {
                         displayedScriptDurationMs = null
@@ -1226,13 +1208,8 @@ fun NativeTerminalScreen(
                     }
                     packageOutput = ""
                     session?.let { terminalHost.updateExternalOutputCursor(it, externalOutput) }
-                    terminalClearGeneration++
                     onClearOutput()
                     terminalViewRef.value?.onScreenUpdated()
-                    scope.launch {
-                        transcriptScrollState.scrollTo(0)
-                        transcriptHorizontalScrollState.scrollTo(0)
-                    }
                 }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))) {
                     Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
                         val clearIconTint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1408,7 +1385,6 @@ fun NativeTerminalScreen(
                         terminalView.attachSession(attachedSession)
                         enforceTransparentTerminalBackground(attachedSession)
                         attachedSession.getEmulator()?.let { emulator ->
-                            terminalTranscript = emulator.screen.transcriptText.orEmpty()
                         }
                         terminalView.onScreenUpdated()
                         terminalViewReady = attachedSession.getPid() > 0
@@ -1454,7 +1430,6 @@ fun NativeTerminalScreen(
                     }
                     val bytes = terminalSafeOutput.toByteArray(Charsets.UTF_8)
                     emulator.append(bytes, bytes.size)
-                    terminalTranscript = emulator.screen.transcriptText.orEmpty()
                     terminalViewRef.value?.onScreenUpdated()
                 }
                 terminalHost.updateExternalOutputCursor(activeSession, externalOutput)
