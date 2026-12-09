@@ -6,4 +6,6 @@
     <string name="copy_text">複製</string>
     <string name="paste_text">貼上</string>
     <string name="text_selection_more">更多</string>
+    <string name="select_all_text">全選</string>
+    <string name="search_google_text">使用 Google 搜尋</string>
 </resources>

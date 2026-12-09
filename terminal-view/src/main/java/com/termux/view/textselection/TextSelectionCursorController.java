@@ -13,7 +13,7 @@ import android.view.MotionEvent;
 import android.view.View;
 
 import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import java.io.UnsupportedEncodingException;
 
 import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.WcWidth;
@@ -335,7 +335,13 @@ public class TextSelectionCursorController implements CursorController {
         terminalView.stopTextSelectionMode();
         if (selectedText.isEmpty()) return;
 
-        String query = URLEncoder.encode(selectedText, StandardCharsets.UTF_8);
+        final String query;
+        try {
+            // Use the String-charset overload: the Charset overload is unavailable on Android 11.
+            query = URLEncoder.encode(selectedText, "UTF-8");
+        } catch (UnsupportedEncodingException impossible) {
+            throw new IllegalStateException("UTF-8 is required by Android", impossible);
+        }
         Uri searchUri = Uri.parse("https://www.google.com/search?q=" + query);
         Intent chromeIntent = new Intent(Intent.ACTION_VIEW, searchUri);
         chromeIntent.setPackage("com.android.chrome");
