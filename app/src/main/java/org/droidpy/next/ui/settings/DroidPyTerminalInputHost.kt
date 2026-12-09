@@ -3,6 +3,7 @@ package org.droidpy.next.ui.settings
 import android.content.Context
 import android.util.Log
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
@@ -203,6 +204,30 @@ class DroidPyTerminalInputHost(
                 return terminalView.dispatchKeyEvent(event)
             }
         }
+    }
+
+    /**
+     * The terminal owns vertical scroll gestures. Compose workspace containers may
+     * otherwise intercept a drag and send ACTION_CANCEL to the embedded AndroidView,
+     * which suppresses the terminal's fling and discards sub-line drag remainder.
+     */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            // Disallow interception from the AndroidView parent chain for this gesture.
+            // This keeps terminal scrolling/selection gestures inside Termux TerminalView.
+            parent?.requestDisallowInterceptTouchEvent(true)
+        }
+
+        val handled = super.dispatchTouchEvent(event)
+
+        if (action == MotionEvent.ACTION_CANCEL) {
+            traceInput("touch_stream_cancelled owner=terminal reason=parent_or_system_cancel")
+            parent?.requestDisallowInterceptTouchEvent(false)
+        } else if (action == MotionEvent.ACTION_UP) {
+            parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return handled
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
