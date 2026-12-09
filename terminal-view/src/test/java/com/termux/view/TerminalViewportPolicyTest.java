@@ -31,13 +31,13 @@ public class TerminalViewportPolicyTest {
     }
 
     @Test
-    public void upwardFingerFlingUsesPixelVelocityTowardOlderScrollback() {
-        assertEquals(-500, TerminalScrollMotionPolicy.flingVelocityY(-1000f, 0.5f, false));
+    public void upwardFingerFlingPreservesEstablishedScrollerDirection() {
+        assertEquals(500, TerminalScrollMotionPolicy.flingVelocityY(-1000f, 0.5f, false));
     }
 
     @Test
-    public void downwardFingerFlingUsesPixelVelocityTowardLiveBottom() {
-        assertEquals(500, TerminalScrollMotionPolicy.flingVelocityY(1000f, 0.5f, false));
+    public void downwardFingerFlingPreservesEstablishedScrollerDirection() {
+        assertEquals(-500, TerminalScrollMotionPolicy.flingVelocityY(1000f, 0.5f, false));
     }
 
     @Test

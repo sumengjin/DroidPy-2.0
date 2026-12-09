@@ -22,10 +22,10 @@ final class TerminalScrollMotionPolicy {
         return Math.round(topRow * lineSpacing);
     }
 
-    /** Keep scrollback velocity in pixels/second; mouse-wheel emulation keeps its inverted mapping. */
+    /** Preserve Termux's established finger-to-Scroller velocity inversion in pixel units. */
     static int flingVelocityY(float fingerVelocityY, float scale, boolean mouseTracking) {
         int scaledVelocity = (int) (fingerVelocityY * scale);
-        return mouseTracking ? -scaledVelocity : scaledVelocity;
+        return -scaledVelocity;
     }
 
     static int flingDeltaRowsFromPixelDistance(
