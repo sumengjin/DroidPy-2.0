@@ -296,7 +296,7 @@ def _publish_browser_session(session_data, fallback_url):
 
 def _classify(response, inspect_body=True, request_url=None):
     _LOCAL.classification_reason = "no_match"
-    status = int(getattr(response, "status_code", 0) or 0)
+    status = int(getattr(response, "status_code", getattr(response, "status", 0)) or 0)
     url = str(getattr(response, "url", "") or "")
     host = _host(url)
     if not host:
@@ -1111,56 +1111,139 @@ def _install_httpx():
 
 
 def _install_aiohttp():
-    """Scope native WebView cookies to each aiohttp request/redirect hop.
-
-    ClientSession creates a fresh ClientRequest for every redirect target.
-    Injecting at ClientRequest.send therefore sees the final URL for that hop,
-    without changing the caller's headers or aiohttp's redirect state.
-    """
+    """Integrate aiohttp cookies and safe, header-detectable browser handoffs."""
     try:
         import aiohttp
     except Exception:
         return False
 
+    installed_any = False
     request_type = getattr(aiohttp, "ClientRequest", None)
-    if request_type is None:
-        return False
-    original_send = getattr(request_type, "send", None)
-    if original_send is None or getattr(original_send, "_droidpy_cookie_scoped", False):
-        return original_send is not None
-
-    async def scoped_send(request, conn):
-        import asyncio
-        if getattr(_LOCAL, "inside", False):
-            return await original_send(request, conn)
-        await asyncio.to_thread(_PAUSE_EVENT.wait)
-        url = str(getattr(request, "url", "") or "")
-        host = _host(url)
-        if host and urlsplit(url).scheme in ("http", "https"):
-            state = await asyncio.to_thread(_browser_state, host)
-            if state:
-                browser_cookie = await asyncio.to_thread(
-                    _fetch_browser_cookie_header, url, state
-                )
-                if browser_cookie:
-                    headers = getattr(request, "headers", None)
-                    if headers is not None:
-                        merged = _merge_cookie_headers(
-                            headers.get("Cookie"), browser_cookie
+    original_send = getattr(request_type, "send", None) if request_type else None
+    if original_send is not None:
+        if not getattr(original_send, "_droidpy_cookie_scoped", False):
+            async def scoped_send(request, conn):
+                import asyncio
+                if getattr(_LOCAL, "inside", False):
+                    return await original_send(request, conn)
+                await asyncio.to_thread(_PAUSE_EVENT.wait)
+                url = str(getattr(request, "url", "") or "")
+                host = _host(url)
+                if host and urlsplit(url).scheme in ("http", "https"):
+                    state = await asyncio.to_thread(_browser_state, host)
+                    if state:
+                        browser_cookie = await asyncio.to_thread(
+                            _fetch_browser_cookie_header, url, state
                         )
-                        if merged:
-                            headers["Cookie"] = merged
-                user_agent = state.get("user_agent")
-                if user_agent:
-                    headers = getattr(request, "headers", None)
-                    if headers is not None:
-                        headers["User-Agent"] = str(user_agent)
-        return await original_send(request, conn)
+                        if browser_cookie:
+                            headers = getattr(request, "headers", None)
+                            if headers is not None:
+                                merged = _merge_cookie_headers(
+                                    headers.get("Cookie"), browser_cookie
+                                )
+                                if merged:
+                                    headers["Cookie"] = merged
+                        user_agent = state.get("user_agent")
+                        if user_agent:
+                            headers = getattr(request, "headers", None)
+                            if headers is not None:
+                                headers["User-Agent"] = str(user_agent)
+                return await original_send(request, conn)
 
-    scoped_send._droidpy_cookie_scoped = True
-    request_type.send = scoped_send
-    return True
+            scoped_send._droidpy_cookie_scoped = True
+            request_type.send = scoped_send
+        installed_any = True
 
+    # ClientSession._request returns a live ClientResponse. We deliberately
+    # classify only status, redirect history/path, and explicit challenge
+    # headers here; never consume response.content or interfere with streaming.
+    session_type = getattr(aiohttp, "ClientSession", None)
+    original_request = getattr(session_type, "_request", None) if session_type else None
+    if original_request is not None:
+        if not getattr(original_request, "_droidpy_crawler_wrapped", False):
+            async def monitored_request(session, method, str_or_url, **kwargs):
+                import asyncio
+                if getattr(_LOCAL, "inside", False):
+                    return await original_request(session, method, str_or_url, **kwargs)
+                await asyncio.to_thread(_PAUSE_EVENT.wait)
+                response = await original_request(session, method, str_or_url, **kwargs)
+                request_method = str(method or "GET").upper()
+                has_body = kwargs.get("data") is not None or kwargs.get("json") is not None
+                if request_method not in ("GET", "HEAD", "OPTIONS") or has_body:
+                    return response
+
+                request_url = str(str_or_url or "")
+                decision = _classify(
+                    response, inspect_body=False, request_url=request_url
+                )
+                target_url = str(getattr(response, "url", "") or "")
+                status = int(getattr(response, "status", 0) or 0)
+                if not decision:
+                    content_type = str(
+                        getattr(response, "headers", {}).get("Content-Type", "") or ""
+                    ).lower()
+                    if "text/html" in content_type or "application/xhtml+xml" in content_type:
+                        _diagnostic(
+                            "response_body_not_inspected", host=_host(target_url),
+                            method=request_method, status=status,
+                            reason="aiohttp_streaming_response_preserved", adapter="aiohttp",
+                        )
+                    return response
+
+                classification_reason = getattr(
+                    _LOCAL, "classification_reason", "unknown"
+                )
+                _diagnostic(
+                    "challenge_detected", host=_host(target_url),
+                    method=request_method, status=status,
+                    reason=classification_reason, adapter="aiohttp",
+                )
+
+                def run_handoff():
+                    _LOCAL.classification_reason = classification_reason
+                    return _approved_browser_handoff(target_url, decision, status)
+
+                handoff = await asyncio.to_thread(run_handoff)
+                if not handoff or not handoff.get("approved"):
+                    return response
+
+                try:
+                    response.release()
+                except Exception:
+                    try:
+                        response.close()
+                    except Exception:
+                        pass
+
+                _diagnostic(
+                    "request_retry_started", host=_host(target_url),
+                    method=request_method, adapter="aiohttp",
+                )
+                try:
+                    retried = await original_request(
+                        session, method, str_or_url, **kwargs
+                    )
+                    _diagnostic(
+                        "request_retry_completed",
+                        host=_host(str(getattr(retried, "url", "") or "")),
+                        method=request_method,
+                        retry_status=getattr(retried, "status", 0),
+                        adapter="aiohttp",
+                    )
+                    return retried
+                except Exception as retry_error:
+                    _diagnostic(
+                        "request_retry_failed", host=_host(target_url),
+                        method=request_method,
+                        reason=retry_error.__class__.__name__, adapter="aiohttp",
+                    )
+                    raise
+
+            monitored_request._droidpy_crawler_wrapped = True
+            session_type._request = monitored_request
+        installed_any = True
+
+    return installed_any
 
 def install():
     global _INSTALLED

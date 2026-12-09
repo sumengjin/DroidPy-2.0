@@ -1399,6 +1399,85 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             monitor._LOCAL.inside = False
 
 
+    def test_aiohttp_header_challenge_handoff_retries_safe_request_without_consuming_body(self):
+        class FakeClientRequest:
+            def __init__(self, url, headers=None):
+                self.url = url
+                self.headers = dict(headers or {})
+            async def send(self, conn):
+                return dict(self.headers)
+
+        class FakeResponse:
+            def __init__(self, status):
+                self.status = status
+                self.url = "https://aiohttp-handoff.example.test/data"
+                self.headers = {"cf-mitigated": "challenge", "Content-Type": "text/html"}
+                self.history = []
+                self.released = False
+            @property
+            def content(self):
+                raise AssertionError("aiohttp monitor must not consume streaming response content")
+            def release(self):
+                self.released = True
+            def close(self):
+                self.released = True
+
+        class FakeClientSession:
+            def __init__(self):
+                self.calls = []
+                self.responses = []
+            async def _request(self, method, url, **kwargs):
+                self.calls.append((method, url, kwargs))
+                result = FakeResponse(403 if len(self.calls) == 1 else 200)
+                self.responses.append(result)
+                return result
+
+        fake_aiohttp = SimpleNamespace(
+            ClientRequest=FakeClientRequest,
+            ClientSession=FakeClientSession,
+        )
+        loop_thread = []
+        handoff_threads = []
+
+        def approved_handoff(*args):
+            handoff_threads.append(threading.get_ident())
+            return {"approved": True}
+
+        async def run_case():
+            loop_thread.append(threading.get_ident())
+            with mock.patch.dict("sys.modules", {"aiohttp": fake_aiohttp}), \\
+                 mock.patch.object(
+                     monitor, "_approved_browser_handoff",
+                     side_effect=approved_handoff,
+                 ) as handoff:
+                self.assertTrue(monitor._install_aiohttp())
+                session = FakeClientSession()
+                result = await session._request(
+                    "GET", "https://aiohttp-handoff.example.test/data"
+                )
+                self.assertEqual(result.status, 200)
+                self.assertEqual(len(session.calls), 2)
+                self.assertTrue(session.responses[0].released)
+                handoff.assert_called_once()
+                self.assertNotEqual(handoff_threads[0], loop_thread[0])
+
+                post_session = FakeClientSession()
+                post_result = await post_session._request(
+                    "POST", "https://aiohttp-handoff.example.test/submit",
+                    data=b"payload",
+                )
+                self.assertEqual(post_result.status, 403)
+                self.assertEqual(len(post_session.calls), 1)
+                self.assertEqual(handoff.call_count, 1)
+
+        try:
+            monitor._PAUSE_EVENT.set()
+            asyncio.run(run_case())
+        finally:
+            monitor._PAUSE_EVENT.set()
+            monitor._LOCAL.inside = False
+
+
 
 
 if __name__ == "__main__":
