@@ -1307,14 +1307,13 @@ def _install_scrapy_twisted():
         from types import SimpleNamespace
         from urllib.parse import urljoin
         from scrapy.core.downloader.handlers.http11 import _ScrapyAgent
+        from scrapy.downloadermiddlewares.cookies import CookiesMiddleware
     except Exception:
         return False
 
     original_download_request = getattr(_ScrapyAgent, "download_request", None)
-    if original_download_request is None or getattr(
-        original_download_request, "_droidpy_crawler_wrapped", False
-    ):
-        return original_download_request is not None
+    if original_download_request is None:
+        return False
 
     def header_text(value):
         if isinstance(value, bytes):
@@ -1349,6 +1348,27 @@ def _install_scrapy_twisted():
             return scheme, host, port
         except Exception:
             return None
+
+    original_cookies_process = getattr(CookiesMiddleware, "process_request", None)
+    if original_cookies_process is not None and not getattr(
+        original_cookies_process, "_droidpy_script_cookie_capture", False
+    ):
+        def capture_script_cookie(middleware, request, spider=None):
+            if not request.meta.get("dont_merge_cookies", False):
+                if "_droidpy_script_cookie" not in request.meta:
+                    request.meta["_droidpy_script_cookie"] = header_text(
+                        request.headers.get("Cookie", "")
+                    )
+                    request.meta["_droidpy_script_cookie_origin"] = request_origin(
+                        request.url
+                    )
+                # CookiesMiddleware removes and rebuilds Cookie on every hop.
+                # Its jar cookies must not be mistaken for our previous injection.
+                request.meta["_droidpy_browser_cookie_names"] = []
+            return original_cookies_process(middleware, request, spider)
+
+        capture_script_cookie._droidpy_script_cookie_capture = True
+        CookiesMiddleware.process_request = capture_script_cookie
 
     def prepare_request(request):
         outgoing = request.replace(meta=dict(request.meta))
@@ -1392,6 +1412,9 @@ def _install_scrapy_twisted():
         if user_agent:
             outgoing.headers["User-Agent"] = str(user_agent)
         return outgoing
+
+    if getattr(original_download_request, "_droidpy_crawler_wrapped", False):
+        return True
 
     def monitored_download_request(agent, request):
         if getattr(_LOCAL, "inside", False):
