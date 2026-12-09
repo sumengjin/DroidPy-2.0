@@ -119,6 +119,7 @@ import org.droidpy.next.ui.settings.NativeLogManagerScreen
 import org.droidpy.next.ui.settings.NativeUpdaterScreen
 import org.droidpy.next.ui.settings.NativeUpdaterDownloadState
 import org.droidpy.next.ui.browser.NativeCrawlerBrowserScreen
+import org.droidpy.next.ui.settings.NativeCrawlerSessionManagerScreen
 import org.droidpy.next.data.session.CrawlerSessionStore
 import org.droidpy.next.ui.examples.NativeExamplesScreen
 import org.droidpy.next.ui.examples.BookOpenMark
@@ -1972,6 +1973,10 @@ private fun WorkspaceFoundation(
                 showDiagnostics = org.droidpy.next.BuildConfig.FLAVOR == "beta",
                 modifier = Modifier.fillMaxSize()
             )
+            "crawlerSessions" -> NativeCrawlerSessionManagerScreen(
+                onClose = { settingsTool = null },
+                modifier = Modifier.fillMaxSize()
+            )
             "logs" -> NativeLogManagerScreen(
                 runtimeGateway = termuxRuntimeManager.gateway,
                 onClose = { settingsTool = null },
@@ -2106,6 +2111,7 @@ private fun WorkspaceFoundation(
                 }
             },
             onOpenLogs = { settingsTool = "logs" },
+            onCrawlerSessions = { settingsTool = "crawlerSessions" },
             onOpenAbout = { settingsTool = "about" },
             onClose = { settingsTool = null; showSettings = false },
             onCategoryChange = { settingsInitialCategory = it },

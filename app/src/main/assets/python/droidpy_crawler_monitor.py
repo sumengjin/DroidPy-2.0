@@ -21,6 +21,7 @@ _LOCAL = threading.local()
 _SESSION_LOCK = threading.RLock()
 _BROWSER_SESSIONS = {}
 _SESSION_LOAD_ATTEMPTED = set()
+_SESSION_LOAD_REVISIONS = {}
 _INTERVENTION_LOCK = threading.Lock()
 _PAUSE_EVENT = threading.Event()
 _PAUSE_EVENT.set()
@@ -191,6 +192,11 @@ def _browser_state(host):
             _SESSION_LOAD_ATTEMPTED.discard(host)
         return None
     with _SESSION_LOCK:
+        previous_revision = _SESSION_LOAD_REVISIONS.get(host)
+        if native_revision is not None and previous_revision != native_revision:
+            _BROWSER_SESSIONS.pop(host, None)
+            _SESSION_LOAD_ATTEMPTED.discard(host)
+            _SESSION_LOAD_REVISIONS[host] = native_revision
         state = _BROWSER_SESSIONS.get(host)
         if state and (native_revision is None or state.get("native_revision") == native_revision):
             return state
@@ -226,8 +232,11 @@ def _publish_browser_session(session_data, fallback_url):
     local_storage = session_data.get("local_storage") or {}
     session_storage = session_data.get("session_storage") or {}
     cookie_header = str(session_data.get("cookie_header") or "")
+    revision = _fetch_session_revision(host) if _BRIDGE and _TOKEN else None
     with _SESSION_LOCK:
         _SESSION_LOAD_ATTEMPTED.add(host)
+        if revision is not None:
+            _SESSION_LOAD_REVISIONS[host] = revision
         _BROWSER_SESSIONS[host] = {
             "cookies": dict(cookies) if isinstance(cookies, dict) else {},
             "cookie_header": cookie_header,
@@ -236,7 +245,7 @@ def _publish_browser_session(session_data, fallback_url):
             "local_storage": dict(local_storage) if isinstance(local_storage, dict) else {},
             "session_storage": dict(session_storage) if isinstance(session_storage, dict) else {},
             "updated_at": time.monotonic(),
-            "native_revision": _fetch_session_revision(host) if _BRIDGE and _TOKEN else None,
+            "native_revision": revision,
         }
     count = (sum(1 for part in cookie_header.split(";") if "=" in part)
              if cookie_header else len(cookies) if isinstance(cookies, dict) else 0)
@@ -318,10 +327,7 @@ def browser_session(url):
     host = _host(url)
     if not host:
         return {}
-    with _SESSION_LOCK:
-        state = _BROWSER_SESSIONS.get(host)
-    if not state:
-        state = _browser_state(host)
+    state = _browser_state(host)
     if not state:
         return {}
     return {
@@ -341,20 +347,42 @@ def browser_storage(url, area="local"):
     return browser_session(url).get(area + "_storage", {})
 
 
+def _clear_injected_requests_cookies(session, host):
+    """Remove only cookies this monitor previously injected for this host."""
+    tracked = getattr(session, "_droidpy_browser_cookie_keys", {})
+    keys = tracked.pop(host, set()) if isinstance(tracked, dict) else set()
+    for domain, path, name in keys:
+        try:
+            session.cookies.clear(domain=domain, path=path, name=name)
+        except Exception:
+            pass
+
+
 def _apply_browser_state(session, request, create_cookie):
     host = _host(getattr(request, "url", ""))
     if not host:
         return
+    _clear_injected_requests_cookies(session, host)
     state = _browser_state(host)
     if not state:
         return
+    tracked = getattr(session, "_droidpy_browser_cookie_keys", None)
+    if not isinstance(tracked, dict):
+        tracked = {}
+        try:
+            setattr(session, "_droidpy_browser_cookie_keys", tracked)
+        except Exception:
+            tracked = {}
+    injected = set()
     for name, value in state.get("cookies", {}).items():
         try:
-            session.cookies.set_cookie(
-                create_cookie(name=str(name), value=str(value), domain=host, path="/")
-            )
+            cookie = create_cookie(name=str(name), value=str(value), domain=host, path="/")
+            session.cookies.set_cookie(cookie)
+            injected.add((host, "/", str(name)))
         except Exception:
             continue
+    if injected and isinstance(tracked, dict):
+        tracked[host] = injected
     user_agent = state.get("user_agent")
     if user_agent:
         session.headers["User-Agent"] = str(user_agent)

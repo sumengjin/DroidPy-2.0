@@ -238,7 +238,8 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             monitor._BRIDGE = "http://127.0.0.1:8767"
             monitor._TOKEN = "run-token"
             monitor._LOCAL.inside = False
-            with mock.patch.object(monitor.urllib.request, "urlopen", return_value=FakeResponse()) as urlopen:
+            with mock.patch.object(monitor, "_fetch_session_revision", return_value=0), \
+                 mock.patch.object(monitor.urllib.request, "urlopen", return_value=FakeResponse()) as urlopen:
                 state = monitor._browser_state(host)
             self.assertEqual(state["cookie_header"], "sid=restored; csrf=kept")
             self.assertEqual(state["user_agent"], "Persisted Browser UA")
@@ -604,6 +605,79 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             monitor._BROWSER_SESSIONS.pop("example.test", None)
             monitor._PAUSE_EVENT.set()
             monitor._LOCAL.inside = False
+
+
+    def test_browser_session_helper_checks_native_revision_before_returning_cache(self):
+        host = "example.test"
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        monitor._BROWSER_SESSIONS[host] = {"cookies": {"sid": "stale"}, "native_revision": 1}
+        monitor._SESSION_LOAD_REVISIONS[host] = 1
+        try:
+            monitor._BRIDGE = "http://127.0.0.1:8767"
+            monitor._TOKEN = "run-token"
+            with mock.patch.object(monitor, "_fetch_session_revision", return_value=2), \
+                 mock.patch.object(monitor, "_fetch_persisted_browser_session", return_value=None):
+                self.assertEqual(monitor.browser_session("https://example.test/"), {})
+            self.assertNotIn(host, monitor._BROWSER_SESSIONS)
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+            monitor._BROWSER_SESSIONS.pop(host, None)
+            monitor._SESSION_LOAD_ATTEMPTED.discard(host)
+            monitor._SESSION_LOAD_REVISIONS.pop(host, None)
+
+    def test_requests_cookie_cache_is_removed_after_session_clear(self):
+        class CookieJar:
+            def __init__(self):
+                self.values = []
+            def set_cookie(self, cookie):
+                self.values.append(cookie)
+            def clear(self, domain=None, path=None, name=None):
+                self.values = [
+                    item for item in self.values
+                    if not (item.get("domain") == domain and item.get("path") == path
+                            and item.get("name") == name)
+                ]
+
+        class Session:
+            def __init__(self):
+                self.cookies = CookieJar()
+                self.headers = {}
+
+        class Prepared:
+            url = "https://example.test/data"
+            headers = {}
+            def prepare_cookies(self, jar):
+                pass
+
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        host = "example.test"
+        session = Session()
+        monitor._BROWSER_SESSIONS[host] = {
+            "cookies": {"sid": "stale"}, "cookie_header": "sid=stale",
+            "native_revision": 1,
+        }
+        try:
+            monitor._BRIDGE = "http://127.0.0.1:8767"
+            monitor._TOKEN = "run-token"
+            with mock.patch.object(monitor, "_fetch_session_revision", side_effect=[1, 2]), \
+                 mock.patch.object(monitor, "_fetch_persisted_browser_session", return_value=None):
+                monitor._apply_browser_state(session, Prepared(), lambda **kwargs: kwargs)
+                self.assertEqual(len(session.cookies.values), 1)
+                monitor._apply_browser_state(session, Prepared(), lambda **kwargs: kwargs)
+            self.assertEqual(session.cookies.values, [])
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+            monitor._BROWSER_SESSIONS.pop(host, None)
+            monitor._SESSION_LOAD_ATTEMPTED.discard(host)
+            monitor._SESSION_LOAD_REVISIONS.pop(host, None)
+
+    def test_native_revision_endpoint_and_stale_handoff_guard_are_present(self):
+        bridge_source = Path(
+            "app/src/main/java/org/droidpy/next/EmbeddedTermuxBridge.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn('"/crawler/session/revision"', bridge_source)
+        self.assertIn("pending.sessionRevision", bridge_source)
+        self.assertIn("Rejected stale browser Session handoff", bridge_source)
 
 
 if __name__ == "__main__":

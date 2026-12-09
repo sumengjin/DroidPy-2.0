@@ -97,7 +97,7 @@ fun NativeSettingsHub(
                             editorSymbolBar, onEditorSymbolBarChange,
                             onOpenPackageManager,
                             onOpenPythonEnvironment,
-                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenLogs, onOpenAbout,
+                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenLogs, onOpenAbout, onCrawlerSessions,
                             Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp, vertical = 16.dp)
                         )
                     }
@@ -174,7 +174,8 @@ private fun SettingsContent(
     symbolBar: Boolean, onSymbolBar: (Boolean) -> Unit,
     onPackages: () -> Unit, onPython: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
-    onCleanupStorage: () -> Unit, onLogs: () -> Unit, onAbout: () -> Unit, modifier: Modifier = Modifier
+    onCleanupStorage: () -> Unit, onLogs: () -> Unit, onAbout: () -> Unit,
+    onCrawlerSessions: () -> Unit, modifier: Modifier = Modifier
 ) {
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when (category) {
@@ -218,6 +219,8 @@ private fun SettingsContent(
             }
             "Python 執行環境" -> {
                 Action("Python 環境診斷", "檢查 Python、pip 與執行環境狀態", onPython)
+                Action("管理腳本登入 Session", "查看已保存網站、Cookie 數量與保存時間；刪除單一網站或全部腳本登入資料", onCrawlerSessions)
+                Hint("只清除交給 Python 的加密 Session；內嵌瀏覽器網站資料需在爬蟲工作台另外清除。")
             }
             "套件管理" -> {
                 Action("開啟套件管理器", "搜尋、安裝及管理 Python 套件", onPackages)
