@@ -786,27 +786,65 @@ def _install_requests():
     # receives cookies selected for that exact URL.
     adapter_type = requests.adapters.HTTPAdapter
     original_adapter_send = adapter_type.send
+
+    def send_without_urllib3_instrumentation(*args, **kwargs):
+        # Requests already applies URL-scoped cookies at its adapter boundary.
+        # Prevent the lower-level urllib3 hook from treating an injected Cookie
+        # as script-owned and carrying it into the next redirect hop.
+        previous_skip = getattr(_LOCAL, "urllib3_skip", False)
+        _LOCAL.urllib3_skip = True
+        try:
+            return original_adapter_send(*args, **kwargs)
+        finally:
+            _LOCAL.urllib3_skip = previous_skip
+
+    def send_with_script_cookie_context(session, request, kwargs, script_cookie):
+        previous_context = getattr(_LOCAL, "requests_cookie_context", None)
+        _LOCAL.requests_cookie_context = {
+            "script_cookie": str(script_cookie or "")
+        }
+        try:
+            return original_send(session, request, **kwargs)
+        finally:
+            if previous_context is None:
+                try:
+                    delattr(_LOCAL, "requests_cookie_context")
+                except AttributeError:
+                    pass
+            else:
+                _LOCAL.requests_cookie_context = previous_context
+
     if not getattr(original_adapter_send, "_droidpy_cookie_scoped", False):
         def scoped_adapter_send(adapter, request, **kwargs):
             if getattr(_LOCAL, "inside", False):
-                return original_adapter_send(adapter, request, **kwargs)
+                return send_without_urllib3_instrumentation(adapter, request, **kwargs)
             url = str(getattr(request, "url", "") or "")
             host = _host(url)
-            state = _browser_state(host) if host else None
-            if not state:
-                return original_adapter_send(adapter, request, **kwargs)
+            context = getattr(_LOCAL, "requests_cookie_context", None)
+            if context is None:
+                script_cookie = str(getattr(request, "headers", {}).get("Cookie", "") or "")
+            else:
+                script_cookie = str(context.get("script_cookie", "") or "")
             outgoing = request.copy()
-            browser_cookie_header = _fetch_browser_cookie_header(url, state)
-            if browser_cookie_header:
-                merged = _merge_cookie_headers(
-                    outgoing.headers.get("Cookie"), browser_cookie_header
-                )
-                if merged:
-                    outgoing.headers["Cookie"] = merged
-            user_agent = state.get("user_agent")
-            if user_agent:
-                outgoing.headers["User-Agent"] = str(user_agent)
-            return original_adapter_send(adapter, outgoing, **kwargs)
+            # A Requests redirect can copy the previous transport request,
+            # including monitor-injected cookies. Rebuild Cookie from the
+            # original script header before applying this URL's browser state.
+            outgoing.headers.pop("Cookie", None)
+            if script_cookie:
+                outgoing.headers["Cookie"] = script_cookie
+            state = _browser_state(host) if host else None
+            if state:
+                browser_cookie_header = _fetch_browser_cookie_header(url, state)
+                if browser_cookie_header:
+                    merged = _merge_cookie_headers(
+                        outgoing.headers.get("Cookie"), browser_cookie_header
+                    )
+                    if merged:
+                        outgoing.headers["Cookie"] = merged
+                user_agent = state.get("user_agent")
+                if user_agent:
+                    outgoing.headers["User-Agent"] = str(user_agent)
+            return send_without_urllib3_instrumentation(adapter, outgoing, **kwargs)
 
         scoped_adapter_send._droidpy_cookie_scoped = True
         adapter_type.send = scoped_adapter_send
@@ -821,9 +859,12 @@ def _install_requests():
         if getattr(_LOCAL, "inside", False):
             return original_send(session, request, **kwargs)
         _PAUSE_EVENT.wait()
+        script_cookie = str(getattr(request, "headers", {}).get("Cookie", "") or "")
         if not getattr(_LOCAL, "inside", False):
             _apply_browser_state(session, request, create_cookie, include_cookies=False)
-        response = original_send(session, request, **kwargs)
+        response = send_with_script_cookie_context(
+            session, request, kwargs, script_cookie
+        )
         if (getattr(_LOCAL, "inside", False)
                 or kwargs.get("allow_redirects", True) is False):
             return response
@@ -877,7 +918,9 @@ def _install_requests():
             response.close()
         except Exception:
             pass
-        return original_send(session, retry, **kwargs)
+        return send_with_script_cookie_context(
+            session, retry, kwargs, script_cookie
+        )
 
     monitored_send._droidpy_crawler_wrapped = True
     session_type.send = monitored_send
@@ -1254,7 +1297,6 @@ def _install_urllib3():
     discarding browser cookies injected for the previous redirect URL.
     """
     try:
-        import copy
         import urllib3
         from urllib3._collections import HTTPHeaderDict
     except Exception:

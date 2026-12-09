@@ -1672,6 +1672,12 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
         manager = urllib3.PoolManager()
         original_enabled = monitor._ENABLED
         original_bridge, original_token = monitor._BRIDGE, monitor._TOKEN
+        original_installed = monitor._INSTALLED
+        original_browser_state = monitor._browser_state
+        original_cookie_lookup = monitor._fetch_browser_cookie_header
+        original_manager_urlopen = urllib3.PoolManager.urlopen
+        original_pool_urlopen = urllib3.HTTPConnectionPool.urlopen
+        original_skip = getattr(monitor._LOCAL, "urllib3_skip", False)
         try:
             monitor._ENABLED = True
             monitor._BRIDGE = "http://127.0.0.1"
@@ -1702,7 +1708,109 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
             server.server_close()
             monitor._ENABLED = original_enabled
             monitor._BRIDGE, monitor._TOKEN = original_bridge, original_token
-            monitor._INSTALLED = False
+            monitor._browser_state = original_browser_state
+            monitor._fetch_browser_cookie_header = original_cookie_lookup
+            urllib3.PoolManager.urlopen = original_manager_urlopen
+            urllib3.HTTPConnectionPool.urlopen = original_pool_urlopen
+            monitor._INSTALLED = original_installed
+            monitor._LOCAL.urllib3_skip = original_skip
+            try:
+                delattr(monitor._LOCAL, "urllib3_cookie_context")
+            except AttributeError:
+                pass
+
+
+    def test_requests_redirect_uses_one_cookie_scope_per_hop_with_urllib3_enabled(self):
+        import requests
+        import urllib3
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        seen = []
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Cookie", ""),
+                             self.headers.get("User-Agent", "")))
+                if self.path == "/private/start":
+                    self.send_response(302)
+                    self.send_header("Location", "/public/data")
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"ok")
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        original_enabled = monitor._ENABLED
+        original_bridge, original_token = monitor._BRIDGE, monitor._TOKEN
+        original_installed = monitor._INSTALLED
+        original_browser_state = monitor._browser_state
+        original_cookie_lookup = monitor._fetch_browser_cookie_header
+        original_adapter_send = requests.adapters.HTTPAdapter.send
+        original_session_send = requests.sessions.Session.send
+        original_manager_urlopen = urllib3.PoolManager.urlopen
+        original_pool_urlopen = urllib3.HTTPConnectionPool.urlopen
+        original_skip = getattr(monitor._LOCAL, "urllib3_skip", False)
+        lookup_urls = []
+        try:
+            monitor._ENABLED = True
+            monitor._BRIDGE = ""
+            monitor._TOKEN = ""
+            monitor._browser_state = lambda host: (
+                {"user_agent": "DroidPy-Requests-Test"} if host == "127.0.0.1" else None
+            )
+            def cookie_for_url(url, state):
+                lookup_urls.append(url)
+                return (
+                    "private_only=1" if monitor.urlsplit(url).path == "/private/start"
+                    else "public_only=1" if monitor.urlsplit(url).path == "/public/data"
+                    else ""
+                )
+            monitor._fetch_browser_cookie_header = cookie_for_url
+
+            self.assertTrue(monitor._install_requests())
+            self.assertTrue(monitor._install_urllib3())
+            with requests.Session() as session:
+                response = session.get(
+                    "http://127.0.0.1:%d/private/start" % server.server_port,
+                    headers={"Cookie": "script_cookie=keep"},
+                    allow_redirects=True,
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.text, "ok")
+
+            self.assertEqual([monitor.urlsplit(url).path for url in lookup_urls],
+                             ["/private/start", "/public/data"])
+            self.assertEqual(len(seen), 2)
+            self.assertIn("script_cookie=keep", seen[0][1])
+            self.assertIn("private_only=1", seen[0][1])
+            self.assertNotIn("public_only=1", seen[0][1])
+            self.assertIn("script_cookie=keep", seen[1][1])
+            self.assertIn("public_only=1", seen[1][1])
+            self.assertNotIn("private_only=1", seen[1][1])
+            self.assertTrue(all("DroidPy-Requests-Test" in item[2] for item in seen))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+            monitor._ENABLED = original_enabled
+            monitor._BRIDGE, monitor._TOKEN = original_bridge, original_token
+            monitor._browser_state = original_browser_state
+            monitor._fetch_browser_cookie_header = original_cookie_lookup
+            requests.adapters.HTTPAdapter.send = original_adapter_send
+            requests.sessions.Session.send = original_session_send
+            urllib3.PoolManager.urlopen = original_manager_urlopen
+            urllib3.HTTPConnectionPool.urlopen = original_pool_urlopen
+            monitor._INSTALLED = original_installed
+            monitor._LOCAL.urllib3_skip = original_skip
+            for name in ("urllib3_cookie_context", "requests_cookie_context"):
+                try:
+                    delattr(monitor._LOCAL, name)
+                except AttributeError:
+                    pass
 
 
 if __name__ == "__main__":
