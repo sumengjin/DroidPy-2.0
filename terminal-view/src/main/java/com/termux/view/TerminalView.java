@@ -10,6 +10,7 @@ import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -85,7 +86,20 @@ public final class TerminalView extends View {
     private float mScrollRawDistanceY;
     private float mScrollGestureDistanceY;
     private float mScrollLastTouchY;
+    private float mScrollDownX;
+    private float mScrollDownY;
+    private int mScrollDownPointerCount;
+    private int mScrollTopRowAtDown;
     private int mScrollGestureStartTopRow;
+    private boolean mScrollTouchActive;
+    private long mScrollGestureStartedAtMs;
+    private int mScrollScreenUpdateCount;
+    private int mScrollPtyUpdateCount;
+    private int mScrollExternalOutputUpdateCount;
+    private int mScrollOtherUpdateCount;
+    private long mScrollFirstUpdateAtMs;
+    private long mScrollLastUpdateAtMs;
+    private long mScrollMaxUpdateGapMs;
 
     /** If non-zero, this is the last unicode code point received if that was a combining character. */
     int mCombiningAccent;
@@ -103,7 +117,6 @@ public final class TerminalView extends View {
 
             @Override
             public boolean onUp(MotionEvent event) {
-                logScrollGestureSummary("up");
                 mScrollRemainder = 0.0f;
                 if (mEmulator != null && mEmulator.isMouseTrackingActive() && !event.isFromSource(InputDevice.SOURCE_MOUSE) && !isSelectingText() && !scrolledWithFinger) {
                     // Quick event processing when mouse tracking is active - do not wait for check of double tapping
@@ -152,6 +165,9 @@ public final class TerminalView extends View {
                     mScrollRemainder = TerminalScrollMotionPolicy.dragRemainderFromFingerDistance(
                         distanceY, mScrollRemainder, lineSpacing, deltaRows
                     );
+                    final int topRowBefore = mTopRow;
+                    mScrollAppliedRows += deltaRows;
+                    doScroll(e, deltaRows);
                     if (!scrollDragLogged) {
                         scrollDragLogged = true;
                         final int distanceBucket = Math.round(Math.abs(distanceY) / 24.0f) * 24;
@@ -162,10 +178,10 @@ public final class TerminalView extends View {
                                 + " distanceBucketPx=" + distanceBucket
                                 + " rows=" + deltaRows
                                 + " lineHeightBucketPx=" + lineHeightBucket
+                                + " topRowBefore=" + topRowBefore
+                                + " topRowAfter=" + mTopRow
                         );
                     }
-                    mScrollAppliedRows += deltaRows;
-                    doScroll(e, deltaRows);
                 }
                 return true;
             }
@@ -182,7 +198,10 @@ public final class TerminalView extends View {
             public boolean onFling(final MotionEvent e2, float velocityX, float velocityY) {
                 if (mEmulator == null) return true;
                 // Do not start scrolling until last fling has been taken care of:
-                if (!mScroller.isFinished()) return true;
+                if (!mScroller.isFinished()) {
+                    mClient.logInfo(LOG_TAG, "scroll_fling_skipped reason=previous_fling_active topRow=" + mTopRow);
+                    return true;
+                }
 
                 final boolean mouseTrackingAtStartOfFling = mEmulator.isMouseTrackingActive();
                 // Full velocity keeps a quick swipe from collapsing into a one-row nudge.
@@ -195,6 +214,9 @@ public final class TerminalView extends View {
                 final int flingVelocityY = TerminalScrollMotionPolicy.flingVelocityY(
                     velocityY, SCALE, mouseTrackingAtStartOfFling
                 );
+                final long flingStartedAtMs = SystemClock.elapsedRealtime();
+                final int flingStartTopRow = mTopRow;
+                final int[] flingFrameCount = new int[]{0};
                 mClient.logInfo(
                     LOG_TAG,
                     "scroll_fling_started mode=" + (mouseTrackingAtStartOfFling ? "mouse" : "scrollback")
@@ -217,6 +239,7 @@ public final class TerminalView extends View {
                     public void run() {
                         if (mouseTrackingAtStartOfFling != mEmulator.isMouseTrackingActive()) {
                             mScroller.abortAnimation();
+                            mClient.logInfo(LOG_TAG, "scroll_fling_cancelled reason=mouse_tracking_changed frames=" + flingFrameCount[0]);
                             return;
                         }
                         if (mScroller.isFinished()) return;
@@ -224,8 +247,19 @@ public final class TerminalView extends View {
                         int newY = mScroller.getCurrY();
                         int diff = mouseTrackingAtStartOfFling ? (newY - mLastY) : (newY - mTopRow);
                         doScroll(e2, diff);
+                        flingFrameCount[0]++;
                         mLastY = newY;
-                        if (more) post(this);
+                        if (more) {
+                            post(this);
+                        } else {
+                            mClient.logInfo(
+                                LOG_TAG,
+                                "scroll_fling_finished frames=" + flingFrameCount[0]
+                                    + " durationMs=" + (SystemClock.elapsedRealtime() - flingStartedAtMs)
+                                    + " topRowStart=" + flingStartTopRow
+                                    + " topRowEnd=" + mTopRow
+                            );
+                        }
                     }
                 });
 
@@ -238,12 +272,22 @@ public final class TerminalView extends View {
                 // Otherwise onFling() may reject the new gesture while the old Scroller
                 // is still marked active, leaving only the one-row drag movement.
                 scrollDragLogged = false;
+                mScrollTouchActive = true;
+                mScrollGestureStartedAtMs = SystemClock.elapsedRealtime();
+                mScrollTopRowAtDown = mTopRow;
                 mScrollGestureStartTopRow = mTopRow;
                 mScrollRawMoveCount = 0;
                 mScrollGestureEventCount = 0;
                 mScrollAppliedRows = 0;
                 mScrollRawDistanceY = 0f;
                 mScrollGestureDistanceY = 0f;
+                mScrollScreenUpdateCount = 0;
+                mScrollPtyUpdateCount = 0;
+                mScrollExternalOutputUpdateCount = 0;
+                mScrollOtherUpdateCount = 0;
+                mScrollFirstUpdateAtMs = 0L;
+                mScrollLastUpdateAtMs = 0L;
+                mScrollMaxUpdateGapMs = 0L;
                 if (!mScroller.isFinished()) {
                     mScroller.forceFinished(true);
                     mClient.logInfo(LOG_TAG, "scroll_fling_cancelled reason=new_touch");
@@ -468,7 +512,25 @@ public final class TerminalView extends View {
     }
 
     public void onScreenUpdated() {
+        onScreenUpdated("unspecified");
+    }
+
+    /** Update the viewport and count refreshes overlapping an active touch gesture. */
+    public void onScreenUpdated(String source) {
         if (mEmulator == null) return;
+
+        if (mScrollTouchActive) {
+            final long nowMs = SystemClock.elapsedRealtime();
+            mScrollScreenUpdateCount++;
+            if ("pty_callback".equals(source)) mScrollPtyUpdateCount++;
+            else if ("external_output_sync".equals(source)) mScrollExternalOutputUpdateCount++;
+            else mScrollOtherUpdateCount++;
+            if (mScrollFirstUpdateAtMs == 0L) mScrollFirstUpdateAtMs = nowMs;
+            if (mScrollLastUpdateAtMs > 0L) {
+                mScrollMaxUpdateGapMs = Math.max(mScrollMaxUpdateGapMs, nowMs - mScrollLastUpdateAtMs);
+            }
+            mScrollLastUpdateAtMs = nowMs;
+        }
 
         int rowsInHistory = mEmulator.getScreen().getActiveTranscriptRows();
         if (mTopRow < -rowsInHistory) mTopRow = -rowsInHistory;
@@ -602,7 +664,28 @@ public final class TerminalView extends View {
         final int action = event.getAction();
         if (action == MotionEvent.ACTION_DOWN) {
             mScrollLastTouchY = event.getY();
+            mScrollDownX = event.getX();
+            mScrollDownY = event.getY();
+            mScrollDownPointerCount = event.getPointerCount();
         } else if (action == MotionEvent.ACTION_MOVE) {
+            if (mScrollRawMoveCount == 0 && mClient != null) {
+                mClient.logInfo(
+                    LOG_TAG,
+                    "scroll_touch_down viewWidthPx=" + getWidth()
+                        + " viewHeightPx=" + getHeight()
+                        + " downXBucketPx=" + (Math.round(mScrollDownX / 48.0f) * 48)
+                        + " downYBucketPx=" + (Math.round(mScrollDownY / 48.0f) * 48)
+                        + " pointerCount=" + mScrollDownPointerCount
+                        + " topRow=" + mScrollTopRowAtDown
+                );
+                mClient.logInfo(
+                    LOG_TAG,
+                    "scroll_touch_move_received pointerCount=" + event.getPointerCount()
+                        + " touchSlopPx=" + ViewConfiguration.get(getContext()).getScaledTouchSlop()
+                        + " topRow=" + mTopRow
+                        + " historyRows=" + mEmulator.getScreen().getActiveTranscriptRows()
+                );
+            }
             mScrollRawMoveCount++;
             mScrollRawDistanceY += mScrollLastTouchY - event.getY();
             mScrollLastTouchY = event.getY();
@@ -611,6 +694,9 @@ public final class TerminalView extends View {
         if (isSelectingText()) {
             updateFloatingToolbarVisibility(event);
             mGestureRecognizer.onTouchEvent(event);
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                mScrollTouchActive = false;
+            }
             return true;
         } else if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
             if (event.isButtonPressed(MotionEvent.BUTTON_SECONDARY)) {
@@ -639,17 +725,28 @@ public final class TerminalView extends View {
         mGestureRecognizer.onTouchEvent(event);
         if (action == MotionEvent.ACTION_CANCEL) {
             logScrollGestureSummary("cancel");
+            mScrollTouchActive = false;
             mScrollRemainder = 0f;
+        } else if (action == MotionEvent.ACTION_UP) {
+            logScrollGestureSummary("up");
+            mScrollTouchActive = false;
         }
         return true;
     }
 
     private void logScrollGestureSummary(String reason) {
-        if (mScrollRawMoveCount == 0 && mScrollGestureEventCount == 0) return;
+        if (mScrollRawMoveCount == 0 && mScrollGestureEventCount == 0 && !"cancel".equals(reason)) return;
         if (mClient != null) {
+            final long gestureDurationMs = Math.max(0L, SystemClock.elapsedRealtime() - mScrollGestureStartedAtMs);
+            final long updateSpanMs = mScrollFirstUpdateAtMs == 0L ? 0L : mScrollLastUpdateAtMs - mScrollFirstUpdateAtMs;
             mClient.logInfo(
                 LOG_TAG,
-                "scroll_gesture_end reason=" + reason
+                "scroll_touch_end action=" + reason
+                    + " durationMs=" + gestureDurationMs
+                    + " downXBucketPx=" + (Math.round(mScrollDownX / 48.0f) * 48)
+                    + " downYBucketPx=" + (Math.round(mScrollDownY / 48.0f) * 48)
+                    + " viewWidthPx=" + getWidth()
+                    + " viewHeightPx=" + getHeight()
                     + " rawMoves=" + mScrollRawMoveCount
                     + " rawDistanceBucketPx=" + (Math.round(Math.abs(mScrollRawDistanceY) / 24.0f) * 24)
                     + " onScrollCalls=" + mScrollGestureEventCount
@@ -657,6 +754,12 @@ public final class TerminalView extends View {
                     + " rowsApplied=" + mScrollAppliedRows
                     + " topRowStart=" + mScrollGestureStartTopRow
                     + " topRowEnd=" + mTopRow
+                    + " screenUpdates=" + mScrollScreenUpdateCount
+                    + " ptyUpdates=" + mScrollPtyUpdateCount
+                    + " externalOutputUpdates=" + mScrollExternalOutputUpdateCount
+                    + " otherUpdates=" + mScrollOtherUpdateCount
+                    + " updateSpanMs=" + updateSpanMs
+                    + " maxUpdateGapMs=" + mScrollMaxUpdateGapMs
             );
         }
     }

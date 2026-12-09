@@ -739,7 +739,7 @@ fun NativeTerminalScreen(
             override fun onTextChanged(changedSession: TerminalSession) {
                 // Refresh native VT rendering and cursor state after PTY output.
                 enforceTransparentTerminalBackground(changedSession)
-                terminalViewRef.value?.onScreenUpdated()
+                terminalViewRef.value?.onScreenUpdated("pty_callback")
             }
             override fun onTitleChanged(changedSession: TerminalSession) {
                 val terminalTitle = changedSession.getTitle().orEmpty()
@@ -815,7 +815,7 @@ fun NativeTerminalScreen(
         }
     }
 
-    val viewClient = remember(context) {
+    val viewClient = remember(context, terminalHost) {
         object : TerminalViewClient {
             override fun onScale(scale: Float): Float = scale.coerceIn(0.65f, 2.5f)
             // Keep Termux's native single-tap callback as the sole IME request path.
@@ -878,7 +878,11 @@ fun NativeTerminalScreen(
             }
             override fun logError(tag: String, message: String) {}
             override fun logWarn(tag: String, message: String) {}
-            override fun logInfo(tag: String, message: String) {}
+            override fun logInfo(tag: String, message: String) {
+                if (TerminalScrollDiagnosticPolicy.shouldForward(tag, message)) {
+                    terminalHost.logDiagnostic("TerminalScroll", message)
+                }
+            }
             override fun logDebug(tag: String, message: String) {}
             override fun logVerbose(tag: String, message: String) {}
             override fun logStackTraceWithMessage(tag: String, message: String, e: Exception) {}
@@ -1439,7 +1443,7 @@ fun NativeTerminalScreen(
                     }
                     val bytes = terminalSafeOutput.toByteArray(Charsets.UTF_8)
                     emulator.append(bytes, bytes.size)
-                    terminalViewRef.value?.onScreenUpdated()
+                    terminalViewRef.value?.onScreenUpdated("external_output_sync")
                 }
                 terminalHost.updateExternalOutputCursor(activeSession, externalOutput)
             }
