@@ -1646,6 +1646,136 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
 
 
 
+class ScrapyCrawlerAdapterTests(unittest.TestCase):
+    def test_scrapy_219_reactorless_aiohttp_handler_scopes_browser_cookies(self):
+        import scrapy
+        import aiohttp
+        from scrapy.crawler import AsyncCrawlerRunner
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        self.assertTrue(scrapy.__version__.startswith("2.19."))
+
+        seen = []
+        lookup_paths = []
+        lookup_threads = []
+        loop_threads = []
+        results = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((
+                    self.path,
+                    self.headers.get("Cookie", ""),
+                    self.headers.get("User-Agent", ""),
+                ))
+                if self.path == "/private/start":
+                    self.send_response(302)
+                    self.send_header("Location", "/public/data")
+                    self.end_headers()
+                    return
+                body = b"scrapy redirect completed"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+        base = "http://127.0.0.1:%d" % server.server_port
+
+        original_request = aiohttp.ClientSession._request
+        original_send = aiohttp.ClientRequest.send
+        original_browser_state = monitor._browser_state
+        original_cookie_lookup = monitor._fetch_browser_cookie_header
+        original_diagnostic = monitor._diagnostic
+
+        def browser_state(host):
+            return {"user_agent": "DroidPy Scrapy WebView UA"} if host == "127.0.0.1" else None
+
+        def cookie_for_url(url, _state=None):
+            lookup_threads.append(threading.get_ident())
+            path = monitor.urlsplit(url).path
+            lookup_paths.append(path)
+            if path.startswith("/private/"):
+                return "private_sid=private"
+            if path.startswith("/public/"):
+                return "public_sid=public"
+            return ""
+
+        async def run_case():
+            loop_threads.append(threading.get_ident())
+
+            class CookieScopeSpider(scrapy.Spider):
+                name = "droidpy_cookie_scope"
+                async def start(self):
+                    yield scrapy.Request(
+                        base + "/private/start",
+                        headers={"Cookie": "script=keep"},
+                    )
+                def parse(self, response):
+                    results.append(response.text)
+
+            settings = {
+                "TWISTED_REACTOR_ENABLED": False,
+                "LOG_ENABLED": False,
+                "ROBOTSTXT_OBEY": False,
+                "TELNETCONSOLE_ENABLED": False,
+                "CONCURRENT_REQUESTS": 1,
+                "DOWNLOAD_TIMEOUT": 10,
+                "DOWNLOAD_HANDLERS": {
+                    "http": "scrapy.core.downloader.handlers._aiohttp.AiohttpDownloadHandler",
+                    "https": "scrapy.core.downloader.handlers._aiohttp.AiohttpDownloadHandler",
+                },
+            }
+            runner = AsyncCrawlerRunner(settings=settings)
+            await runner.crawl(CookieScopeSpider)
+
+        try:
+            monitor._PAUSE_EVENT.set()
+            monitor._browser_state = browser_state
+            monitor._fetch_browser_cookie_header = cookie_for_url
+            monitor._diagnostic = lambda *args, **kwargs: None
+            self.assertTrue(monitor._install_aiohttp())
+            asyncio.run(run_case())
+
+            self.assertEqual(results, ["scrapy redirect completed"])
+            self.assertEqual(len(seen), 2)
+            self.assertEqual(lookup_paths, ["/private/start", "/public/data"])
+
+            private = next(item for item in seen if item[0] == "/private/start")
+            public = next(item for item in seen if item[0] == "/public/data")
+            self.assertIn("script=keep", private[1])
+            self.assertIn("private_sid=private", private[1])
+            self.assertNotIn("public_sid=public", private[1])
+            self.assertIn("script=keep", public[1])
+            self.assertIn("public_sid=public", public[1])
+            self.assertNotIn("private_sid=private", public[1])
+            self.assertIn("DroidPy Scrapy WebView UA", private[2])
+            self.assertIn("DroidPy Scrapy WebView UA", public[2])
+            self.assertTrue(lookup_threads)
+            self.assertTrue(all(
+                thread_id != loop_threads[0] for thread_id in lookup_threads
+            ), "Scrapy aiohttp cookie lookups must not block the event loop")
+        finally:
+            server.shutdown()
+            server.server_close()
+            server_thread.join(timeout=2)
+            monitor._browser_state = original_browser_state
+            monitor._fetch_browser_cookie_header = original_cookie_lookup
+            monitor._diagnostic = original_diagnostic
+            if getattr(aiohttp.ClientSession._request, "_droidpy_crawler_wrapped", False):
+                aiohttp.ClientSession._request = original_request
+            if getattr(aiohttp.ClientRequest.send, "_droidpy_cookie_scoped", False):
+                aiohttp.ClientRequest.send = original_send
+            monitor._PAUSE_EVENT.set()
+            monitor._LOCAL.inside = False
+
+
 class Urllib3CrawlerAdapterTests(unittest.TestCase):
     def test_pool_manager_redirect_rescopes_browser_cookie_for_each_path(self):
         import urllib3
