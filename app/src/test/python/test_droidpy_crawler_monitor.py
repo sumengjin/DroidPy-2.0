@@ -1715,7 +1715,7 @@ class ScrapyCrawlerAdapterTests(unittest.TestCase):
                 async def start(self):
                     yield scrapy.Request(
                         base + "/private/start",
-                        cookies={"script": "keep"},
+                        cookies=[{"name": "script", "value": "keep", "path": "/"}],
                     )
                 def parse(self, response):
                     results.append(response.text)
