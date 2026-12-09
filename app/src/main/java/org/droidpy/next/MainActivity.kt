@@ -1024,6 +1024,7 @@ private fun WorkspaceFoundation(
     var isRunRequestPending by remember { mutableStateOf(false) }
     var isWaitingForRuntimeRun by remember { mutableStateOf(false) }
     var queuedRunAtElapsedMs by remember { mutableStateOf<Long?>(null) }
+    var activeRunRequestStartedAtElapsedMs by remember { mutableStateOf<Long?>(null) }
     var isInitializingPython by remember { mutableStateOf(false) }
     var isRunStopRequested by remember { mutableStateOf(false) }
     var pythonHealthRefreshKey by remember { mutableStateOf(0) }
@@ -1051,34 +1052,63 @@ private fun WorkspaceFoundation(
     // Every run is a single queued operation: save the exact draft, verify the
     // runtime, initialize if needed, then continue with this same saved snapshot.
     val onRunOrStopScript: () -> Unit = {
-        if (isRunning) {
+        if (isRunRequestPending && !isRunning) {
             isRunStopRequested = true
-            saveScope.launch {
-                try {
-                    termuxRuntimeManager.gateway.post("/stop")
-                    terminal += "\nDroidPy 已送出停止要求。\n"
-                } catch (error: Exception) {
-                    terminal += "\nDroidPy 停止失敗：${error.message}\n"
+            if (isWaitingForRuntimeRun) {
+                isWaitingForRuntimeRun = false
+                queuedRunAtElapsedMs = null
+                isRunRequestPending = false
+                isRunStopRequested = false
+                activeRunRequestStartedAtElapsedMs = null
+                terminal += "\\nDroidPy 已取消等待中的執行要求。\\n"
+                termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic(
+                    "RunAction", "request_cancelled phase=startup_wait"
+                )
+            } else {
+                terminal += "\\nDroidPy 正在取消執行要求…\\n"
+                termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic(
+                    "RunAction", "request_cancelled phase=preflight"
+                )
+            }
+        } else if (isRunning) {
+            if (!isRunStopRequested) {
+                isRunStopRequested = true
+                termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic(
+                    "RunAction", "stop_requested phase=execution"
+                )
+                saveScope.launch {
+                    try {
+                        termuxRuntimeManager.gateway.post("/stop")
+                        terminal += "\\nDroidPy 已送出停止要求。\\n"
+                    } catch (error: Exception) {
+                        terminal += "\\nDroidPy 停止失敗：${error.message}\\n"
+                    }
                 }
             }
         } else if (!isRunRequestPending) {
+            val requestStartedAt = SystemClock.elapsedRealtime()
+            activeRunRequestStartedAtElapsedMs = requestStartedAt
+            isRunStopRequested = false
+            isRunRequestPending = true
             val draft = autosaveDraft
+            termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic(
+                "RunAction",
+                "request_accepted runtimeReady=$runtimeReady workspaceReady=${draft != null}"
+            )
             if (draft == null || !runtimeReady) {
                 // Do not discard a valid tap during app startup. Hold exactly one
                 // request until both the workspace snapshot and native runtime exist.
-                isRunRequestPending = true
                 isWaitingForRuntimeRun = true
-                queuedRunAtElapsedMs = SystemClock.elapsedRealtime()
+                queuedRunAtElapsedMs = requestStartedAt
                 runNavigationRequestedAtElapsedMs = queuedRunAtElapsedMs
                 showEditor = false
                 val message = "request_queued runtimeReady=$runtimeReady runtimeStartupComplete=$runtimeStartupComplete workspaceReady=${draft != null} workspaceLoadComplete=$workspaceLoadComplete"
                 Log.i("DroidPyRunQueue", message)
                 terminal += "\nDroidPy 正在等待工作區與 Termux 環境就緒，準備接續執行…\n"
             } else {
-                // Reserve synchronously so rapid taps cannot enqueue duplicate runs.
-                isRunRequestPending = true
-                // Switch immediately; persistence and runtime checks continue asynchronously.
-                runNavigationRequestedAtElapsedMs = SystemClock.elapsedRealtime()
+                // The pending state renders Stop immediately; persistence and runtime
+                // checks continue asynchronously without delaying the first UI response.
+                runNavigationRequestedAtElapsedMs = requestStartedAt
                 showEditor = false
                 saveScope.launch {
                     try {
@@ -1090,6 +1120,14 @@ private fun WorkspaceFoundation(
                             NativeWorkspaceSession.SaveResult.Conflict -> error("檔案版本衝突，草稿已保留；請先處理衝突再執行。")
                             is NativeWorkspaceSession.SaveResult.Failed -> error(saved.reason)
                         }
+                        val draftSavedMs = (SystemClock.elapsedRealtime() - requestStartedAt).coerceAtLeast(0L)
+                        termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic(
+                            "RunAction", "phase=draft_saved elapsedMs=$draftSavedMs"
+                        )
+                        if (isRunStopRequested) {
+                            terminal += "\\nDroidPy 執行要求已取消。\\n"
+                            return@launch
+                        }
                         workspaceState = committed
                         source = committed.draft.content
                         val staged = JSONArray()
@@ -1098,13 +1136,21 @@ private fun WorkspaceFoundation(
                         }
 
                         val health = termuxRuntimeManager.gateway.pythonHealth()
-                        // Initialization is phase one of the existing script run.
-                        // Keep the original Run/Stop state and terminal timer active.
+                        val healthCompletedMs = (SystemClock.elapsedRealtime() - requestStartedAt).coerceAtLeast(0L)
+                        termuxRuntimeManager.terminalHostOrNull()?.logDiagnostic(
+                            "RunAction",
+                            "phase=python_health_complete elapsedMs=$healthCompletedMs hasPython=${health.optBoolean("hasPython")}"
+                        )
+                        if (isRunStopRequested) {
+                            terminal += "\\nDroidPy 執行要求已取消。\\n"
+                            return@launch
+                        }
+                        // The button already shows Stop from request acceptance.
+                        // isRunning now marks the actual runtime/initialization phase.
                         scriptStartedAtElapsedMs = SystemClock.elapsedRealtime()
                         completedScriptDurationMs = null
                         isRunning = true
                         isPaused = false
-                        isRunStopRequested = false
                         if (!health.optBoolean("hasPython")) {
                             isInitializingPython = true
                             terminal = (terminal +
@@ -1183,6 +1229,7 @@ private fun WorkspaceFoundation(
                         isPaused = false
                         isRunStopRequested = false
                         isRunRequestPending = false
+                        activeRunRequestStartedAtElapsedMs = null
                     }
                 }
             }
@@ -1582,13 +1629,17 @@ private fun WorkspaceFoundation(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isPaused) "繼續" else "暫停", color = topNavigationUnselected, maxLines = 1) }
                             }
                         }
+                        val showStopState = org.droidpy.next.runtime.RunButtonStatePolicy.showsStop(
+                            isRunning = isRunning,
+                            isRequestPending = isRunRequestPending
+                        )
                         TextButton(
-                            enabled = isRunning || (!isRunRequestPending && source.isNotBlank()),
+                            enabled = !isRunStopRequested && (showStopState || source.isNotBlank()),
                             onClick = onRunOrStopScript,
                             contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
                             colors = ButtonDefaults.textButtonColors(containerColor = Color.Transparent, contentColor = topNavigationUnselected, disabledContainerColor = Color.Transparent)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isRunning) "停止" else "執行", color = topNavigationUnselected, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(if (showStopState || isRunStopRequested) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, tint = topNavigationUnselected, modifier = Modifier.size(15.dp)); Text(if (isRunStopRequested) "停止中" else if (showStopState) "停止" else "執行", color = topNavigationUnselected, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                         }
                     }
                 }
