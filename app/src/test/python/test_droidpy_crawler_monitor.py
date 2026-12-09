@@ -1480,6 +1480,170 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             monitor._LOCAL.inside = False
 
 
+    def test_real_aiohttp_redirect_and_challenge_handoff(self):
+        import aiohttp
+        from aiohttp import web
+
+        seen = []
+        challenge_hits = 0
+        loop_threads = []
+        lookup_threads = []
+        handoff_threads = []
+        runner = web.AppRunner(web.Application())
+
+        async def challenge_handler(request):
+            nonlocal challenge_hits
+            seen.append((
+                request.path,
+                request.headers.get("Cookie", ""),
+                request.headers.get("User-Agent", ""),
+                request.method,
+            ))
+            challenge_hits += 1
+            if challenge_hits == 1:
+                return web.Response(
+                    status=403,
+                    headers={"cf-mitigated": "challenge"},
+                    text="challenge body must not be inspected by the monitor",
+                )
+            return web.Response(status=200, text="challenge retry succeeded")
+
+        async def post_challenge_handler(request):
+            seen.append((
+                request.path,
+                request.headers.get("Cookie", ""),
+                request.headers.get("User-Agent", ""),
+                request.method,
+            ))
+            return web.Response(
+                status=403,
+                headers={"cf-mitigated": "challenge"},
+                text="POST must not be retried",
+            )
+
+        async def redirect_handler(request):
+            seen.append((
+                request.path,
+                request.headers.get("Cookie", ""),
+                request.headers.get("User-Agent", ""),
+                request.method,
+            ))
+            raise web.HTTPFound("/public/data")
+
+        async def public_handler(request):
+            seen.append((
+                request.path,
+                request.headers.get("Cookie", ""),
+                request.headers.get("User-Agent", ""),
+                request.method,
+            ))
+            return web.Response(text="redirect completed")
+
+        runner.app.router.add_get("/challenge", challenge_handler)
+        runner.app.router.add_post("/challenge-post", post_challenge_handler)
+        runner.app.router.add_get("/private/start", redirect_handler)
+        runner.app.router.add_get("/public/data", public_handler)
+
+        original_request = aiohttp.ClientSession._request
+        original_send = aiohttp.ClientRequest.send
+
+        def cookie_for_url(url, _state=None):
+            lookup_threads.append(threading.get_ident())
+            path = urlsplit(url).path
+            if path.startswith("/private/"):
+                return "private_sid=private"
+            if path.startswith("/public/"):
+                return "public_sid=public"
+            return "challenge_sid=challenge"
+
+        def approved_handoff(*_args):
+            handoff_threads.append(threading.get_ident())
+            return {"approved": True}
+
+        async def run_case():
+            loop_threads.append(threading.get_ident())
+            await runner.setup()
+            try:
+                site = web.TCPSite(runner, "127.0.0.1", 0)
+                await site.start()
+                port = site._server.sockets[0].getsockname()[1]
+                base = f"http://127.0.0.1:{port}"
+
+                with (
+                    mock.patch.object(
+                        monitor, "_browser_state",
+                        return_value={"user_agent": "WebView Browser UA"},
+                    ),
+                    mock.patch.object(
+                        monitor, "_fetch_browser_cookie_header",
+                        side_effect=cookie_for_url,
+                    ),
+                    mock.patch.object(
+                        monitor, "_approved_browser_handoff",
+                        side_effect=approved_handoff,
+                    ) as handoff,
+                    mock.patch.object(monitor, "_diagnostic"),
+                ):
+                    monitor._PAUSE_EVENT.set()
+                    self.assertTrue(monitor._install_aiohttp())
+
+                    async with aiohttp.ClientSession(
+                        headers={"Cookie": "script=keep"}
+                    ) as session:
+                        challenge = await session.get(base + "/challenge")
+                        self.assertEqual(challenge.status, 200)
+                        self.assertEqual(
+                            await challenge.text(), "challenge retry succeeded"
+                        )
+
+                        post = await session.post(
+                            base + "/challenge-post", data=b"do-not-replay"
+                        )
+                        self.assertEqual(post.status, 403)
+                        await post.release() if False else asyncio.sleep(0)
+
+                        redirected = await session.get(base + "/private/start")
+                        self.assertEqual(redirected.status, 200)
+                        self.assertEqual(await redirected.text(), "redirect completed")
+
+                    challenge_requests = [
+                        item for item in seen if item[0] == "/challenge"
+                    ]
+                    self.assertEqual(len(challenge_requests), 2)
+                    self.assertTrue(all("script=keep" in item[1] for item in challenge_requests))
+                    self.assertTrue(all("challenge_sid=challenge" in item[1] for item in challenge_requests))
+
+                    private = next(item for item in seen if item[0] == "/private/start")
+                    public = next(item for item in seen if item[0] == "/public/data")
+                    self.assertIn("private_sid=private", private[1])
+                    self.assertIn("public_sid=public", public[1])
+                    self.assertNotIn("private_sid=private", public[1])
+                    self.assertIn("WebView Browser UA", private[2])
+                    self.assertIn("WebView Browser UA", public[2])
+
+                    post_requests = [item for item in seen if item[0] == "/challenge-post"]
+                    self.assertEqual(len(post_requests), 1)
+                    self.assertEqual(handoff.call_count, 1)
+                    self.assertNotEqual(handoff_threads[0], loop_threads[0])
+            finally:
+                await runner.cleanup()
+
+        try:
+            asyncio.run(run_case())
+            self.assertTrue(lookup_threads)
+            self.assertTrue(
+                all(thread_id != loop_threads[0] for thread_id in lookup_threads),
+                "aiohttp cookie lookups must not block the event-loop thread",
+            )
+        finally:
+            if getattr(aiohttp.ClientSession._request, "_droidpy_crawler_wrapped", False):
+                aiohttp.ClientSession._request = original_request
+            if getattr(aiohttp.ClientRequest.send, "_droidpy_cookie_scoped", False):
+                aiohttp.ClientRequest.send = original_send
+            monitor._PAUSE_EVENT.set()
+            monitor._LOCAL.inside = False
+
+
 
 
 if __name__ == "__main__":
