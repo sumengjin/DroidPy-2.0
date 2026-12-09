@@ -859,7 +859,18 @@ def _install_requests():
         if getattr(_LOCAL, "inside", False):
             return original_send(session, request, **kwargs)
         _PAUSE_EVENT.wait()
-        script_cookie = str(getattr(request, "headers", {}).get("Cookie", "") or "")
+        request_cookie = str(getattr(request, "headers", {}).get("Cookie", "") or "")
+        previous_cookie_context = getattr(_LOCAL, "requests_cookie_context", None)
+        if previous_cookie_context is None:
+            script_cookie = request_cookie
+        else:
+            # Requests recursively calls Session.send for redirects. It strips
+            # a manually supplied Cookie header, then rebuilds its own jar from
+            # Set-Cookie responses. Preserve both the original script header and
+            # any legitimate jar cookies created along the redirect chain.
+            script_cookie = _merge_cookie_headers(
+                request_cookie, previous_cookie_context.get("script_cookie", "")
+            )
         if not getattr(_LOCAL, "inside", False):
             _apply_browser_state(session, request, create_cookie, include_cookies=False)
         response = send_with_script_cookie_context(

@@ -1658,6 +1658,7 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
                 if self.path == "/private/start":
                     self.send_response(302)
                     self.send_header("Location", "/public/data")
+                    self.send_header("Set-Cookie", "jar_cookie=fromserver; Path=/")
                     self.end_headers()
                     return
                 self.send_response(200)
@@ -1700,6 +1701,7 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
             self.assertIn("private_only=1", seen[0][1])
             self.assertNotIn("public_only=1", seen[0][1])
             self.assertIn("script_cookie=keep", seen[1][1])
+            self.assertIn("jar_cookie=fromserver", seen[1][1])
             self.assertIn("public_only=1", seen[1][1])
             self.assertNotIn("private_only=1", seen[1][1])
         finally:
