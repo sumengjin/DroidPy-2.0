@@ -759,6 +759,181 @@ def _install_requests():
     return True
 
 
+
+def _copy_httpx_request_with_browser_state(request, httpx):
+    """Clone a replayable HTTPX request and merge the captured browser identity."""
+    try:
+        content = request.content
+    except Exception:
+        # Streaming request bodies cannot be safely replayed after a challenge.
+        return None
+    if content:
+        return None
+    url = str(getattr(request, "url", "") or "")
+    host = _host(url)
+    if not host:
+        return request
+    state = _browser_state(host)
+    if not state:
+        return request
+    headers = dict(request.headers)
+    browser_cookie_header = str(state.get("cookie_header") or "").strip()
+    browser_cookies = state.get("cookies") or {}
+    existing_cookie = headers.get("Cookie") or headers.get("cookie") or ""
+    if browser_cookie_header:
+        headers["Cookie"] = _merge_cookie_headers(existing_cookie, browser_cookie_header)
+        headers.pop("cookie", None)
+    elif isinstance(browser_cookies, dict) and browser_cookies:
+        merged = _merge_cookie_headers(
+            existing_cookie,
+            "; ".join(f"{name}={value}" for name, value in browser_cookies.items())
+        )
+        if merged:
+            headers["Cookie"] = merged
+            headers.pop("cookie", None)
+    user_agent = state.get("user_agent")
+    if user_agent:
+        headers["User-Agent"] = str(user_agent)
+        headers.pop("user-agent", None)
+    return httpx.Request(
+        method=request.method,
+        url=request.url,
+        headers=headers,
+        content=content,
+        extensions=dict(getattr(request, "extensions", {}) or {}),
+    )
+
+
+def _install_httpx():
+    """Monitor optional HTTPX clients without changing existing script call sites."""
+    try:
+        import httpx
+    except Exception:
+        return False
+
+    installed_any = False
+    client_type = getattr(httpx, "Client", None)
+    if client_type is not None:
+        original_send = client_type.send
+        if not getattr(original_send, "_droidpy_crawler_wrapped", False):
+            def monitored_send(client, request, **kwargs):
+                if getattr(_LOCAL, "inside", False):
+                    return original_send(client, request, **kwargs)
+                _PAUSE_EVENT.wait()
+                method = str(getattr(request, "method", "GET") or "GET").upper()
+                if method not in ("GET", "HEAD", "OPTIONS"):
+                    return original_send(client, request, **kwargs)
+                stream = bool(kwargs.get("stream", False))
+                effective_request = _copy_httpx_request_with_browser_state(request, httpx)
+                response = original_send(client, effective_request or request, **kwargs)
+                if stream:
+                    _diagnostic("response_body_not_inspected", host=_host(str(response.url)),
+                                method=method, status=response.status_code,
+                                reason="streaming_response_preserved", adapter="httpx")
+                    return response
+                if effective_request is None:
+                    return response
+                decision = _classify(response, inspect_body=True, request_url=str(request.url))
+                if not decision:
+                    content_type = str(getattr(response, "headers", {}).get("Content-Type", "") or "").lower()
+                    if "text/html" in content_type or "application/xhtml+xml" in content_type:
+                        _diagnostic("response_not_challenge", host=_host(str(response.url)),
+                                    method=method, status=response.status_code,
+                                    reason=getattr(_LOCAL, "classification_reason", "no_match"),
+                                    adapter="httpx")
+                    return response
+                target_url = str(response.url)
+                _diagnostic("challenge_detected", host=_host(target_url), method=method,
+                            status=response.status_code,
+                            reason=getattr(_LOCAL, "classification_reason", "unknown"), adapter="httpx")
+                handoff = _approved_browser_handoff(target_url, decision, response.status_code)
+                if not handoff or not handoff.get("approved"):
+                    return response
+                retry = _copy_httpx_request_with_browser_state(request, httpx)
+                if retry is None:
+                    return response
+                try:
+                    response.close()
+                except Exception:
+                    pass
+                _diagnostic("request_retry_started", host=_host(target_url), method=method, adapter="httpx")
+                try:
+                    retried = original_send(client, retry, **kwargs)
+                    _diagnostic("request_retry_completed", host=_host(str(retried.url)),
+                                method=method, retry_status=retried.status_code, adapter="httpx")
+                    return retried
+                except Exception as retry_error:
+                    _diagnostic("request_retry_failed", host=_host(target_url), method=method,
+                                reason=retry_error.__class__.__name__, adapter="httpx")
+                    raise
+
+            monitored_send._droidpy_crawler_wrapped = True
+            client_type.send = monitored_send
+        installed_any = True
+
+    async_client_type = getattr(httpx, "AsyncClient", None)
+    if async_client_type is not None:
+        original_async_send = async_client_type.send
+        if not getattr(original_async_send, "_droidpy_crawler_wrapped", False):
+            async def monitored_async_send(client, request, **kwargs):
+                import asyncio
+                if getattr(_LOCAL, "inside", False):
+                    return await original_async_send(client, request, **kwargs)
+                await asyncio.to_thread(_PAUSE_EVENT.wait)
+                method = str(getattr(request, "method", "GET") or "GET").upper()
+                if method not in ("GET", "HEAD", "OPTIONS"):
+                    return await original_async_send(client, request, **kwargs)
+                stream = bool(kwargs.get("stream", False))
+                effective_request = _copy_httpx_request_with_browser_state(request, httpx)
+                response = await original_async_send(client, effective_request or request, **kwargs)
+                if stream:
+                    _diagnostic("response_body_not_inspected", host=_host(str(response.url)),
+                                method=method, status=response.status_code,
+                                reason="streaming_response_preserved", adapter="httpx")
+                    return response
+                if effective_request is None:
+                    return response
+                decision = _classify(response, inspect_body=True, request_url=str(request.url))
+                if not decision:
+                    content_type = str(getattr(response, "headers", {}).get("Content-Type", "") or "").lower()
+                    if "text/html" in content_type or "application/xhtml+xml" in content_type:
+                        _diagnostic("response_not_challenge", host=_host(str(response.url)),
+                                    method=method, status=response.status_code,
+                                    reason=getattr(_LOCAL, "classification_reason", "no_match"),
+                                    adapter="httpx")
+                    return response
+                target_url = str(response.url)
+                _diagnostic("challenge_detected", host=_host(target_url), method=method,
+                            status=response.status_code,
+                            reason=getattr(_LOCAL, "classification_reason", "unknown"), adapter="httpx")
+                handoff = await asyncio.to_thread(
+                    _approved_browser_handoff, target_url, decision, response.status_code
+                )
+                if not handoff or not handoff.get("approved"):
+                    return response
+                retry = _copy_httpx_request_with_browser_state(request, httpx)
+                if retry is None:
+                    return response
+                try:
+                    await response.aclose()
+                except Exception:
+                    pass
+                _diagnostic("request_retry_started", host=_host(target_url), method=method, adapter="httpx")
+                try:
+                    retried = await original_async_send(client, retry, **kwargs)
+                    _diagnostic("request_retry_completed", host=_host(str(retried.url)),
+                                method=method, retry_status=retried.status_code, adapter="httpx")
+                    return retried
+                except Exception as retry_error:
+                    _diagnostic("request_retry_failed", host=_host(target_url), method=method,
+                                reason=retry_error.__class__.__name__, adapter="httpx")
+                    raise
+
+            monitored_async_send._droidpy_crawler_wrapped = True
+            async_client_type.send = monitored_async_send
+        installed_any = True
+    return installed_any
+
 def install():
     global _INSTALLED
     if _INSTALLED or not _ENABLED:
@@ -766,5 +941,6 @@ def install():
     _INSTALLED = True
     urllib_ready = _install_urllib()
     requests_ready = _install_requests()
+    httpx_ready = _install_httpx()
     _diagnostic("monitor_started",
-                adapter=",".join(name for name, ready in (("urllib", urllib_ready), ("requests", requests_ready)) if ready))
+                adapter=",".join(name for name, ready in (("urllib", urllib_ready), ("requests", requests_ready), ("httpx", httpx_ready)) if ready))

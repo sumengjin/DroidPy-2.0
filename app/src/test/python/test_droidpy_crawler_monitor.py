@@ -1,3 +1,4 @@
+import asyncio
 import http.client
 import io
 import textwrap
@@ -721,6 +722,156 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             "app/src/main/java/org/droidpy/next/data/session/CrawlerSessionStore.kt"
         ).read_text(encoding="utf-8"))
         self.assertIn("Rejected stale browser Session handoff", bridge_source)
+
+
+    def test_httpx_sync_client_hands_off_and_retries_without_mutating_original_request(self):
+        class FakeRequest:
+            def __init__(self, method, url, headers=None, content=b"", extensions=None):
+                self.method, self.url = method, url
+                self.headers = dict(headers or {})
+                self.content = content
+                self.extensions = dict(extensions or {})
+
+        class FakeResponse:
+            def __init__(self, body, status=200):
+                self.status_code = status
+                self.url = "https://httpx.example.test/data"
+                self.headers = {"Content-Type": "text/html"}
+                self.content = body
+                self.encoding = "utf-8"
+                self.history = []
+                self.closed = False
+            def close(self): self.closed = True
+
+        class FakeClient:
+            def __init__(self): self.calls = []
+            def send(self, request, **kwargs):
+                self.calls.append(request)
+                if len(self.calls) == 1:
+                    return FakeResponse(b"<html>Verify you are human</html>", 403)
+                return FakeResponse(b"<html>Welcome</html>", 200)
+
+        fake_httpx = SimpleNamespace(Client=FakeClient, AsyncClient=None, Request=FakeRequest)
+        host = "httpx.example.test"
+        monitor._BROWSER_SESSIONS.pop(host, None)
+        monitor._PAUSE_EVENT.set()
+        monitor._LOCAL.inside = False
+        try:
+            with mock.patch.dict("sys.modules", {"httpx": fake_httpx}), \
+                 mock.patch.object(monitor, "_request_browser_session", return_value={
+                     "approved": True, "session": {
+                         "url": "https://httpx.example.test/",
+                         "headers": {"User-Agent": "Browser UA"},
+                         "cookies": {"sid": "fresh"},
+                         "cookie_header": "sid=fresh; csrf=browser",
+                     }
+                 }):
+                self.assertTrue(monitor._install_httpx())
+                client = FakeClient()
+                original = FakeRequest("GET", "https://httpx.example.test/data",
+                                       headers={"X-Caller": "kept"})
+                result = client.send(original, stream=False)
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(len(client.calls), 2)
+                self.assertEqual(client.calls[1].headers["Cookie"], "sid=fresh; csrf=browser")
+                self.assertEqual(client.calls[1].headers["User-Agent"], "Browser UA")
+                self.assertEqual(client.calls[1].headers["X-Caller"], "kept")
+                self.assertNotIn("Cookie", original.headers)
+        finally:
+            monitor._BROWSER_SESSIONS.pop(host, None)
+            monitor._SESSION_LOAD_ATTEMPTED.discard(host)
+            monitor._SESSION_LOAD_REVISIONS.pop(host, None)
+            monitor._PAUSE_EVENT.set()
+            monitor._LOCAL.inside = False
+
+    def test_httpx_async_client_hands_off_without_blocking_event_loop(self):
+        class FakeRequest:
+            def __init__(self, method, url, headers=None, content=b"", extensions=None):
+                self.method, self.url = method, url
+                self.headers = dict(headers or {})
+                self.content = content
+                self.extensions = dict(extensions or {})
+
+        class FakeResponse:
+            def __init__(self, body, status=200):
+                self.status_code = status
+                self.url = "https://httpx-async.example.test/data"
+                self.headers = {"Content-Type": "text/html"}
+                self.content = body
+                self.encoding = "utf-8"
+                self.history = []
+                self.closed = False
+            async def aclose(self): self.closed = True
+
+        class FakeAsyncClient:
+            def __init__(self): self.calls = []
+            async def send(self, request, **kwargs):
+                self.calls.append(request)
+                if len(self.calls) == 1:
+                    return FakeResponse(b"<html>Verify you are human</html>", 403)
+                return FakeResponse(b"<html>Welcome</html>", 200)
+
+        fake_httpx = SimpleNamespace(Client=None, AsyncClient=FakeAsyncClient, Request=FakeRequest)
+        host = "httpx-async.example.test"
+        monitor._BROWSER_SESSIONS.pop(host, None)
+        monitor._PAUSE_EVENT.set()
+        monitor._LOCAL.inside = False
+        async def run_case():
+            with mock.patch.dict("sys.modules", {"httpx": fake_httpx}), \
+                 mock.patch.object(monitor, "_request_browser_session", return_value={
+                     "approved": True, "session": {
+                         "url": "https://httpx-async.example.test/",
+                         "headers": {"User-Agent": "Async Browser UA"},
+                         "cookies": {"sid": "async-fresh"},
+                         "cookie_header": "sid=async-fresh",
+                     }
+                 }):
+                self.assertTrue(monitor._install_httpx())
+                client = FakeAsyncClient()
+                original = FakeRequest("GET", "https://httpx-async.example.test/data")
+                result = await client.send(original, stream=False)
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(len(client.calls), 2)
+                self.assertEqual(client.calls[1].headers["Cookie"], "sid=async-fresh")
+                self.assertEqual(client.calls[1].headers["User-Agent"], "Async Browser UA")
+        try:
+            asyncio.run(run_case())
+        finally:
+            monitor._BROWSER_SESSIONS.pop(host, None)
+            monitor._SESSION_LOAD_ATTEMPTED.discard(host)
+            monitor._SESSION_LOAD_REVISIONS.pop(host, None)
+            monitor._PAUSE_EVENT.set()
+            monitor._LOCAL.inside = False
+
+    def test_httpx_streaming_response_is_not_consumed_or_interrupted(self):
+        class FakeRequest:
+            def __init__(self, method, url, headers=None, content=b"", extensions=None):
+                self.method, self.url = method, url
+                self.headers = dict(headers or {})
+                self.content = content
+                self.extensions = dict(extensions or {})
+
+        class FakeResponse:
+            status_code = 403
+            url = "https://httpx-safe.example.test/data"
+            headers = {"Content-Type": "text/html"}
+            content = b"<html>Verify you are human</html>"
+            encoding = "utf-8"
+            history = []
+            def close(self): pass
+
+        class FakeClient:
+            def send(self, request, **kwargs): return FakeResponse()
+
+        fake_httpx = SimpleNamespace(Client=FakeClient, AsyncClient=None, Request=FakeRequest)
+        with mock.patch.dict("sys.modules", {"httpx": fake_httpx}), \
+             mock.patch.object(monitor, "_request_browser_session") as handoff:
+            monitor._install_httpx()
+            streamed = FakeClient().send(
+                FakeRequest("GET", "https://httpx-safe.example.test/data"), stream=True
+            )
+            self.assertEqual(streamed.status_code, 403)
+            handoff.assert_not_called()
 
 
 if __name__ == "__main__":
