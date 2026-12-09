@@ -1109,6 +1109,59 @@ def _install_httpx():
         installed_any = True
     return installed_any
 
+
+def _install_aiohttp():
+    """Scope native WebView cookies to each aiohttp request/redirect hop.
+
+    ClientSession creates a fresh ClientRequest for every redirect target.
+    Injecting at ClientRequest.send therefore sees the final URL for that hop,
+    without changing the caller's headers or aiohttp's redirect state.
+    """
+    try:
+        import aiohttp
+    except Exception:
+        return False
+
+    request_type = getattr(aiohttp, "ClientRequest", None)
+    if request_type is None:
+        return False
+    original_send = getattr(request_type, "send", None)
+    if original_send is None or getattr(original_send, "_droidpy_cookie_scoped", False):
+        return original_send is not None
+
+    async def scoped_send(request, conn):
+        import asyncio
+        if getattr(_LOCAL, "inside", False):
+            return await original_send(request, conn)
+        await asyncio.to_thread(_PAUSE_EVENT.wait)
+        url = str(getattr(request, "url", "") or "")
+        host = _host(url)
+        if host and urlsplit(url).scheme in ("http", "https"):
+            state = await asyncio.to_thread(_browser_state, host)
+            if state:
+                browser_cookie = await asyncio.to_thread(
+                    _fetch_browser_cookie_header, url, state
+                )
+                if browser_cookie:
+                    headers = getattr(request, "headers", None)
+                    if headers is not None:
+                        merged = _merge_cookie_headers(
+                            headers.get("Cookie"), browser_cookie
+                        )
+                        if merged:
+                            headers["Cookie"] = merged
+                user_agent = state.get("user_agent")
+                if user_agent:
+                    headers = getattr(request, "headers", None)
+                    if headers is not None:
+                        headers["User-Agent"] = str(user_agent)
+        return await original_send(request, conn)
+
+    scoped_send._droidpy_cookie_scoped = True
+    request_type.send = scoped_send
+    return True
+
+
 def install():
     global _INSTALLED
     if _INSTALLED or not _ENABLED:
@@ -1117,5 +1170,6 @@ def install():
     urllib_ready = _install_urllib()
     requests_ready = _install_requests()
     httpx_ready = _install_httpx()
+    aiohttp_ready = _install_aiohttp()
     _diagnostic("monitor_started",
-                adapter=",".join(name for name, ready in (("urllib", urllib_ready), ("requests", requests_ready), ("httpx", httpx_ready)) if ready))
+                adapter=",".join(name for name, ready in (("urllib", urllib_ready), ("requests", requests_ready), ("httpx", httpx_ready), ("aiohttp", aiohttp_ready)) if ready))

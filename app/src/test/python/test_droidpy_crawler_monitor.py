@@ -1330,5 +1330,76 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
 
 
 
+
+    def test_aiohttp_redirect_rescopes_cookies_per_hop_without_blocking_event_loop(self):
+        class FakeClientRequest:
+            def __init__(self, url, headers=None):
+                self.url = url
+                self.headers = dict(headers or {})
+            async def send(self, conn):
+                return dict(self.headers)
+
+        fake_aiohttp = SimpleNamespace(ClientRequest=FakeClientRequest)
+        host = "aiohttp.example.test"
+        loop_thread = []
+        lookup_threads = []
+
+        async def run_case():
+            loop_thread.append(threading.get_ident())
+            with mock.patch.dict("sys.modules", {"aiohttp": fake_aiohttp}), \\
+                 mock.patch.object(
+                     monitor, "_browser_state",
+                     return_value={"user_agent": "WebView Browser UA"},
+                 ), \\
+                 mock.patch.object(
+                     monitor, "_fetch_browser_cookie_header",
+                     side_effect=lambda url, _state=None: (
+                         lookup_threads.append(threading.get_ident())
+                         or ("private_sid=private" if "/private/" in url else "public_sid=public")
+                     ),
+                 ) as lookup:
+                self.assertTrue(monitor._install_aiohttp())
+                original_headers = {"Cookie": "script=keep", "X-Request": "unchanged"}
+                first = FakeClientRequest(
+                    "https://aiohttp.example.test/private/start",
+                    headers=dict(original_headers),
+                )
+                first_sent = await first.send(object())
+                redirected = FakeClientRequest(
+                    "https://aiohttp.example.test/public/data",
+                    headers=dict(original_headers),
+                )
+                redirected_sent = await redirected.send(object())
+
+                self.assertEqual(
+                    first_sent["Cookie"], "script=keep; private_sid=private"
+                )
+                self.assertEqual(
+                    redirected_sent["Cookie"], "script=keep; public_sid=public"
+                )
+                self.assertNotIn("private_sid", redirected_sent["Cookie"])
+                self.assertEqual(first_sent["User-Agent"], "WebView Browser UA")
+                self.assertEqual(original_headers, {
+                    "Cookie": "script=keep", "X-Request": "unchanged"
+                })
+                self.assertEqual(lookup.call_count, 2)
+
+        try:
+            asyncio.run(run_case())
+            self.assertTrue(lookup_threads)
+            self.assertTrue(
+                all(thread_id != loop_thread[0] for thread_id in lookup_threads),
+                "aiohttp native cookie lookups must not block the event-loop thread",
+            )
+        finally:
+            monitor._BROWSER_SESSIONS.pop(host, None)
+            monitor._SESSION_LOAD_ATTEMPTED.discard(host)
+            monitor._SESSION_LOAD_REVISIONS.pop(host, None)
+            monitor._PAUSE_EVENT.set()
+            monitor._LOCAL.inside = False
+
+
+
+
 if __name__ == "__main__":
     unittest.main()
