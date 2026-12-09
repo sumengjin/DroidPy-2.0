@@ -1,4 +1,5 @@
 import asyncio
+import threading
 import http.client
 import io
 import textwrap
@@ -1231,6 +1232,102 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             )
             self.assertEqual(streamed.status_code, 403)
             handoff.assert_not_called()
+
+
+
+    def test_httpx_async_redirect_rescopes_cookies_per_hop_off_event_loop(self):
+        class FakeRequest:
+            def __init__(self, method, url, headers=None, content=b"", extensions=None):
+                self.method, self.url = method, url
+                self.headers = dict(headers or {})
+                self.content = content
+                self.extensions = dict(extensions or {})
+
+        class FakeResponse:
+            def __init__(self, request):
+                self.status_code = 200
+                self.url = request.url
+                self.headers = {"Content-Type": "text/plain"}
+                self.content = b"ok"
+                self.encoding = "utf-8"
+                self.history = []
+            async def aclose(self):
+                pass
+
+        class FakeAsyncClient:
+            def __init__(self):
+                self.calls = []
+            async def _send_single_request(self, request):
+                self.calls.append(request)
+                return FakeResponse(request)
+            async def send(self, request, **kwargs):
+                await self._send_single_request(request)
+                redirected = FakeRequest(
+                    "GET", "https://example.test/public/data",
+                    headers=dict(request.headers),
+                )
+                return await self._send_single_request(redirected)
+
+        fake_httpx = SimpleNamespace(
+            Client=None, AsyncClient=FakeAsyncClient, Request=FakeRequest,
+            Headers=lambda values: dict(values),
+        )
+        host = "example.test"
+        original_copy = monitor._copy_httpx_request_with_browser_state
+        worker_threads = []
+        loop_thread = []
+        def tracked_copy(*args, **kwargs):
+            worker_threads.append(threading.get_ident())
+            return original_copy(*args, **kwargs)
+
+        async def run_case():
+            loop_thread.append(threading.get_ident())
+            with mock.patch.dict("sys.modules", {"httpx": fake_httpx}), \\
+                 mock.patch.object(monitor, "_browser_state", return_value={"user_agent": "Async Browser UA"}), \\
+                 mock.patch.object(
+                     monitor, "_fetch_browser_cookie_header",
+                     side_effect=lambda url, _state=None: (
+                         "private_sid=private" if "/private/" in url else "public_sid=public"
+                     ),
+                 ) as lookup, \\
+                 mock.patch.object(monitor, "_copy_httpx_request_with_browser_state",
+                                   side_effect=tracked_copy), \\
+                 mock.patch.object(monitor, "_diagnostic"):
+                self.assertTrue(monitor._install_httpx())
+                client = FakeAsyncClient()
+                original = FakeRequest(
+                    "GET", "https://example.test/private/start",
+                    headers={"Cookie": "script=keep"},
+                )
+                result = await client.send(original)
+                self.assertEqual(result.url, "https://example.test/public/data")
+                self.assertEqual(len(client.calls), 2)
+                self.assertEqual(
+                    client.calls[0].headers["Cookie"],
+                    "script=keep; private_sid=private",
+                )
+                self.assertEqual(
+                    client.calls[1].headers["Cookie"],
+                    "script=keep; public_sid=public",
+                )
+                self.assertNotIn("private_sid", client.calls[1].headers["Cookie"])
+                self.assertEqual(original.headers["Cookie"], "script=keep")
+                self.assertEqual(lookup.call_count, 2)
+
+        try:
+            asyncio.run(run_case())
+            self.assertTrue(worker_threads)
+            self.assertTrue(
+                all(thread_id != loop_thread[0] for thread_id in worker_threads),
+                "HTTPX async cookie/session lookups must not block the event-loop thread",
+            )
+        finally:
+            monitor._BROWSER_SESSIONS.pop(host, None)
+            monitor._SESSION_LOAD_ATTEMPTED.discard(host)
+            monitor._SESSION_LOAD_REVISIONS.pop(host, None)
+            monitor._PAUSE_EVENT.set()
+            monitor._LOCAL.inside = False
+
 
 
 if __name__ == "__main__":

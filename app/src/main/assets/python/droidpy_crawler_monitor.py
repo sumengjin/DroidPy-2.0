@@ -1031,7 +1031,9 @@ def _install_httpx():
                 if getattr(_LOCAL, "inside", False):
                     return await original_async_single_request(client, request)
                 await asyncio.to_thread(_PAUSE_EVENT.wait)
-                outgoing = _copy_httpx_request_with_browser_state(request, httpx)
+                outgoing = await asyncio.to_thread(
+                    _copy_httpx_request_with_browser_state, request, httpx
+                )
                 return await original_async_single_request(client, outgoing or request)
             scoped_async_single_request._droidpy_cookie_scoped = True
             async_client_type._send_single_request = scoped_async_single_request
@@ -1050,8 +1052,9 @@ def _install_httpx():
                 except Exception:
                     request_has_body = True
                 per_hop_scoping = callable(getattr(async_client_type, "_send_single_request", None))
-                effective_request = _copy_httpx_request_with_browser_state(
-                    request, httpx, include_cookies=not per_hop_scoping
+                effective_request = await asyncio.to_thread(
+                    _copy_httpx_request_with_browser_state, request, httpx,
+                    include_cookies=not per_hop_scoping,
                 )
                 response = await original_async_send(client, effective_request or request, **kwargs)
                 if method not in ("GET", "HEAD", "OPTIONS") or request_has_body:
@@ -1081,7 +1084,9 @@ def _install_httpx():
                 )
                 if not handoff or not handoff.get("approved"):
                     return response
-                retry = _copy_httpx_request_with_browser_state(request, httpx)
+                retry = await asyncio.to_thread(
+                    _copy_httpx_request_with_browser_state, request, httpx
+                )
                 if retry is None:
                     return response
                 try:
