@@ -1691,17 +1691,8 @@ class CurlCffiCrawlerAdapterTests(unittest.TestCase):
         original_browser_state = monitor._browser_state
         original_cookie_lookup = monitor._fetch_browser_cookie_header
         original_diagnostic = monitor._diagnostic
-        original_merge = monitor._merge_cookie_headers
-        merge_calls = []
-        state_hosts = []
-
-        def tracked_merge(existing, browser):
-            merged = original_merge(existing, browser)
-            merge_calls.append((existing, browser, merged))
-            return merged
 
         def browser_state(host):
-            state_hosts.append(host)
             return {"user_agent": "DroidPy curl_cffi WebView UA"} if host == "127.0.0.1" else None
 
         def cookie_for_url(url, _state=None):
@@ -1729,7 +1720,6 @@ class CurlCffiCrawlerAdapterTests(unittest.TestCase):
             monitor._browser_state = browser_state
             monitor._fetch_browser_cookie_header = cookie_for_url
             monitor._diagnostic = lambda *args, **kwargs: None
-            monitor._merge_cookie_headers = tracked_merge
             self.assertTrue(monitor._install_curl_cffi())
 
             with curl_requests.Session() as session:
@@ -1754,12 +1744,7 @@ class CurlCffiCrawlerAdapterTests(unittest.TestCase):
                 self.assertIn("script=keep", private[1])
                 self.assertIn("private_sid=private", private[1])
                 self.assertNotIn("public_sid=public", private[1])
-                self.assertIn(
-                    "script=keep", public[1],
-                    "lookup_paths=%r state_hosts=%r seen=%r merges=%r" % (
-                        lookup_paths, state_hosts, seen, merge_calls
-                    ),
-                )
+                self.assertIn("script=keep", public[1])
                 self.assertIn("jar_cookie=fromserver", public[1])
                 self.assertIn("public_sid=public", public[1])
                 self.assertNotIn("private_sid=private", public[1])
@@ -1774,7 +1759,117 @@ class CurlCffiCrawlerAdapterTests(unittest.TestCase):
             monitor._browser_state = original_browser_state
             monitor._fetch_browser_cookie_header = original_cookie_lookup
             monitor._diagnostic = original_diagnostic
-            monitor._merge_cookie_headers = original_merge
+            monitor._PAUSE_EVENT.set()
+            monitor._LOCAL.inside = False
+
+
+    def test_sync_and_async_safe_get_handoff_retries_once_but_post_does_not(self):
+        from curl_cffi import requests as curl_requests
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        seen = []
+        handoffs = []
+        approved = set()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                cookie = self.headers.get("Cookie", "")
+                seen.append(("GET", self.path, cookie))
+                if self.path.endswith("/challenge") and "browser_auth=ok" not in cookie:
+                    body = b"challenge page"
+                    self.send_response(403)
+                    self.send_header("cf-mitigated", "challenge")
+                else:
+                    body = b"authenticated"
+                    self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", "0") or "0"))
+                seen.append(("POST", self.path, self.headers.get("Cookie", "")))
+                body = b"challenge page"
+                self.send_response(403)
+                self.send_header("cf-mitigated", "challenge")
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+        base = "http://127.0.0.1:%d" % server.server_port
+
+        original_sync_once = curl_requests.Session._request_once
+        original_async_once = curl_requests.AsyncSession._request_once
+        original_browser_state = monitor._browser_state
+        original_cookie_lookup = monitor._fetch_browser_cookie_header
+        original_diagnostic = monitor._diagnostic
+        original_handoff = monitor._approved_browser_handoff
+
+        def browser_state(host):
+            return {"user_agent": "DroidPy curl_cffi WebView UA"} if host == "127.0.0.1" else None
+
+        def cookie_for_url(url, _state=None):
+            path = monitor.urlsplit(url).path
+            scope = path.split("/")[1] if path.count("/") >= 1 else ""
+            return "browser_auth=ok" if scope in approved and path.endswith("/challenge") else ""
+
+        def handoff(url, reason, status):
+            scope = monitor.urlsplit(url).path.split("/")[1]
+            handoffs.append((scope, status))
+            approved.add(scope)
+            return {"approved": True}
+
+        async def run_async_case():
+            async with curl_requests.AsyncSession() as session:
+                response = await session.get(base + "/async/challenge")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.text, "authenticated")
+                post = await session.post(base + "/async/post-challenge", data="payload")
+                self.assertEqual(post.status_code, 403)
+
+        try:
+            monitor._PAUSE_EVENT.set()
+            monitor._browser_state = browser_state
+            monitor._fetch_browser_cookie_header = cookie_for_url
+            monitor._diagnostic = lambda *args, **kwargs: None
+            monitor._approved_browser_handoff = handoff
+            self.assertTrue(monitor._install_curl_cffi())
+
+            with curl_requests.Session() as session:
+                response = session.get(base + "/sync/challenge")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.text, "authenticated")
+                post = session.post(base + "/sync/post-challenge", data="payload")
+                self.assertEqual(post.status_code, 403)
+
+            asyncio.run(run_async_case())
+
+            self.assertEqual(handoffs, [("sync", 403), ("async", 403)])
+            self.assertEqual(sum(1 for method, path, _ in seen if path.endswith("/sync/challenge")), 2)
+            self.assertEqual(sum(1 for method, path, _ in seen if path.endswith("/async/challenge")), 2)
+            self.assertEqual(sum(1 for method, path, _ in seen if path.endswith("/sync/post-challenge")), 1)
+            self.assertEqual(sum(1 for method, path, _ in seen if path.endswith("/async/post-challenge")), 1)
+            for method, path, cookie in seen:
+                if path.endswith("/challenge") and "browser_auth=ok" in cookie:
+                    self.assertEqual(method, "GET")
+        finally:
+            server.shutdown()
+            server.server_close()
+            server_thread.join(timeout=2)
+            curl_requests.Session._request_once = original_sync_once
+            curl_requests.AsyncSession._request_once = original_async_once
+            monitor._browser_state = original_browser_state
+            monitor._fetch_browser_cookie_header = original_cookie_lookup
+            monitor._diagnostic = original_diagnostic
+            monitor._approved_browser_handoff = original_handoff
             monitor._PAUSE_EVENT.set()
             monitor._LOCAL.inside = False
 

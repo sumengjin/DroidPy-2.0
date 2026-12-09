@@ -1416,6 +1416,7 @@ def _install_curl_cffi():
     try:
         import copy
         import asyncio
+        import contextvars
         from http.cookiejar import CookieJar
         from urllib.parse import urljoin
         from curl_cffi.requests import Session as CurlSession
@@ -1560,6 +1561,10 @@ def _install_curl_cffi():
         )
         return outgoing, cookies
 
+    async_retry_guard = contextvars.ContextVar(
+        "droidpy_curl_cffi_async_retry", default=False
+    )
+
     sync_type = CurlSession
     original_sync_once = getattr(sync_type, "_request_once", None)
     installed_any = False
@@ -1581,93 +1586,151 @@ def _install_curl_cffi():
             request_cookies = kwargs.get("cookies")
             initial_origin = origin(url)
             max_redirects = redirect_limit(session, kwargs)
-            history = []
-            current_url = str(url)
             current_method = method
             current_kwargs = dict(kwargs)
             positional_args = list(args)
-            previous_url = None
+            request_has_body = any(
+                current_kwargs.get(name) is not None
+                for name in ("data", "content", "json", "multipart")
+            )
+            stream = bool(current_kwargs.get("stream", False))
 
-            while True:
-                same_origin = origin(current_url) == initial_origin
-                hop_kwargs = dict(current_kwargs)
-                hop_kwargs["allow_redirects"] = False
-                hop_headers, hop_cookies = prepare_hop_sync(
-                    session, current_url, base_headers, request_cookies,
-                    script_cookie, same_origin, previous_url,
-                )
-                hop_kwargs["headers"] = hop_headers
-                hop_kwargs["cookies"] = hop_cookies
-                if previous_url:
-                    previous_parts = urlsplit(previous_url)
-                    current_parts = urlsplit(current_url)
-                    if not (previous_parts.scheme == "https" and current_parts.scheme == "http"):
-                        hop_kwargs["referer"] = previous_url
-                    else:
-                        hop_kwargs["referer"] = None
-                response = original_sync_once(
-                    session, current_method, current_url,
-                    *positional_args, **hop_kwargs
-                )
-                status = int(getattr(response, "status_code", 0) or 0)
-                location = str(getattr(response, "headers", {}).get("Location", "") or "")
-                if not redirect_option or status not in (301, 302, 303, 307, 308) or not location:
-                    response.history = history
-                    response.redirect_count = len(history)
-                    if history:
-                        response.redirect_url = current_url
-                    return response
-                if max_redirects == 0:
-                    response.history = history
-                    response.redirect_count = len(history)
-                    return response
-                if len(history) >= max_redirects:
-                    raise TooManyRedirects("Exceeded max redirects.", response=response)
+            def run_chain():
+                hop_base_headers = CurlHeaders(base_headers)
+                history = []
+                current_url = str(url)
+                hop_method = current_method
+                hop_kwargs_base = dict(current_kwargs)
+                hop_args = list(positional_args)
+                previous_url = None
 
-                target_url = urljoin(str(getattr(response, "url", "") or current_url), location)
-                if urlsplit(target_url).scheme not in ("http", "https"):
-                    response.history = history
-                    response.redirect_count = len(history)
-                    return response
-
-                body = current_kwargs.get("content")
-                if body is None:
-                    body = current_kwargs.get("data")
-                body_position = None
-                if hasattr(body, "tell") and hasattr(body, "seek"):
-                    try:
-                        body_position = body.tell()
-                    except Exception:
-                        body_position = None
-                replayable = body is None or isinstance(
-                    body, (bytes, bytearray, str, dict, list, tuple)
-                ) or body_position is not None
-                if status in (307, 308) and not replayable:
-                    response.history = history
-                    response.redirect_count = len(history)
-                    return response
-
-                history.append(response)
-                if getattr(response, "_stream", None) is not None:
-                    response.close()
-                previous_url = current_url
-                current_method, current_kwargs, base_headers = redirect_method(
-                    status, current_method, dict(current_kwargs), CurlHeaders(base_headers)
-                )
-                if body_position is not None and body is not None:
-                    try:
-                        body.seek(body_position)
-                    except Exception:
-                        response.history = history[:-1]
-                        response.redirect_count = len(response.history)
+                while True:
+                    same_origin = origin(current_url) == initial_origin
+                    hop_kwargs = dict(hop_kwargs_base)
+                    hop_kwargs["allow_redirects"] = False
+                    hop_headers, hop_cookies = prepare_hop_sync(
+                        session, current_url, hop_base_headers, request_cookies,
+                        script_cookie, same_origin, previous_url,
+                    )
+                    hop_kwargs["headers"] = hop_headers
+                    hop_kwargs["cookies"] = hop_cookies
+                    if previous_url:
+                        previous_parts = urlsplit(previous_url)
+                        current_parts = urlsplit(current_url)
+                        if not (previous_parts.scheme == "https" and current_parts.scheme == "http"):
+                            hop_kwargs["referer"] = previous_url
+                        else:
+                            hop_kwargs["referer"] = None
+                    response = original_sync_once(
+                        session, hop_method, current_url, *hop_args, **hop_kwargs
+                    )
+                    status = int(getattr(response, "status_code", 0) or 0)
+                    location = str(getattr(response, "headers", {}).get("Location", "") or "")
+                    if (not redirect_option or status not in (301, 302, 303, 307, 308)
+                            or not location):
+                        response.history = history
+                        response.redirect_count = len(history)
+                        if history:
+                            response.redirect_url = current_url
                         return response
-                current_url = target_url
-                current_kwargs["params"] = None
-                current_kwargs["allow_redirects"] = False
-                current_kwargs["headers"] = base_headers
-                current_kwargs["cookies"] = request_cookies if origin(current_url) == initial_origin else None
-                if positional_args:
-                    positional_args[0] = None
+                    if max_redirects == 0:
+                        response.history = history
+                        response.redirect_count = len(history)
+                        return response
+                    if len(history) >= max_redirects:
+                        raise TooManyRedirects("Exceeded max redirects.", response=response)
+
+                    target_url = urljoin(str(getattr(response, "url", "") or current_url), location)
+                    if urlsplit(target_url).scheme not in ("http", "https"):
+                        response.history = history
+                        response.redirect_count = len(history)
+                        return response
+
+                    body = hop_kwargs_base.get("content")
+                    if body is None:
+                        body = hop_kwargs_base.get("data")
+                    body_position = None
+                    if hasattr(body, "tell") and hasattr(body, "seek"):
+                        try:
+                            body_position = body.tell()
+                        except Exception:
+                            body_position = None
+                    replayable = body is None or isinstance(
+                        body, (bytes, bytearray, str, dict, list, tuple)
+                    ) or body_position is not None
+                    if status in (307, 308) and not replayable:
+                        response.history = history
+                        response.redirect_count = len(history)
+                        return response
+
+                    history.append(response)
+                    if getattr(response, "_stream", None) is not None:
+                        response.close()
+                    previous_url = current_url
+                    hop_method, hop_kwargs_base, hop_base_headers = redirect_method(
+                        status, hop_method, dict(hop_kwargs_base), CurlHeaders(hop_base_headers)
+                    )
+                    if body_position is not None and body is not None:
+                        try:
+                            body.seek(body_position)
+                        except Exception:
+                            response.history = history[:-1]
+                            response.redirect_count = len(response.history)
+                            return response
+                    current_url = target_url
+                    hop_kwargs_base["params"] = None
+                    hop_kwargs_base["allow_redirects"] = False
+                    hop_kwargs_base["headers"] = hop_base_headers
+                    hop_kwargs_base["cookies"] = request_cookies if origin(current_url) == initial_origin else None
+                    if hop_args:
+                        hop_args[0] = None
+
+            response = run_chain()
+            if getattr(_LOCAL, "curl_cffi_handoff_retry", False):
+                return response
+            if str(method or "GET").upper() not in ("GET", "HEAD", "OPTIONS") or request_has_body:
+                return response
+
+            decision = _classify(
+                response, inspect_body=not stream, request_url=str(url)
+            )
+            if not decision:
+                if stream:
+                    _diagnostic("response_body_not_inspected", host=_host(str(response.url)),
+                                method=method, status=response.status_code,
+                                reason="streaming_response_preserved", adapter="curl_cffi")
+                return response
+
+            target_url = str(getattr(response, "url", "") or url)
+            status = int(getattr(response, "status_code", 0) or 0)
+            _diagnostic("challenge_detected", host=_host(target_url), method=method,
+                        status=status,
+                        reason=getattr(_LOCAL, "classification_reason", "unknown"),
+                        adapter="curl_cffi")
+            handoff = _approved_browser_handoff(target_url, decision, status)
+            if not handoff or not handoff.get("approved"):
+                return response
+
+            try:
+                response.close()
+            except Exception:
+                pass
+            _diagnostic("request_retry_started", host=_host(target_url),
+                        method=method, adapter="curl_cffi")
+            previous_retry = getattr(_LOCAL, "curl_cffi_handoff_retry", False)
+            _LOCAL.curl_cffi_handoff_retry = True
+            try:
+                retried = scoped_sync_request_once(session, method, url, *args, **kwargs)
+                _diagnostic("request_retry_completed", host=_host(str(retried.url)),
+                            method=method, retry_status=retried.status_code,
+                            adapter="curl_cffi")
+                return retried
+            except Exception as retry_error:
+                _diagnostic("request_retry_failed", host=_host(target_url), method=method,
+                            reason=retry_error.__class__.__name__, adapter="curl_cffi")
+                raise
+            finally:
+                _LOCAL.curl_cffi_handoff_retry = previous_retry
 
         scoped_sync_request_once._droidpy_cookie_scoped = True
         sync_type._request_once = scoped_sync_request_once
@@ -1693,93 +1756,155 @@ def _install_curl_cffi():
             request_cookies = kwargs.get("cookies")
             initial_origin = origin(url)
             max_redirects = redirect_limit(session, kwargs)
-            history = []
-            current_url = str(url)
             current_method = method
             current_kwargs = dict(kwargs)
             positional_args = list(args)
-            previous_url = None
+            request_has_body = any(
+                current_kwargs.get(name) is not None
+                for name in ("data", "content", "json", "multipart")
+            )
+            stream = bool(current_kwargs.get("stream", False))
 
-            while True:
-                same_origin = origin(current_url) == initial_origin
-                hop_kwargs = dict(current_kwargs)
-                hop_kwargs["allow_redirects"] = False
-                hop_headers, hop_cookies = await prepare_hop_async(
-                    session, current_url, base_headers, request_cookies,
-                    script_cookie, same_origin, previous_url,
-                )
-                hop_kwargs["headers"] = hop_headers
-                hop_kwargs["cookies"] = hop_cookies
-                if previous_url:
-                    previous_parts = urlsplit(previous_url)
-                    current_parts = urlsplit(current_url)
-                    if not (previous_parts.scheme == "https" and current_parts.scheme == "http"):
-                        hop_kwargs["referer"] = previous_url
-                    else:
-                        hop_kwargs["referer"] = None
-                response = await original_async_once(
-                    session, current_method, current_url,
-                    *positional_args, **hop_kwargs
-                )
-                status = int(getattr(response, "status_code", 0) or 0)
-                location = str(getattr(response, "headers", {}).get("Location", "") or "")
-                if not redirect_option or status not in (301, 302, 303, 307, 308) or not location:
-                    response.history = history
-                    response.redirect_count = len(history)
-                    if history:
-                        response.redirect_url = current_url
-                    return response
-                if max_redirects == 0:
-                    response.history = history
-                    response.redirect_count = len(history)
-                    return response
-                if len(history) >= max_redirects:
-                    raise TooManyRedirects("Exceeded max redirects.", response=response)
+            async def run_chain():
+                hop_base_headers = CurlHeaders(base_headers)
+                history = []
+                current_url = str(url)
+                hop_method = current_method
+                hop_kwargs_base = dict(current_kwargs)
+                hop_args = list(positional_args)
+                previous_url = None
 
-                target_url = urljoin(str(getattr(response, "url", "") or current_url), location)
-                if urlsplit(target_url).scheme not in ("http", "https"):
-                    response.history = history
-                    response.redirect_count = len(history)
-                    return response
-
-                body = current_kwargs.get("content")
-                if body is None:
-                    body = current_kwargs.get("data")
-                body_position = None
-                if hasattr(body, "tell") and hasattr(body, "seek"):
-                    try:
-                        body_position = body.tell()
-                    except Exception:
-                        body_position = None
-                replayable = body is None or isinstance(
-                    body, (bytes, bytearray, str, dict, list, tuple)
-                ) or body_position is not None
-                if status in (307, 308) and not replayable:
-                    response.history = history
-                    response.redirect_count = len(history)
-                    return response
-
-                history.append(response)
-                if getattr(response, "_stream", None) is not None:
-                    await response.aclose()
-                previous_url = current_url
-                current_method, current_kwargs, base_headers = redirect_method(
-                    status, current_method, dict(current_kwargs), CurlHeaders(base_headers)
-                )
-                if body_position is not None and body is not None:
-                    try:
-                        body.seek(body_position)
-                    except Exception:
-                        response.history = history[:-1]
-                        response.redirect_count = len(response.history)
+                while True:
+                    await asyncio.to_thread(_PAUSE_EVENT.wait)
+                    same_origin = origin(current_url) == initial_origin
+                    hop_kwargs = dict(hop_kwargs_base)
+                    hop_kwargs["allow_redirects"] = False
+                    hop_headers, hop_cookies = await prepare_hop_async(
+                        session, current_url, hop_base_headers, request_cookies,
+                        script_cookie, same_origin, previous_url,
+                    )
+                    hop_kwargs["headers"] = hop_headers
+                    hop_kwargs["cookies"] = hop_cookies
+                    if previous_url:
+                        previous_parts = urlsplit(previous_url)
+                        current_parts = urlsplit(current_url)
+                        if not (previous_parts.scheme == "https" and current_parts.scheme == "http"):
+                            hop_kwargs["referer"] = previous_url
+                        else:
+                            hop_kwargs["referer"] = None
+                    response = await original_async_once(
+                        session, hop_method, current_url, *hop_args, **hop_kwargs
+                    )
+                    status = int(getattr(response, "status_code", 0) or 0)
+                    location = str(getattr(response, "headers", {}).get("Location", "") or "")
+                    if (not redirect_option or status not in (301, 302, 303, 307, 308)
+                            or not location):
+                        response.history = history
+                        response.redirect_count = len(history)
+                        if history:
+                            response.redirect_url = current_url
                         return response
-                current_url = target_url
-                current_kwargs["params"] = None
-                current_kwargs["allow_redirects"] = False
-                current_kwargs["headers"] = base_headers
-                current_kwargs["cookies"] = request_cookies if origin(current_url) == initial_origin else None
-                if positional_args:
-                    positional_args[0] = None
+                    if max_redirects == 0:
+                        response.history = history
+                        response.redirect_count = len(history)
+                        return response
+                    if len(history) >= max_redirects:
+                        raise TooManyRedirects("Exceeded max redirects.", response=response)
+
+                    target_url = urljoin(str(getattr(response, "url", "") or current_url), location)
+                    if urlsplit(target_url).scheme not in ("http", "https"):
+                        response.history = history
+                        response.redirect_count = len(history)
+                        return response
+
+                    body = hop_kwargs_base.get("content")
+                    if body is None:
+                        body = hop_kwargs_base.get("data")
+                    body_position = None
+                    if hasattr(body, "tell") and hasattr(body, "seek"):
+                        try:
+                            body_position = body.tell()
+                        except Exception:
+                            body_position = None
+                    replayable = body is None or isinstance(
+                        body, (bytes, bytearray, str, dict, list, tuple)
+                    ) or body_position is not None
+                    if status in (307, 308) and not replayable:
+                        response.history = history
+                        response.redirect_count = len(history)
+                        return response
+
+                    history.append(response)
+                    if getattr(response, "_stream", None) is not None:
+                        await response.aclose()
+                    previous_url = current_url
+                    hop_method, hop_kwargs_base, hop_base_headers = redirect_method(
+                        status, hop_method, dict(hop_kwargs_base), CurlHeaders(hop_base_headers)
+                    )
+                    if body_position is not None and body is not None:
+                        try:
+                            body.seek(body_position)
+                        except Exception:
+                            response.history = history[:-1]
+                            response.redirect_count = len(response.history)
+                            return response
+                    current_url = target_url
+                    hop_kwargs_base["params"] = None
+                    hop_kwargs_base["allow_redirects"] = False
+                    hop_kwargs_base["headers"] = hop_base_headers
+                    hop_kwargs_base["cookies"] = request_cookies if origin(current_url) == initial_origin else None
+                    if hop_args:
+                        hop_args[0] = None
+
+            response = await run_chain()
+            if async_retry_guard.get():
+                return response
+            if str(method or "GET").upper() not in ("GET", "HEAD", "OPTIONS") or request_has_body:
+                return response
+
+            decision = _classify(
+                response, inspect_body=not stream, request_url=str(url)
+            )
+            if not decision:
+                if stream:
+                    _diagnostic("response_body_not_inspected", host=_host(str(response.url)),
+                                method=method, status=response.status_code,
+                                reason="streaming_response_preserved", adapter="curl_cffi")
+                return response
+
+            target_url = str(getattr(response, "url", "") or url)
+            status = int(getattr(response, "status_code", 0) or 0)
+            classification_reason = getattr(_LOCAL, "classification_reason", "unknown")
+            _diagnostic("challenge_detected", host=_host(target_url), method=method,
+                        status=status, reason=classification_reason, adapter="curl_cffi")
+
+            def run_handoff():
+                _LOCAL.classification_reason = classification_reason
+                return _approved_browser_handoff(target_url, decision, status)
+
+            handoff = await asyncio.to_thread(run_handoff)
+            if not handoff or not handoff.get("approved"):
+                return response
+
+            try:
+                await response.aclose()
+            except Exception:
+                pass
+            _diagnostic("request_retry_started", host=_host(target_url),
+                        method=method, adapter="curl_cffi")
+            token = async_retry_guard.set(True)
+            try:
+                retried = await scoped_async_request_once(session, method, url, *args, **kwargs)
+                _diagnostic("request_retry_completed", host=_host(str(retried.url)),
+                            method=method, retry_status=retried.status_code,
+                            adapter="curl_cffi")
+                return retried
+            except Exception as retry_error:
+                _diagnostic("request_retry_failed", host=_host(target_url), method=method,
+                            reason=retry_error.__class__.__name__, adapter="curl_cffi")
+                raise
+            finally:
+                async_retry_guard.reset(token)
 
         scoped_async_request_once._droidpy_cookie_scoped = True
         async_type._request_once = scoped_async_request_once
