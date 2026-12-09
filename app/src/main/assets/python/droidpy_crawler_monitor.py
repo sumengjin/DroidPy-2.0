@@ -448,6 +448,11 @@ class _ReplayReader:
         head = self._prefix.readline(size)
         return head if len(head) == size or head.endswith(b"\n") else head + self._readline(size - len(head))
 
+    def readinto(self, buffer):
+        data = self.read(len(buffer))
+        buffer[:len(data)] = data
+        return len(data)
+
     def readlines(self, hint=-1):
         lines = []
         total = 0
@@ -486,7 +491,7 @@ def _peek_urllib_body(response, limit=65536):
     replay = _ReplayReader(prefix or b"", read, readline)
     # Keep response.fp untouched so urllib retains ownership of the original
     # stream, chunk decoder, close semantics, and other response internals.
-    for name in ("read", "readline", "readlines"):
+    for name in ("read", "readline", "readinto", "readlines"):
         try:
             setattr(response, name, getattr(replay, name))
         except Exception:

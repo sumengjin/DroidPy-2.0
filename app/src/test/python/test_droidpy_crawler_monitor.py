@@ -418,6 +418,16 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         finally:
             response_obj.close()
 
+        readinto_response = http.client.HTTPResponse(FakeSocket(wire_response))
+        readinto_response.begin()
+        try:
+            monitor._peek_urllib_body(readinto_response, limit=4)
+            buffer = bytearray(len(body))
+            self.assertEqual(readinto_response.readinto(buffer), len(body))
+            self.assertEqual(bytes(buffer), body)
+        finally:
+            readinto_response.close()
+
     def test_urllib_browser_request_clone_merges_cookies_and_user_agent(self):
         host = "example.test"
         monitor._BROWSER_SESSIONS[host] = {
