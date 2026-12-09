@@ -795,9 +795,8 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
 
         class Prepared:
             url = "https://example.test/data"
-            headers = {}
-            def prepare_cookies(self, jar):
-                pass
+            def __init__(self):
+                self.headers = {}
 
         old = (monitor._BRIDGE, monitor._TOKEN)
         host = "example.test"
@@ -810,12 +809,18 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         try:
             monitor._BRIDGE = "http://127.0.0.1:8767"
             monitor._TOKEN = "run-token"
+            first_request = Prepared()
+            second_request = Prepared()
             with mock.patch.object(monitor, "_fetch_session_revision", side_effect=[1, 2]), \
-                 mock.patch.object(monitor, "_fetch_persisted_browser_session", return_value=None):
-                monitor._apply_browser_state(session, Prepared(), lambda **kwargs: kwargs)
-                self.assertEqual(len(session.cookies.values), 1)
-                monitor._apply_browser_state(session, Prepared(), lambda **kwargs: kwargs)
+                 mock.patch.object(monitor, "_fetch_persisted_browser_session", return_value=None), \
+                 mock.patch.object(monitor, "_fetch_browser_cookie_header", return_value="sid=valid"):
+                monitor._apply_browser_state(session, first_request, lambda **kwargs: kwargs)
+                self.assertEqual(first_request.headers.get("Cookie"), "sid=valid")
+                self.assertEqual(session.cookies.values, [])
+                monitor._apply_browser_state(session, second_request, lambda **kwargs: kwargs)
+            self.assertNotIn("Cookie", second_request.headers)
             self.assertEqual(session.cookies.values, [])
+            self.assertNotIn(host, monitor._BROWSER_SESSIONS)
         finally:
             monitor._BRIDGE, monitor._TOKEN = old
             monitor._BROWSER_SESSIONS.pop(host, None)
