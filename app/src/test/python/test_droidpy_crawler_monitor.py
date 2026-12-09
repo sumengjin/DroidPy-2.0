@@ -2160,7 +2160,13 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
 
             base = "http://127.0.0.1:%d" % server.server_port
             response = manager.request("GET", base + "/sync/challenge")
-            self.assertEqual(response.status, 200)
+            self.assertEqual(
+                response.status, 200,
+                "handoffs=%r seen=%r context=%r" % (
+                    handoffs, seen,
+                    getattr(monitor._LOCAL, "urllib3_cookie_context", None),
+                ),
+            )
             self.assertEqual(response.data, b"authenticated")
 
             post = manager.request("POST", base + "/sync/post-challenge", body=b"payload")
