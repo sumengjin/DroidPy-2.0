@@ -18,6 +18,13 @@ data class CrawlerSessionSummary(val host: String, val savedAtMillis: Long, val 
  * Encrypted app-private crawler sessions. Revision counters share the same
  * SharedPreferences transaction as saves/deletes to prevent stale-cache races.
  */
+internal fun nextCrawlerSessionGlobalRevision(currentGlobalRevision: Long, hostRevisions: Collection<Long>): Long {
+    val maxHostRevision = hostRevisions.maxOrNull() ?: 0L
+    // revision() exposes global + host revision. After clearAll, the new global
+    // value must exceed every value any host could have observed before clearing.
+    return Math.addExact(Math.addExact(currentGlobalRevision, maxHostRevision), 1L)
+}
+
 object CrawlerSessionStore {
     private const val PREFS_NAME = "droidpy_crawler_sessions_v1"
     private const val KEY_ALIAS = "droidpy.crawler.sessions.v1"
@@ -145,7 +152,13 @@ object CrawlerSessionStore {
     @Synchronized
     fun clearAll(context: Context): Boolean {
         val prefs = preferences(context)
-        val nextRevision = prefs.getLong(GLOBAL_REVISION_KEY, 0L) + 1L
+        val currentGlobalRevision = prefs.getLong(GLOBAL_REVISION_KEY, 0L)
+        val hostRevisions = prefs.all.entries
+            .asSequence()
+            .filter { it.key.startsWith(REVISION_PREFIX) }
+            .mapNotNull { it.value as? Long }
+            .toList()
+        val nextRevision = nextCrawlerSessionGlobalRevision(currentGlobalRevision, hostRevisions)
         val cleared = prefs.edit().clear().putLong(GLOBAL_REVISION_KEY, nextRevision).commit()
         runCatching {
             val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
