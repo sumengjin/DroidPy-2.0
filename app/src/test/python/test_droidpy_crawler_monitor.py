@@ -1030,6 +1030,67 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             monitor._PAUSE_EVENT.set()
             monitor._LOCAL.inside = False
 
+    def test_httpx_sync_redirect_rescopes_browser_cookies_per_hop(self):
+        class FakeRequest:
+            def __init__(self, method, url, headers=None, content=b"", extensions=None):
+                self.method, self.url = method, url
+                self.headers = dict(headers or {})
+                self.content = content
+                self.extensions = dict(extensions or {})
+
+        class FakeResponse:
+            def __init__(self, request):
+                self.status_code = 200
+                self.url = request.url
+                self.headers = {"Content-Type": "text/plain"}
+                self.content = b"ok"
+                self.encoding = "utf-8"
+                self.history = []
+            def close(self):
+                pass
+
+        class FakeClient:
+            def __init__(self):
+                self.calls = []
+            def _send_single_request(self, request):
+                self.calls.append(request)
+                return FakeResponse(request)
+            def send(self, request, **kwargs):
+                first = self._send_single_request(request)
+                redirected = FakeRequest(
+                    "GET", "https://example.test/public/data",
+                    headers=dict(request.headers),
+                )
+                return self._send_single_request(redirected)
+
+        fake_httpx = SimpleNamespace(
+            Client=FakeClient, AsyncClient=None, Request=FakeRequest,
+            Headers=lambda values: dict(values),
+        )
+        host = "example.test"
+        with mock.patch.dict("sys.modules", {"httpx": fake_httpx}), \
+             mock.patch.object(monitor, "_browser_state", return_value={"user_agent": "Browser UA"}), \
+             mock.patch.object(
+                 monitor, "_fetch_browser_cookie_header",
+                 side_effect=lambda url, _state=None: (
+                     "private_sid=private" if "/private/" in url else "public_sid=public"
+                 ),
+             ) as lookup:
+            self.assertTrue(monitor._install_httpx())
+            client = FakeClient()
+            original = FakeRequest(
+                "GET", "https://example.test/private/start",
+                headers={"Cookie": "script=keep"},
+            )
+            result = client.send(original)
+        self.assertEqual(result.url, "https://example.test/public/data")
+        self.assertEqual(len(client.calls), 2)
+        self.assertEqual(client.calls[0].headers["Cookie"], "script=keep; private_sid=private")
+        self.assertEqual(client.calls[1].headers["Cookie"], "script=keep; public_sid=public")
+        self.assertNotIn("private_sid", client.calls[1].headers["Cookie"])
+        self.assertEqual(original.headers["Cookie"], "script=keep")
+        self.assertEqual(lookup.call_count, 2)
+
     def test_httpx_post_receives_browser_cookies_without_challenge_replay(self):
         class FakeRequest:
             def __init__(self, method, url, headers=None, content=b"", extensions=None):

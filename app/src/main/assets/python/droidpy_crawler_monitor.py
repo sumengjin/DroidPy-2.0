@@ -885,50 +885,50 @@ def _install_requests():
 
 
 
-def _copy_httpx_request_with_browser_state(request, httpx):
-    """Clone a replayable HTTPX request and merge URL-scoped browser cookies."""
+def _copy_httpx_request_with_browser_state(request, httpx, include_cookies=True):
+    """Shallow-copy an HTTPX request so its original body stream stays intact."""
     try:
-        content = request.content
+        import copy
+        clone = copy.copy(request)
+        headers = dict(request.headers)
     except Exception:
-        # Streaming request bodies cannot be safely cloned or replayed.
         return None
     url = str(getattr(request, "url", "") or "")
     host = _host(url)
     if not host:
-        return request
+        return clone
     state = _browser_state(host)
     if not state:
-        return request
-    headers = dict(request.headers)
-    native_cookie_lookup = bool(_BRIDGE and _TOKEN)
-    browser_cookie_header = _fetch_browser_cookie_header(url, state)
-    existing_cookie = headers.get("Cookie") or headers.get("cookie") or ""
-    if browser_cookie_header:
-        merged = _merge_cookie_headers(existing_cookie, browser_cookie_header)
-        if merged:
-            headers["Cookie"] = merged
-            headers.pop("cookie", None)
-    elif not native_cookie_lookup:
-        browser_cookies = state.get("cookies") or {}
-        if isinstance(browser_cookies, dict) and browser_cookies:
-            merged = _merge_cookie_headers(
-                existing_cookie,
-                "; ".join(f"{name}={value}" for name, value in browser_cookies.items())
-            )
+        return clone
+    if include_cookies:
+        native_cookie_lookup = bool(_BRIDGE and _TOKEN)
+        browser_cookie_header = _fetch_browser_cookie_header(url, state)
+        existing_cookie = headers.get("Cookie") or headers.get("cookie") or ""
+        if browser_cookie_header:
+            merged = _merge_cookie_headers(existing_cookie, browser_cookie_header)
             if merged:
                 headers["Cookie"] = merged
                 headers.pop("cookie", None)
+        elif not native_cookie_lookup:
+            browser_cookies = state.get("cookies") or {}
+            if isinstance(browser_cookies, dict) and browser_cookies:
+                merged = _merge_cookie_headers(
+                    existing_cookie,
+                    "; ".join(f"{name}={value}" for name, value in browser_cookies.items())
+                )
+                if merged:
+                    headers["Cookie"] = merged
+                    headers.pop("cookie", None)
     user_agent = state.get("user_agent")
     if user_agent:
         headers["User-Agent"] = str(user_agent)
         headers.pop("user-agent", None)
-    return httpx.Request(
-        method=request.method,
-        url=request.url,
-        headers=headers,
-        content=content,
-        extensions=dict(getattr(request, "extensions", {}) or {}),
-    )
+    try:
+        clone.headers = httpx.Headers(headers)
+    except Exception:
+        clone.headers = headers
+    return clone
+
 
 def _install_httpx():
     """Monitor optional HTTPX clients without changing existing script call sites."""
@@ -940,6 +940,21 @@ def _install_httpx():
     installed_any = False
     client_type = getattr(httpx, "Client", None)
     if client_type is not None:
+        # HTTPX resolves redirects inside _send_handling_redirects and calls
+        # _send_single_request once per hop. Scope cookies here, not only at
+        # Client.send, so a redirected path/host gets its own WebView cookies.
+        original_single_request = getattr(client_type, "_send_single_request", None)
+        if original_single_request is not None and not getattr(
+                original_single_request, "_droidpy_cookie_scoped", False):
+            def scoped_single_request(client, request):
+                if getattr(_LOCAL, "inside", False):
+                    return original_single_request(client, request)
+                _PAUSE_EVENT.wait()
+                outgoing = _copy_httpx_request_with_browser_state(request, httpx)
+                return original_single_request(client, outgoing or request)
+            scoped_single_request._droidpy_cookie_scoped = True
+            client_type._send_single_request = scoped_single_request
+
         original_send = client_type.send
         if not getattr(original_send, "_droidpy_crawler_wrapped", False):
             def monitored_send(client, request, **kwargs):
@@ -952,7 +967,7 @@ def _install_httpx():
                     request_has_body = bool(request.content)
                 except Exception:
                     request_has_body = True
-                effective_request = _copy_httpx_request_with_browser_state(request, httpx)
+                effective_request = _copy_httpx_request_with_browser_state(request, httpx, include_cookies=False)
                 response = original_send(client, effective_request or request, **kwargs)
                 if method not in ("GET", "HEAD", "OPTIONS") or request_has_body:
                     return response
@@ -1003,6 +1018,21 @@ def _install_httpx():
 
     async_client_type = getattr(httpx, "AsyncClient", None)
     if async_client_type is not None:
+        original_async_single_request = getattr(
+            async_client_type, "_send_single_request", None
+        )
+        if original_async_single_request is not None and not getattr(
+                original_async_single_request, "_droidpy_cookie_scoped", False):
+            async def scoped_async_single_request(client, request):
+                import asyncio
+                if getattr(_LOCAL, "inside", False):
+                    return await original_async_single_request(client, request)
+                await asyncio.to_thread(_PAUSE_EVENT.wait)
+                outgoing = _copy_httpx_request_with_browser_state(request, httpx)
+                return await original_async_single_request(client, outgoing or request)
+            scoped_async_single_request._droidpy_cookie_scoped = True
+            async_client_type._send_single_request = scoped_async_single_request
+
         original_async_send = async_client_type.send
         if not getattr(original_async_send, "_droidpy_crawler_wrapped", False):
             async def monitored_async_send(client, request, **kwargs):
@@ -1016,7 +1046,7 @@ def _install_httpx():
                     request_has_body = bool(request.content)
                 except Exception:
                     request_has_body = True
-                effective_request = _copy_httpx_request_with_browser_state(request, httpx)
+                effective_request = _copy_httpx_request_with_browser_state(request, httpx, include_cookies=False)
                 response = await original_async_send(client, effective_request or request, **kwargs)
                 if method not in ("GET", "HEAD", "OPTIONS") or request_has_body:
                     return response
