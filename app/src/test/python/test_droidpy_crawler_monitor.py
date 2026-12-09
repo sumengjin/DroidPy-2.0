@@ -1282,16 +1282,16 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
 
         async def run_case():
             loop_thread.append(threading.get_ident())
-            with mock.patch.dict("sys.modules", {"httpx": fake_httpx}), \\
-                 mock.patch.object(monitor, "_browser_state", return_value={"user_agent": "Async Browser UA"}), \\
+            with mock.patch.dict("sys.modules", {"httpx": fake_httpx}), \
+                 mock.patch.object(monitor, "_browser_state", return_value={"user_agent": "Async Browser UA"}), \
                  mock.patch.object(
                      monitor, "_fetch_browser_cookie_header",
                      side_effect=lambda url, _state=None: (
                          "private_sid=private" if "/private/" in url else "public_sid=public"
                      ),
-                 ) as lookup, \\
+                 ) as lookup, \
                  mock.patch.object(monitor, "_copy_httpx_request_with_browser_state",
-                                   side_effect=tracked_copy), \\
+                                   side_effect=tracked_copy), \
                  mock.patch.object(monitor, "_diagnostic"):
                 self.assertTrue(monitor._install_httpx())
                 client = FakeAsyncClient()
