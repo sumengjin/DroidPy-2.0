@@ -2647,12 +2647,12 @@ def clipboard_set(text):
 
                 method == "POST" && path == "/crawler/session/cookies" -> {
                     val requestUrl = bodyJson.optString("url", "")
-                    val parsedUrl = runCatching { Uri.parse(requestUrl) }.getOrNull()
+                    val parsedUrl = runCatching { URI(requestUrl) }.getOrNull()
                     val scheme = parsedUrl?.scheme?.lowercase().orEmpty()
                     val host = parsedUrl?.host?.lowercase().orEmpty()
                     val validUrl = requestUrl.length <= 8192 &&
                         scheme in setOf("http", "https") &&
-                        parsedUrl?.userInfo.isNullOrBlank() &&
+                        parsedUrl?.rawUserInfo.isNullOrBlank() &&
                         host.matches(Regex("[a-z0-9.-]{1,253}"))
                     if (!validUrl) {
                         writeJson(out, 400, JSONObject().put("ok", false).put("error", "Invalid crawler request URL"))
