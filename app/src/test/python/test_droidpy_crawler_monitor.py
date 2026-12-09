@@ -1549,7 +1549,7 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
 
         def cookie_for_url(url, _state=None):
             lookup_threads.append(threading.get_ident())
-            path = urlsplit(url).path
+            path = monitor.urlsplit(url).path
             if path.startswith("/private/"):
                 return "private_sid=private"
             if path.startswith("/public/"):
@@ -1600,7 +1600,7 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                             base + "/challenge-post", data=b"do-not-replay"
                         )
                         self.assertEqual(post.status, 403)
-                        await post.release() if False else asyncio.sleep(0)
+                        await post.text()
 
                         redirected = await session.get(base + "/private/start")
                         self.assertEqual(redirected.status, 200)
