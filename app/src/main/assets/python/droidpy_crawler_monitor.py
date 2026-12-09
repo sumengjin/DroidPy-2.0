@@ -1245,6 +1245,113 @@ def _install_aiohttp():
 
     return installed_any
 
+
+def _install_urllib3():
+    """Scope Android WebView cookies to each urllib3 URL/redirect hop.
+
+    Both PoolManager and direct HTTPConnectionPool calls are supported. A
+    per-thread request context preserves the caller's Cookie header while
+    discarding browser cookies injected for the previous redirect URL.
+    """
+    try:
+        import copy
+        import urllib3
+        from urllib3._collections import HTTPHeaderDict
+    except Exception:
+        return False
+
+    local_name = "urllib3_cookie_context"
+    pool_type = getattr(urllib3, "HTTPConnectionPool", None)
+    manager_type = getattr(urllib3, "PoolManager", None)
+    if pool_type is None:
+        return False
+
+    def absolute_url(pool, url):
+        value = str(url or "")
+        if urlsplit(value).scheme:
+            return value
+        scheme = str(getattr(pool, "scheme", "https") or "https")
+        host = str(getattr(pool, "host", "") or "")
+        if ":" in host and not host.startswith("["):
+            host = "[" + host + "]"
+        return scheme + "://" + host + (value if value.startswith("/") else "/" + value)
+
+    def scoped_headers(pool, url, headers, context):
+        target = absolute_url(pool, url)
+        host = _host(target)
+        try:
+            outgoing = headers.copy() if headers is not None else HTTPHeaderDict()
+        except Exception:
+            outgoing = HTTPHeaderDict(headers or {})
+        # Never forward the monitor's previous-hop Cookie header. Restore only
+        # the original script-supplied value before asking Android for this URL.
+        try:
+            outgoing.pop("Cookie", None)
+        except Exception:
+            try:
+                del outgoing["Cookie"]
+            except Exception:
+                pass
+        script_cookie = context.get("script_cookie", "")
+        if script_cookie:
+            outgoing["Cookie"] = script_cookie
+        state = _browser_state(host) if host else None
+        if state and urlsplit(target).scheme in ("http", "https"):
+            browser_cookie = _fetch_browser_cookie_header(target, state)
+            merged = _merge_cookie_headers(script_cookie, browser_cookie)
+            if merged:
+                outgoing["Cookie"] = merged
+            user_agent = state.get("user_agent")
+            if user_agent:
+                outgoing["User-Agent"] = str(user_agent)
+        return outgoing
+
+    def wrap_urlopen(owner_type, method_name, pool_mode):
+        original = getattr(owner_type, method_name, None)
+        if original is None or getattr(original, "_droidpy_cookie_scoped", False):
+            return False
+
+        def scoped_urlopen(owner, method, url, *args, **kwargs):
+            if getattr(_LOCAL, "inside", False) or getattr(_LOCAL, "urllib3_skip", False):
+                return original(owner, method, url, *args, **kwargs)
+            context = getattr(_LOCAL, local_name, None)
+            owns_context = context is None
+            if owns_context:
+                supplied = kwargs.get("headers")
+                try:
+                    script_cookie = str((supplied or {}).get("Cookie", "") or "")
+                except Exception:
+                    script_cookie = ""
+                context = {"script_cookie": script_cookie}
+                setattr(_LOCAL, local_name, context)
+            try:
+                if pool_mode:
+                    outgoing = scoped_headers(owner, url, kwargs.get("headers"), context)
+                    kwargs["headers"] = outgoing
+                return original(owner, method, url, *args, **kwargs)
+            finally:
+                if owns_context:
+                    try:
+                        delattr(_LOCAL, local_name)
+                    except AttributeError:
+                        pass
+
+        scoped_urlopen._droidpy_cookie_scoped = True
+        setattr(owner_type, method_name, scoped_urlopen)
+        return True
+
+    # The manager wrapper keeps the original caller Cookie across its recursive
+    # redirect loop. The pool wrapper also supports direct pool use and handles
+    # each redirect recursion performed inside HTTPConnectionPool.urlopen.
+    manager_ready = wrap_urlopen(manager_type, "urlopen", False) if manager_type else False
+    pool_ready = wrap_urlopen(pool_type, "urlopen", True)
+    if manager_ready:
+        # Manager requests enter a pool with a context already established, so
+        # the pool wrapper performs per-hop URL scoping. Manager context creation
+        # must retain the caller Cookie without modifying the caller's mapping.
+        pass
+    return bool(manager_ready or pool_ready)
+
 def install():
     global _INSTALLED
     if _INSTALLED or not _ENABLED:
@@ -1254,5 +1361,6 @@ def install():
     requests_ready = _install_requests()
     httpx_ready = _install_httpx()
     aiohttp_ready = _install_aiohttp()
+    urllib3_ready = _install_urllib3()
     _diagnostic("monitor_started",
-                adapter=",".join(name for name, ready in (("urllib", urllib_ready), ("requests", requests_ready), ("httpx", httpx_ready), ("aiohttp", aiohttp_ready)) if ready))
+                adapter=",".join(name for name, ready in (("urllib", urllib_ready), ("requests", requests_ready), ("httpx", httpx_ready), ("aiohttp", aiohttp_ready), ("urllib3", urllib3_ready)) if ready))

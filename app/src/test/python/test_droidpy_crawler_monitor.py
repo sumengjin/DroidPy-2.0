@@ -1646,5 +1646,64 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
 
 
 
+class Urllib3CrawlerAdapterTests(unittest.TestCase):
+    def test_pool_manager_redirect_rescopes_browser_cookie_for_each_path(self):
+        import urllib3
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        seen = []
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Cookie", "")))
+                if self.path == "/private/start":
+                    self.send_response(302)
+                    self.send_header("Location", "/public/data")
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"ok")
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        manager = urllib3.PoolManager()
+        original_enabled = monitor._ENABLED
+        original_bridge, original_token = monitor._BRIDGE, monitor._TOKEN
+        try:
+            monitor._ENABLED = True
+            monitor._BRIDGE = "http://127.0.0.1"
+            monitor._TOKEN = "test-token"
+            monitor._browser_state = lambda host: {"user_agent": "DroidPy-Test"} if host == "127.0.0.1" else {}
+            monitor._fetch_browser_cookie_header = lambda url, state: (
+                "private_only=1" if monitor.urlsplit(url).path == "/private/start"
+                else "public_only=1" if monitor.urlsplit(url).path == "/public/data"
+                else ""
+            )
+            self.assertTrue(monitor._install_urllib3())
+            response = manager.request(
+                "GET", "http://127.0.0.1:%d/private/start" % server.server_port,
+                headers={"Cookie": "script_cookie=keep"},
+                redirect=True,
+            )
+            self.assertEqual(response.status, 200)
+            self.assertEqual(len(seen), 2)
+            self.assertIn("script_cookie=keep", seen[0][1])
+            self.assertIn("private_only=1", seen[0][1])
+            self.assertNotIn("public_only=1", seen[0][1])
+            self.assertIn("script_cookie=keep", seen[1][1])
+            self.assertIn("public_only=1", seen[1][1])
+            self.assertNotIn("private_only=1", seen[1][1])
+        finally:
+            manager.clear()
+            server.shutdown()
+            server.server_close()
+            monitor._ENABLED = original_enabled
+            monitor._BRIDGE, monitor._TOKEN = original_bridge, original_token
+            monitor._INSTALLED = False
+
+
 if __name__ == "__main__":
     unittest.main()
