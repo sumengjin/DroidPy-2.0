@@ -1646,6 +1646,123 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
 
 
 
+class CurlCffiCrawlerAdapterTests(unittest.TestCase):
+    def test_sync_and_async_sessions_rescope_cookies_for_redirect_hops(self):
+        import curl_cffi
+        from curl_cffi import requests as curl_requests
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        self.assertEqual(curl_cffi.__version__, "0.17.1")
+        seen = []
+        lookup_paths = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((
+                    self.path,
+                    self.headers.get("Cookie", ""),
+                    self.headers.get("User-Agent", ""),
+                ))
+                if self.path.endswith("/private/start"):
+                    self.send_response(302)
+                    self.send_header(
+                        "Location", self.path.replace("/private/start", "/public/data")
+                    )
+                    self.send_header("Set-Cookie", "jar_cookie=fromserver; Path=/")
+                    self.end_headers()
+                    return
+                body = b"curl_cffi redirect completed"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+        base = "http://127.0.0.1:%d" % server.server_port
+
+        original_sync_once = curl_requests.Session._request_once
+        original_async_once = curl_requests.AsyncSession._request_once
+        original_browser_state = monitor._browser_state
+        original_cookie_lookup = monitor._fetch_browser_cookie_header
+        original_diagnostic = monitor._diagnostic
+
+        def browser_state(host):
+            return {"user_agent": "DroidPy curl_cffi WebView UA"} if host == "127.0.0.1" else None
+
+        def cookie_for_url(url, _state=None):
+            path = monitor.urlsplit(url).path
+            lookup_paths.append(path)
+            if "/private/" in path:
+                return "private_sid=private"
+            if "/public/" in path:
+                return "public_sid=public"
+            return ""
+
+        async def run_async_case():
+            async with curl_requests.AsyncSession() as session:
+                response = await session.get(
+                    base + "/async/private/start",
+                    headers={"Cookie": "script=keep"},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.text, "curl_cffi redirect completed")
+                self.assertEqual(response.redirect_count, 1)
+                self.assertEqual(len(response.history), 1)
+
+        try:
+            monitor._PAUSE_EVENT.set()
+            monitor._browser_state = browser_state
+            monitor._fetch_browser_cookie_header = cookie_for_url
+            monitor._diagnostic = lambda *args, **kwargs: None
+            self.assertTrue(monitor._install_curl_cffi())
+
+            with curl_requests.Session() as session:
+                response = session.get(
+                    base + "/sync/private/start",
+                    headers={"Cookie": "script=keep"},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.text, "curl_cffi redirect completed")
+                self.assertEqual(response.redirect_count, 1)
+                self.assertEqual(len(response.history), 1)
+
+            asyncio.run(run_async_case())
+
+            self.assertEqual(lookup_paths, [
+                "/sync/private/start", "/sync/public/data",
+                "/async/private/start", "/async/public/data",
+            ])
+            for prefix in ("/sync/", "/async/"):
+                private = next(item for item in seen if item[0] == prefix + "private/start")
+                public = next(item for item in seen if item[0] == prefix + "public/data")
+                self.assertIn("script=keep", private[1])
+                self.assertIn("private_sid=private", private[1])
+                self.assertNotIn("public_sid=public", private[1])
+                self.assertIn("script=keep", public[1])
+                self.assertIn("jar_cookie=fromserver", public[1])
+                self.assertIn("public_sid=public", public[1])
+                self.assertNotIn("private_sid=private", public[1])
+                self.assertIn("DroidPy curl_cffi WebView UA", private[2])
+                self.assertIn("DroidPy curl_cffi WebView UA", public[2])
+        finally:
+            server.shutdown()
+            server.server_close()
+            server_thread.join(timeout=2)
+            curl_requests.Session._request_once = original_sync_once
+            curl_requests.AsyncSession._request_once = original_async_once
+            monitor._browser_state = original_browser_state
+            monitor._fetch_browser_cookie_header = original_cookie_lookup
+            monitor._diagnostic = original_diagnostic
+            monitor._PAUSE_EVENT.set()
+            monitor._LOCAL.inside = False
+
+
 class ScrapyCrawlerAdapterTests(unittest.TestCase):
     def test_scrapy_219_reactorless_aiohttp_handler_scopes_browser_cookies(self):
         import scrapy

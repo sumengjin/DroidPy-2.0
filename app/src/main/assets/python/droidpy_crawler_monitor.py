@@ -1405,6 +1405,411 @@ def _install_urllib3():
         pass
     return bool(manager_ready or pool_ready)
 
+
+def _install_curl_cffi():
+    """Apply URL-scoped WebView cookies to curl_cffi sync and async sessions.
+
+    curl_cffi delegates redirects to libcurl. We disable automatic redirects
+    inside _request_once and follow HTTP redirects one hop at a time so each
+    target URL receives its own Android CookieManager result.
+    """
+    try:
+        import copy
+        import asyncio
+        from http.cookiejar import CookieJar
+        from urllib.request import Request as CookieRequest
+        from urllib.parse import urljoin
+        from curl_cffi.requests import Session as CurlSession
+        from curl_cffi.requests import AsyncSession as CurlAsyncSession
+        from curl_cffi.requests.cookies import Cookies as CurlCookies
+        from curl_cffi.requests.headers import Headers as CurlHeaders
+        from curl_cffi.requests.exceptions import TooManyRedirects
+    except Exception:
+        return False
+
+    def origin(url):
+        try:
+            parsed = urlsplit(str(url or ""))
+            scheme = parsed.scheme.lower()
+            host = (parsed.hostname or "").lower()
+            port = parsed.port or (443 if scheme == "https" else 80)
+            return scheme, host, port
+        except Exception:
+            return None
+
+    def cookie_header_for_url(session, url, request_cookies):
+        host = _host(url)
+        if not host:
+            return ""
+        jar = CookieJar()
+
+        def add_source(source):
+            if source is None:
+                return
+            try:
+                if isinstance(source, CurlCookies):
+                    source_jar = source.jar
+                elif isinstance(source, CookieJar):
+                    source_jar = source
+                elif hasattr(source, "jar"):
+                    source_jar = source.jar
+                else:
+                    source_jar = CurlCookies(source).jar
+                lock = getattr(source_jar, "_cookies_lock", None)
+                if lock is not None:
+                    lock.acquire()
+                    try:
+                        items = [copy.copy(cookie) for cookie in source_jar]
+                    finally:
+                        lock.release()
+                else:
+                    items = [copy.copy(cookie) for cookie in source_jar]
+                for cookie in items:
+                    if not cookie.domain:
+                        cookie.domain = host
+                        cookie.domain_specified = False
+                        cookie.domain_initial_dot = False
+                    if not cookie.path:
+                        cookie.path = "/"
+                        cookie.path_specified = False
+                    jar.set_cookie(cookie)
+            except Exception:
+                return
+
+        add_source(getattr(session, "cookies", None))
+        add_source(request_cookies)
+        try:
+            request = CookieRequest(str(url))
+            jar.add_cookie_header(request)
+            return str(request.get_header("Cookie") or "")
+        except Exception:
+            return ""
+
+    def script_cookie_header(session, request_headers):
+        session_cookie = ""
+        try:
+            session_cookie = str(getattr(session, "headers", {}).get("Cookie", "") or "")
+        except Exception:
+            pass
+        request_cookie = ""
+        try:
+            request_cookie = str(request_headers.get("Cookie", "") or "")
+        except Exception:
+            pass
+        return _merge_cookie_headers(session_cookie, request_cookie)
+
+    def make_hop_headers(session, url, base_headers, request_cookies,
+                         script_cookie, allow_script, state, browser_cookie):
+        outgoing = CurlHeaders(base_headers or {})
+        try:
+            outgoing.pop("Cookie", None)
+        except Exception:
+            pass
+        same_origin_script = script_cookie if allow_script else ""
+        jar_cookie = cookie_header_for_url(
+            session, url, request_cookies if allow_script else None
+        )
+        merged = _merge_cookie_headers(jar_cookie, same_origin_script)
+        merged = _merge_cookie_headers(merged, browser_cookie)
+        if merged:
+            outgoing["Cookie"] = merged
+        elif not allow_script:
+            # Explicitly override a session-level Cookie header on cross-origin
+            # redirects; matching session-jar cookies were already collected.
+            outgoing["Cookie"] = ""
+
+        if not allow_script:
+            try:
+                outgoing.pop("Authorization", None)
+            except Exception:
+                pass
+            # Session-level Authorization is also suppressed by this header.
+            outgoing["Authorization"] = ""
+
+        user_agent = state.get("user_agent") if state else None
+        if user_agent:
+            outgoing["User-Agent"] = str(user_agent)
+        return outgoing
+
+    def redirect_limit(session, kwargs):
+        value = kwargs.get("max_redirects")
+        if value is None:
+            value = getattr(session, "max_redirects", 30)
+        try:
+            value = int(value)
+        except Exception:
+            value = 30
+        return 30 if value < 0 else value
+
+    def redirect_method(status, method, kwargs, headers):
+        current = str(method or "GET").upper()
+        rewrite = (status == 303 and current != "HEAD") or (
+            status in (301, 302) and current == "POST"
+        )
+        if not rewrite:
+            return current, kwargs, headers
+        current = "GET"
+        for name in ("data", "content", "json", "multipart", "files"):
+            kwargs.pop(name, None)
+        for name in ("Content-Length", "Content-Type", "Transfer-Encoding"):
+            try:
+                headers.pop(name, None)
+            except Exception:
+                pass
+        return current, kwargs, headers
+
+    def prepare_hop_sync(session, target, base_headers, request_cookies,
+                         script_cookie, allow_script, previous_url):
+        host = _host(target)
+        state = _browser_state(host) if host and urlsplit(target).scheme in ("http", "https") else None
+        browser_cookie = _fetch_browser_cookie_header(target, state) if state else ""
+        outgoing = make_hop_headers(
+            session, target, base_headers, request_cookies, script_cookie,
+            allow_script, state, browser_cookie,
+        )
+        return outgoing
+
+    async def prepare_hop_async(session, target, base_headers, request_cookies,
+                                script_cookie, allow_script, previous_url):
+        host = _host(target)
+        state = None
+        browser_cookie = ""
+        if host and urlsplit(target).scheme in ("http", "https"):
+            state = await asyncio.to_thread(_browser_state, host)
+            if state:
+                browser_cookie = await asyncio.to_thread(
+                    _fetch_browser_cookie_header, target, state
+                )
+        return make_hop_headers(
+            session, target, base_headers, request_cookies, script_cookie,
+            allow_script, state, browser_cookie,
+        )
+
+    sync_type = CurlSession
+    original_sync_once = getattr(sync_type, "_request_once", None)
+    installed_any = False
+    if original_sync_once is not None and not getattr(
+        original_sync_once, "_droidpy_cookie_scoped", False
+    ):
+        def scoped_sync_request_once(session, method, url, *args, **kwargs):
+            if getattr(_LOCAL, "inside", False):
+                return original_sync_once(session, method, url, *args, **kwargs)
+            _PAUSE_EVENT.wait()
+            redirect_option = kwargs.get("allow_redirects")
+            if redirect_option is None:
+                redirect_option = getattr(session, "allow_redirects", True)
+            if redirect_option is not True and redirect_option is not False:
+                return original_sync_once(session, method, url, *args, **kwargs)
+
+            base_headers = CurlHeaders(kwargs.get("headers") or {})
+            script_cookie = script_cookie_header(session, base_headers)
+            request_cookies = kwargs.get("cookies")
+            initial_origin = origin(url)
+            max_redirects = redirect_limit(session, kwargs)
+            history = []
+            current_url = str(url)
+            current_method = method
+            current_kwargs = dict(kwargs)
+            positional_args = list(args)
+            previous_url = None
+
+            while True:
+                same_origin = origin(current_url) == initial_origin
+                hop_kwargs = dict(current_kwargs)
+                hop_kwargs["allow_redirects"] = False
+                hop_kwargs["headers"] = prepare_hop_sync(
+                    session, current_url, base_headers, request_cookies,
+                    script_cookie, same_origin, previous_url,
+                )
+                hop_kwargs["cookies"] = None
+                if previous_url:
+                    previous_parts = urlsplit(previous_url)
+                    current_parts = urlsplit(current_url)
+                    if not (previous_parts.scheme == "https" and current_parts.scheme == "http"):
+                        hop_kwargs["referer"] = previous_url
+                    else:
+                        hop_kwargs["referer"] = None
+                response = original_sync_once(
+                    session, current_method, current_url,
+                    *positional_args, **hop_kwargs
+                )
+                status = int(getattr(response, "status_code", 0) or 0)
+                location = str(getattr(response, "headers", {}).get("Location", "") or "")
+                if not redirect_option or status not in (301, 302, 303, 307, 308) or not location:
+                    response.history = history
+                    response.redirect_count = len(history)
+                    if history:
+                        response.redirect_url = current_url
+                    return response
+                if max_redirects == 0:
+                    response.history = history
+                    response.redirect_count = len(history)
+                    return response
+                if len(history) >= max_redirects:
+                    raise TooManyRedirects("Exceeded max redirects.", response=response)
+
+                target_url = urljoin(str(getattr(response, "url", "") or current_url), location)
+                if urlsplit(target_url).scheme not in ("http", "https"):
+                    response.history = history
+                    response.redirect_count = len(history)
+                    return response
+
+                body = current_kwargs.get("content")
+                if body is None:
+                    body = current_kwargs.get("data")
+                body_position = None
+                if hasattr(body, "tell") and hasattr(body, "seek"):
+                    try:
+                        body_position = body.tell()
+                    except Exception:
+                        body_position = None
+                replayable = body is None or isinstance(
+                    body, (bytes, bytearray, str, dict, list, tuple)
+                ) or body_position is not None
+                if status in (307, 308) and not replayable:
+                    response.history = history
+                    response.redirect_count = len(history)
+                    return response
+
+                history.append(response)
+                if getattr(response, "_stream", None) is not None:
+                    response.close()
+                previous_url = current_url
+                current_method, current_kwargs, base_headers = redirect_method(
+                    status, current_method, dict(current_kwargs), CurlHeaders(base_headers)
+                )
+                if body_position is not None and body is not None:
+                    try:
+                        body.seek(body_position)
+                    except Exception:
+                        response.history = history[:-1]
+                        response.redirect_count = len(response.history)
+                        return response
+                current_url = target_url
+                current_kwargs["params"] = None
+                current_kwargs["allow_redirects"] = False
+                current_kwargs["headers"] = base_headers
+                current_kwargs["cookies"] = request_cookies if origin(current_url) == initial_origin else None
+                if positional_args:
+                    positional_args[0] = None
+
+        scoped_sync_request_once._droidpy_cookie_scoped = True
+        sync_type._request_once = scoped_sync_request_once
+        installed_any = True
+
+    async_type = CurlAsyncSession
+    original_async_once = getattr(async_type, "_request_once", None)
+    if original_async_once is not None and not getattr(
+        original_async_once, "_droidpy_cookie_scoped", False
+    ):
+        async def scoped_async_request_once(session, method, url, *args, **kwargs):
+            if getattr(_LOCAL, "inside", False):
+                return await original_async_once(session, method, url, *args, **kwargs)
+            await asyncio.to_thread(_PAUSE_EVENT.wait)
+            redirect_option = kwargs.get("allow_redirects")
+            if redirect_option is None:
+                redirect_option = getattr(session, "allow_redirects", True)
+            if redirect_option is not True and redirect_option is not False:
+                return await original_async_once(session, method, url, *args, **kwargs)
+
+            base_headers = CurlHeaders(kwargs.get("headers") or {})
+            script_cookie = script_cookie_header(session, base_headers)
+            request_cookies = kwargs.get("cookies")
+            initial_origin = origin(url)
+            max_redirects = redirect_limit(session, kwargs)
+            history = []
+            current_url = str(url)
+            current_method = method
+            current_kwargs = dict(kwargs)
+            positional_args = list(args)
+            previous_url = None
+
+            while True:
+                same_origin = origin(current_url) == initial_origin
+                hop_kwargs = dict(current_kwargs)
+                hop_kwargs["allow_redirects"] = False
+                hop_kwargs["headers"] = await prepare_hop_async(
+                    session, current_url, base_headers, request_cookies,
+                    script_cookie, same_origin, previous_url,
+                )
+                hop_kwargs["cookies"] = None
+                if previous_url:
+                    previous_parts = urlsplit(previous_url)
+                    current_parts = urlsplit(current_url)
+                    if not (previous_parts.scheme == "https" and current_parts.scheme == "http"):
+                        hop_kwargs["referer"] = previous_url
+                    else:
+                        hop_kwargs["referer"] = None
+                response = await original_async_once(
+                    session, current_method, current_url,
+                    *positional_args, **hop_kwargs
+                )
+                status = int(getattr(response, "status_code", 0) or 0)
+                location = str(getattr(response, "headers", {}).get("Location", "") or "")
+                if not redirect_option or status not in (301, 302, 303, 307, 308) or not location:
+                    response.history = history
+                    response.redirect_count = len(history)
+                    if history:
+                        response.redirect_url = current_url
+                    return response
+                if max_redirects == 0:
+                    response.history = history
+                    response.redirect_count = len(history)
+                    return response
+                if len(history) >= max_redirects:
+                    raise TooManyRedirects("Exceeded max redirects.", response=response)
+
+                target_url = urljoin(str(getattr(response, "url", "") or current_url), location)
+                if urlsplit(target_url).scheme not in ("http", "https"):
+                    response.history = history
+                    response.redirect_count = len(history)
+                    return response
+
+                body = current_kwargs.get("content")
+                if body is None:
+                    body = current_kwargs.get("data")
+                body_position = None
+                if hasattr(body, "tell") and hasattr(body, "seek"):
+                    try:
+                        body_position = body.tell()
+                    except Exception:
+                        body_position = None
+                replayable = body is None or isinstance(
+                    body, (bytes, bytearray, str, dict, list, tuple)
+                ) or body_position is not None
+                if status in (307, 308) and not replayable:
+                    response.history = history
+                    response.redirect_count = len(history)
+                    return response
+
+                history.append(response)
+                if getattr(response, "_stream", None) is not None:
+                    await response.aclose()
+                previous_url = current_url
+                current_method, current_kwargs, base_headers = redirect_method(
+                    status, current_method, dict(current_kwargs), CurlHeaders(base_headers)
+                )
+                if body_position is not None and body is not None:
+                    try:
+                        body.seek(body_position)
+                    except Exception:
+                        response.history = history[:-1]
+                        response.redirect_count = len(response.history)
+                        return response
+                current_url = target_url
+                current_kwargs["params"] = None
+                current_kwargs["allow_redirects"] = False
+                current_kwargs["headers"] = base_headers
+                current_kwargs["cookies"] = request_cookies if origin(current_url) == initial_origin else None
+                if positional_args:
+                    positional_args[0] = None
+
+        scoped_async_request_once._droidpy_cookie_scoped = True
+        async_type._request_once = scoped_async_request_once
+        installed_any = True
+
+    return installed_any
+
 def install():
     global _INSTALLED
     if _INSTALLED or not _ENABLED:
@@ -1415,5 +1820,6 @@ def install():
     httpx_ready = _install_httpx()
     aiohttp_ready = _install_aiohttp()
     urllib3_ready = _install_urllib3()
+    curl_cffi_ready = _install_curl_cffi()
     _diagnostic("monitor_started",
-                adapter=",".join(name for name, ready in (("urllib", urllib_ready), ("requests", requests_ready), ("httpx", httpx_ready), ("aiohttp", aiohttp_ready), ("urllib3", urllib3_ready)) if ready))
+                adapter=",".join(name for name, ready in (("urllib", urllib_ready), ("requests", requests_ready), ("httpx", httpx_ready), ("aiohttp", aiohttp_ready), ("urllib3", urllib3_ready), ("curl_cffi", curl_cffi_ready)) if ready))
