@@ -29,14 +29,31 @@ public class TerminalViewportPolicyTest {
     public void viewportNeverMovesBelowBottomRow() {
         assertEquals(0, TerminalViewportPolicy.preserveTopRow(-2, -20, 100));
     }
+
     @Test
-    public void upwardFingerFlingUsesTheSameDirectionAsDrag() {
-        assertEquals(16, TerminalScrollMotionPolicy.flingVelocityY(-1000f, 0.5f, 30f, false));
+    public void upwardFingerFlingUsesPixelVelocityTowardOlderScrollback() {
+        assertEquals(-500, TerminalScrollMotionPolicy.flingVelocityY(-1000f, 0.5f, false));
     }
 
     @Test
-    public void downwardFingerFlingUsesTheSameDirectionAsDrag() {
-        assertEquals(-16, TerminalScrollMotionPolicy.flingVelocityY(1000f, 0.5f, 30f, false));
+    public void downwardFingerFlingUsesPixelVelocityTowardLiveBottom() {
+        assertEquals(500, TerminalScrollMotionPolicy.flingVelocityY(1000f, 0.5f, false));
+    }
+
+    @Test
+    public void flingStartsAtPhysicalPixelPositionForCurrentTopRow() {
+        assertEquals(-600, TerminalScrollMotionPolicy.flingScrollPositionPx(-20, 30f));
+    }
+
+    @Test
+    public void flingPixelDistanceConvertsToRowsAndRetainsFractionalRemainder() {
+        int rows = TerminalScrollMotionPolicy.flingDeltaRowsFromPixelDistance(-47, 0f, 30f);
+        float remainder = TerminalScrollMotionPolicy.flingRemainderFromPixelDistance(
+            -47, 0f, 30f, rows
+        );
+        assertEquals(-1, rows);
+        assertEquals(-17f, remainder, 0.001f);
+        assertEquals(-1, TerminalScrollMotionPolicy.flingDeltaRowsFromPixelDistance(-13, remainder, 30f));
     }
 
     @Test
@@ -58,7 +75,7 @@ public class TerminalViewportPolicyTest {
 
     @Test
     public void mouseTrackingKeepsExistingWheelDirectionMapping() {
-        assertEquals(500, TerminalScrollMotionPolicy.flingVelocityY(-1000f, 0.5f, 30f, true));
-        assertEquals(-500, TerminalScrollMotionPolicy.flingVelocityY(1000f, 0.5f, 30f, true));
+        assertEquals(500, TerminalScrollMotionPolicy.flingVelocityY(-1000f, 0.5f, true));
+        assertEquals(-500, TerminalScrollMotionPolicy.flingVelocityY(1000f, 0.5f, true));
     }
 }

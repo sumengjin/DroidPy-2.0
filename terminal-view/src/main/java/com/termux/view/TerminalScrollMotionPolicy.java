@@ -22,10 +22,10 @@ final class TerminalScrollMotionPolicy {
         return Math.round(topRow * lineSpacing);
     }
 
-    /** Keep velocity in pixels/second so Scroller's pixel-based deceleration stays consistent. */
+    /** Keep scrollback velocity in pixels/second; mouse-wheel emulation keeps its inverted mapping. */
     static int flingVelocityY(float fingerVelocityY, float scale, boolean mouseTracking) {
         int scaledVelocity = (int) (fingerVelocityY * scale);
-        return mouseTracking ? -scaledVelocity : -scaledVelocity;
+        return mouseTracking ? -scaledVelocity : scaledVelocity;
     }
 
     static int flingDeltaRowsFromPixelDistance(
