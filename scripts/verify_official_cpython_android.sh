@@ -22,7 +22,7 @@ curl --fail --location --retry 3 --retry-delay 2 "${ARCHIVE_URL}" --output "${AR
 
 echo "${EXPECTED_SHA256}  ${ARCHIVE}" | sha256sum --check -
 
-tar -tzf "${ARCHIVE}" | sed 's#^\./##' > "${WORK_DIR}/archive-members.txt"
+tar -tzf "${ARCHIVE}" | sed -e 's#^\./##' -e '/^$/d' > "${WORK_DIR}/archive-members.txt"
 if ! grep -Eq '^prefix/lib/libpython3\.14\.so(\.[0-9.]+)?$' "${WORK_DIR}/archive-members.txt"; then
   echo "::error::Official Android package is missing libpython3.14.so"
   exit 1
@@ -46,7 +46,7 @@ while IFS= read -r member; do
       ;;
   esac
   case "${member}" in
-    prefix|prefix/*) ;;
+    prefix|prefix/*|README.md|android.py|android-env.sh|testbed|testbed/*) ;;
     *)
       echo "::error::Unexpected top-level path in CPython archive: ${member}"
       exit 1
