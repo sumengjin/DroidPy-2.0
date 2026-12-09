@@ -1396,8 +1396,9 @@ def _install_urllib3():
                             target_url = str(response.geturl() or "")
                         except Exception:
                             target_url = ""
-                    if not target_url:
-                        target_url = absolute_url(owner, url)
+                    if not _host(target_url):
+                        pool_for_url = getattr(response, "_pool", None)
+                        target_url = absolute_url(pool_for_url or owner, url)
                     retry_state = getattr(response, "retries", None)
                     redirect_history = [
                         SimpleNamespace(url=str(getattr(item, "url", "") or ""))

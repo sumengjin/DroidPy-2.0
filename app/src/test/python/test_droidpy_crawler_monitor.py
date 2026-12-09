@@ -2162,8 +2162,9 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
             response = manager.request("GET", base + "/sync/challenge")
             self.assertEqual(
                 response.status, 200,
-                "handoffs=%r seen=%r context=%r" % (
+                "handoffs=%r seen=%r reason=%r context=%r" % (
                     handoffs, seen,
+                    getattr(monitor._LOCAL, "classification_reason", None),
                     getattr(monitor._LOCAL, "urllib3_cookie_context", None),
                 ),
             )
