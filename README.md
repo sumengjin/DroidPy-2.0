@@ -26,7 +26,7 @@ The v1.2.42 native workspace persistence, crash-safe editor draft recovery, scri
 
 1. Restore the editor/terminal workspace and adaptive phone/tablet behavior in native Compose.
 2. Restore project files, settings, logs, browser, themes, and editor tools.
-3. Integrate and validate the existing ARM64 Python/Termux runtime as a separate milestone.
+3. Keep the Termux shell/PTY during transition while adding the official Android CPython ARM64 embedded runtime; migrate Python execution only after full parity.
 
 ## Python runtime direction
 

@@ -4,6 +4,14 @@
 
 DroidPy's long-term primary Python runtime is the official CPython Android distribution for `aarch64-linux-android`, beginning with a pinned Python 3.14 maintenance release. The current reference package is the official Python 3.14.11 Android embeddable package (aarch64). Do not track a floating "latest" URL in production builds: pin the exact release, artifact URL, and verified SHA-256/signature metadata.
 
+The current pinned reference artifact is:
+
+- URL: `https://www.python.org/ftp/python/3.14.11/python-3.14.11-aarch64-linux-android.tar.gz`
+- SHA-256: `7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4`
+- Target: `aarch64-linux-android` / `arm64-v8a`
+
+The checksum is pinned from the official Python 3.14.11 release page. The CI preflight verifies this artifact and its ELF architecture before any JNI integration work. Do not track a floating "latest" URL in production builds.
+
 This is a staged migration. The existing Termux prefix, Python 3.14.10 environment, package database, shell and PTY remain intact until the official runtime has passed the same end-to-end acceptance matrix. No existing user scripts or accepted behavior may be broken to accelerate the migration.
 
 ## Important platform distinction
