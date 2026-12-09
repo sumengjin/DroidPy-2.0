@@ -967,7 +967,10 @@ def _install_httpx():
                     request_has_body = bool(request.content)
                 except Exception:
                     request_has_body = True
-                effective_request = _copy_httpx_request_with_browser_state(request, httpx, include_cookies=False)
+                per_hop_scoping = callable(getattr(client_type, "_send_single_request", None))
+                effective_request = _copy_httpx_request_with_browser_state(
+                    request, httpx, include_cookies=not per_hop_scoping
+                )
                 response = original_send(client, effective_request or request, **kwargs)
                 if method not in ("GET", "HEAD", "OPTIONS") or request_has_body:
                     return response
@@ -1046,7 +1049,10 @@ def _install_httpx():
                     request_has_body = bool(request.content)
                 except Exception:
                     request_has_body = True
-                effective_request = _copy_httpx_request_with_browser_state(request, httpx, include_cookies=False)
+                per_hop_scoping = callable(getattr(async_client_type, "_send_single_request", None))
+                effective_request = _copy_httpx_request_with_browser_state(
+                    request, httpx, include_cookies=not per_hop_scoping
+                )
                 response = await original_async_send(client, effective_request or request, **kwargs)
                 if method not in ("GET", "HEAD", "OPTIONS") or request_has_body:
                     return response
