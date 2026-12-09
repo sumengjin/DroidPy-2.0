@@ -1,3 +1,4 @@
+import http.client
 import io
 import textwrap
 import unittest
@@ -389,6 +390,33 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         decision = monitor._urllib_response_decision(response_obj)
         self.assertIn("人機驗證", decision)
         self.assertEqual(response_obj.read(), body)
+
+    def test_urllib_chunked_response_body_is_decoded_and_replayed(self):
+        class FakeSocket:
+            def __init__(self, payload):
+                self.stream = io.BytesIO(payload)
+
+            def makefile(self, mode):
+                return self.stream
+
+        body = b"hello world"
+        wire_response = (
+            b"HTTP/1.1 200 OK\r\n"
+            b"Transfer-Encoding: chunked\r\n"
+            b"Content-Type: text/html; charset=utf-8\r\n"
+            b"\r\n"
+            b"5\r\nhello\r\n"
+            b"6\r\n world\r\n"
+            b"0\r\n\r\n"
+        )
+        response_obj = http.client.HTTPResponse(FakeSocket(wire_response))
+        response_obj.begin()
+        try:
+            inspected = monitor._peek_urllib_body(response_obj, limit=4)
+            self.assertEqual(inspected, b"hell")
+            self.assertEqual(response_obj.read(), body)
+        finally:
+            response_obj.close()
 
     def test_urllib_browser_request_clone_merges_cookies_and_user_agent(self):
         host = "example.test"

@@ -427,30 +427,26 @@ def _response_url(response):
 
 
 class _ReplayReader:
-    """Replay an inspected prefix, then continue reading the original stream."""
-    def __init__(self, prefix, stream):
+    """Replay inspected decoded bytes before continuing the original response API."""
+    def __init__(self, prefix, read, readline):
         self._prefix = io.BytesIO(prefix)
-        self._stream = stream
+        self._read = read
+        self._readline = readline
 
     def read(self, size=-1):
         if size is None or size < 0:
-            return self._prefix.read() + self._stream.read()
+            return self._prefix.read() + self._read()
         head = self._prefix.read(size)
-        return head if len(head) == size else head + self._stream.read(size - len(head))
+        return head if len(head) == size else head + self._read(size - len(head))
 
     def readline(self, size=-1):
         if size == 0:
             return b""
         if size is None or size < 0:
             head = self._prefix.readline()
-            return head if head.endswith(b"\n") else head + self._stream.readline()
+            return head if head.endswith(b"\n") else head + self._readline()
         head = self._prefix.readline(size)
-        return head if len(head) == size or head.endswith(b"\n") else head + self._stream.readline(size - len(head))
-
-    def readinto(self, buffer):
-        data = self.read(len(buffer))
-        buffer[:len(data)] = data
-        return len(data)
+        return head if len(head) == size or head.endswith(b"\n") else head + self._readline(size - len(head))
 
     def readlines(self, hint=-1):
         lines = []
@@ -472,35 +468,25 @@ class _ReplayReader:
             raise StopIteration
         return line
 
-    def close(self):
-        self._prefix.close()
-        close = getattr(self._stream, "close", None)
-        if callable(close):
-            close()
-
-    @property
-    def closed(self):
-        return bool(getattr(self._stream, "closed", False))
-
-    def __getattr__(self, name):
-        return getattr(self._stream, name)
-
 
 def _peek_urllib_body(response, limit=65536):
-    stream = getattr(response, "fp", None)
-    if stream is None or not callable(getattr(stream, "read", None)):
+    # Read through urllib's public response API. Reading response.fp directly
+    # bypasses HTTPResponse's chunked-transfer decoder and exposes wire framing
+    # (for example, hexadecimal chunk lengths) to the user's script.
+    read = getattr(response, "read", None)
+    readline = getattr(response, "readline", None)
+    if not callable(read) or not callable(readline):
         return b""
     try:
-        prefix = stream.read(limit)
+        prefix = read(limit)
     except Exception:
         return b""
     if isinstance(prefix, str):
         prefix = prefix.encode("utf-8", errors="replace")
-    replay = _ReplayReader(prefix or b"", stream)
-    response.fp = replay
-    # urllib's addinfourl binds read methods to the original fp during construction.
-    # Replace those bound methods too, otherwise the inspected prefix is lost.
-    for name in ("read", "readline", "readlines", "__iter__", "__next__"):
+    replay = _ReplayReader(prefix or b"", read, readline)
+    # Keep response.fp untouched so urllib retains ownership of the original
+    # stream, chunk decoder, close semantics, and other response internals.
+    for name in ("read", "readline", "readlines"):
         try:
             setattr(response, name, getattr(replay, name))
         except Exception:
