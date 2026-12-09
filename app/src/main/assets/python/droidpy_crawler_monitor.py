@@ -591,6 +591,8 @@ def _copy_urllib_request_with_browser_state(request):
         unverifiable=getattr(request, "unverifiable", False),
         method=request.get_method(),
     )
+    clone._droidpy_browser_managed = True
+    clone._droidpy_script_cookie_header = str(request.get_header("Cookie") or "")
     for name, value in getattr(request, "unredirected_hdrs", {}).items():
         clone.add_unredirected_header(name, value)
     native_cookie_lookup = bool(_BRIDGE and _TOKEN)
@@ -649,10 +651,51 @@ def _approved_browser_handoff(url, reason, status):
     return handoff
 
 
+def _install_urllib_redirect_cookie_scope():
+    """Re-scope injected browser cookies on every urllib redirect target.
+
+    urllib's default redirect handler can copy a manually supplied Cookie header
+    to another host or path. Re-query WebView for the redirected URL instead.
+    """
+    import urllib.request
+    handler_type = urllib.request.HTTPRedirectHandler
+    original_redirect = handler_type.redirect_request
+    if getattr(original_redirect, "_droidpy_cookie_scoped", False):
+        return True
+
+    def scoped_redirect(handler, request, fp, code, message, headers, new_url):
+        redirected = original_redirect(handler, request, fp, code, message, headers, new_url)
+        if redirected is None or not getattr(request, "_droidpy_browser_managed", False):
+            return redirected
+
+        # Keep only the caller's own Cookie header; never forward browser cookies
+        # from the previous URL. WebView decides which browser cookies fit new_url.
+        script_cookie = str(getattr(request, "_droidpy_script_cookie_header", "") or "")
+        try:
+            redirected.remove_header("Cookie")
+        except Exception:
+            pass
+        target_url = str(getattr(redirected, "full_url", "") or new_url or "")
+        target_host = _host(target_url)
+        state = _browser_state(target_host) if target_host else None
+        browser_cookie = _fetch_browser_cookie_header(target_url, state)
+        merged = _merge_cookie_headers(script_cookie, browser_cookie)
+        if merged:
+            redirected.add_header("Cookie", merged)
+        redirected._droidpy_browser_managed = True
+        redirected._droidpy_script_cookie_header = script_cookie
+        return redirected
+
+    scoped_redirect._droidpy_cookie_scoped = True
+    handler_type.redirect_request = scoped_redirect
+    return True
+
+
 def _install_urllib():
     """Monitor stdlib urllib so existing scripts need no DroidPy-specific changes."""
     import urllib.error
     import urllib.request
+    _install_urllib_redirect_cookie_scope()
     opener_type = urllib.request.OpenerDirector
     original_open = opener_type.open
     if getattr(original_open, "_droidpy_crawler_wrapped", False):

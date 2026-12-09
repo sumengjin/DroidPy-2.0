@@ -623,6 +623,59 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         finally:
             monitor._BROWSER_SESSIONS.pop(host, None)
 
+    def test_urllib_redirect_drops_previous_browser_cookie_and_rescopes_target_url(self):
+        from urllib.request import HTTPRedirectHandler
+        monitor._install_urllib_redirect_cookie_scope()
+        request = urllib.request.Request(
+            "https://example.test/private/start",
+            headers={"Cookie": "script=kept; private_sid=browser-secret"},
+        )
+        request._droidpy_browser_managed = True
+        request._droidpy_script_cookie_header = "script=kept"
+        target_headers = Message()
+        target_headers["Location"] = "https://other.test/public"
+        with mock.patch.object(
+            monitor, "_browser_state", return_value={"user_agent": "Browser UA"}
+        ), mock.patch.object(
+            monitor, "_fetch_browser_cookie_header", return_value="public_sid=valid"
+        ) as lookup:
+            redirected = HTTPRedirectHandler().redirect_request(
+                request, None, 302, "Found", target_headers,
+                "https://other.test/public",
+            )
+        self.assertIsNotNone(redirected)
+        self.assertEqual(
+            redirected.get_header("Cookie"),
+            "script=kept; public_sid=valid",
+        )
+        self.assertNotIn("private_sid", redirected.get_header("Cookie"))
+        lookup.assert_called_once_with(
+            "https://other.test/public", {"user_agent": "Browser UA"}
+        )
+        self.assertTrue(redirected._droidpy_browser_managed)
+        self.assertEqual(redirected._droidpy_script_cookie_header, "script=kept")
+
+    def test_urllib_redirect_does_not_forward_browser_cookie_when_target_has_none(self):
+        from urllib.request import HTTPRedirectHandler
+        monitor._install_urllib_redirect_cookie_scope()
+        request = urllib.request.Request(
+            "https://example.test/private/start",
+            headers={"Cookie": "private_sid=browser-secret"},
+        )
+        request._droidpy_browser_managed = True
+        request._droidpy_script_cookie_header = ""
+        target_headers = Message()
+        target_headers["Location"] = "http://external.test/public"
+        with mock.patch.object(monitor, "_browser_state", return_value=None), \
+             mock.patch.object(monitor, "_fetch_browser_cookie_header", return_value="") as lookup:
+            redirected = HTTPRedirectHandler().redirect_request(
+                request, None, 302, "Found", target_headers,
+                "http://external.test/public",
+            )
+        self.assertIsNotNone(redirected)
+        self.assertIsNone(redirected.get_header("Cookie"))
+        lookup.assert_called_once_with("http://external.test/public", None)
+
     def test_urllib_redirect_chain_is_classified_once_and_reuses_browser_cookies(self):
         from urllib.request import BaseHandler, OpenerDirector, HTTPRedirectHandler, HTTPErrorProcessor
 
