@@ -400,54 +400,54 @@ def _clear_injected_requests_cookies(session, host):
             pass
 
 
-def _apply_browser_state(session, request, create_cookie):
+def _apply_browser_state(session, request, create_cookie, include_cookies=True):
     host = _host(getattr(request, "url", ""))
     if not host:
         return
-    _clear_injected_requests_cookies(session, host)
     state = _browser_state(host)
     if not state:
         return
-    native_cookie_lookup = bool(_BRIDGE and _TOKEN)
-    tracked = getattr(session, "_droidpy_browser_cookie_keys", None)
-    if not isinstance(tracked, dict):
-        tracked = {}
-        try:
-            setattr(session, "_droidpy_browser_cookie_keys", tracked)
-        except Exception:
+    if include_cookies:
+        _clear_injected_requests_cookies(session, host)
+        native_cookie_lookup = bool(_BRIDGE and _TOKEN)
+        tracked = getattr(session, "_droidpy_browser_cookie_keys", None)
+        if not isinstance(tracked, dict):
             tracked = {}
-    injected = set()
-    # Legacy/offline fallback only. In DroidPy, Android CookieManager is the
-    # authority and filters cookies for this exact URL on every request.
-    if not native_cookie_lookup:
-        for name, value in (state.get("cookies") or {}).items():
             try:
-                cookie = create_cookie(name=str(name), value=str(value), domain=host, path="/")
-                session.cookies.set_cookie(cookie)
-                injected.add((host, "/", str(name)))
+                setattr(session, "_droidpy_browser_cookie_keys", tracked)
             except Exception:
-                continue
-    if injected and isinstance(tracked, dict):
-        tracked[host] = injected
+                tracked = {}
+        injected = set()
+        # Legacy/offline fallback only. In DroidPy, Android CookieManager is the
+        # authority and filters cookies for this exact URL on every request.
+        if not native_cookie_lookup:
+            for name, value in (state.get("cookies") or {}).items():
+                try:
+                    cookie = create_cookie(name=str(name), value=str(value), domain=host, path="/")
+                    session.cookies.set_cookie(cookie)
+                    injected.add((host, "/", str(name)))
+                except Exception:
+                    continue
+        if injected and isinstance(tracked, dict):
+            tracked[host] = injected
+        browser_cookie_header = _fetch_browser_cookie_header(
+            getattr(request, "url", ""), state
+        )
+        if browser_cookie_header:
+            request.headers["Cookie"] = _merge_cookie_headers(
+                request.headers.get("Cookie"), browser_cookie_header
+            )
+        elif not native_cookie_lookup:
+            request.headers.pop("Cookie", None)
+            try:
+                request.prepare_cookies(session.cookies)
+            except Exception:
+                pass
+        # When Android returns no applicable cookie, preserve the script's own
+        # Cookie header and jar; do not resurrect stale browser cookies.
     user_agent = state.get("user_agent")
     if user_agent:
         session.headers["User-Agent"] = str(user_agent)
-    browser_cookie_header = _fetch_browser_cookie_header(
-        getattr(request, "url", ""), state
-    )
-    if browser_cookie_header:
-        request.headers["Cookie"] = _merge_cookie_headers(
-            request.headers.get("Cookie"), browser_cookie_header
-        )
-    elif not native_cookie_lookup:
-        request.headers.pop("Cookie", None)
-        try:
-            request.prepare_cookies(session.cookies)
-        except Exception:
-            pass
-    # When Android returns no applicable cookie, preserve the script's own
-    # Cookie header and jar; do not resurrect stale browser cookies.
-    if user_agent:
         request.headers["User-Agent"] = str(user_agent)
 
 
@@ -780,6 +780,37 @@ def _install_requests():
         from requests.cookies import create_cookie
     except Exception:
         return False
+    # Requests follows redirects by recursively calling Session.send. Its
+    # prepared request is copied from the caller's request, so inject browser
+    # cookies only into a transport copy: each redirect hop starts clean and
+    # receives cookies selected for that exact URL.
+    adapter_type = requests.adapters.HTTPAdapter
+    original_adapter_send = adapter_type.send
+    if not getattr(original_adapter_send, "_droidpy_cookie_scoped", False):
+        def scoped_adapter_send(adapter, request, **kwargs):
+            if getattr(_LOCAL, "inside", False):
+                return original_adapter_send(adapter, request, **kwargs)
+            url = str(getattr(request, "url", "") or "")
+            host = _host(url)
+            state = _browser_state(host) if host else None
+            if not state:
+                return original_adapter_send(adapter, request, **kwargs)
+            outgoing = request.copy()
+            browser_cookie_header = _fetch_browser_cookie_header(url, state)
+            if browser_cookie_header:
+                merged = _merge_cookie_headers(
+                    outgoing.headers.get("Cookie"), browser_cookie_header
+                )
+                if merged:
+                    outgoing.headers["Cookie"] = merged
+            user_agent = state.get("user_agent")
+            if user_agent:
+                outgoing.headers["User-Agent"] = str(user_agent)
+            return original_adapter_send(adapter, outgoing, **kwargs)
+
+        scoped_adapter_send._droidpy_cookie_scoped = True
+        adapter_type.send = scoped_adapter_send
+
     session_type = requests.sessions.Session
     original_send = session_type.send
     if getattr(original_send, "_droidpy_crawler_wrapped", False):
@@ -791,9 +822,10 @@ def _install_requests():
             return original_send(session, request, **kwargs)
         _PAUSE_EVENT.wait()
         if not getattr(_LOCAL, "inside", False):
-            _apply_browser_state(session, request, create_cookie)
+            _apply_browser_state(session, request, create_cookie, include_cookies=False)
         response = original_send(session, request, **kwargs)
-        if getattr(_LOCAL, "inside", False):
+        if (getattr(_LOCAL, "inside", False)
+                or kwargs.get("allow_redirects", True) is False):
             return response
         method = str(getattr(request, "method", "GET") or "GET").upper()
         if method not in ("GET", "HEAD", "OPTIONS"):
@@ -840,7 +872,7 @@ def _install_requests():
         # Apply the new browser session to this request and future Requests sessions.
         retry = request.copy()
         retry.headers.pop("Cookie", None)
-        _apply_browser_state(session, retry, create_cookie)
+        _apply_browser_state(session, retry, create_cookie, include_cookies=False)
         try:
             response.close()
         except Exception:

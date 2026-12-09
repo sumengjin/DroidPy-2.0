@@ -587,6 +587,83 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         finally:
             monitor._BROWSER_SESSIONS.pop(host, None)
 
+    def test_requests_redirect_rescopes_browser_cookies_for_each_target_url(self):
+        class FakeRequest:
+            def __init__(self, url, headers=None, method="GET"):
+                self.url = url
+                self.headers = dict(headers or {})
+                self.method = method
+            def copy(self):
+                return FakeRequest(self.url, dict(self.headers), self.method)
+
+        class FakeResponse:
+            def __init__(self, request):
+                self.status_code = 200
+                self.url = request.url
+                self.headers = {"Content-Type": "text/plain"}
+                self.content = b"ok"
+                self.encoding = "utf-8"
+                self.history = []
+                self.request = request
+            def close(self):
+                pass
+
+        class FakeAdapter:
+            def __init__(self):
+                self.sent = []
+            def send(self, request, **kwargs):
+                self.sent.append(request)
+                return FakeResponse(request)
+
+        class FakeSession:
+            def __init__(self, adapter):
+                self.adapter = adapter
+                self.headers = {}
+                self.cookies = SimpleNamespace()
+            def send(self, request, **kwargs):
+                response_obj = self.adapter.send(request, **kwargs)
+                if request.url.endswith("/private/start") and kwargs.get("allow_redirects", True):
+                    redirected = request.copy()
+                    redirected.url = "https://example.test/public/data"
+                    return self.send(redirected, allow_redirects=False)
+                return response_obj
+
+        import types
+        fake_requests = types.ModuleType("requests")
+        fake_requests.sessions = SimpleNamespace(Session=FakeSession)
+        fake_requests.adapters = SimpleNamespace(HTTPAdapter=FakeAdapter)
+        fake_requests.cookies = SimpleNamespace(create_cookie=lambda **kwargs: kwargs)
+        fake_requests.__path__ = []
+        with mock.patch.dict("sys.modules", {
+            "requests": fake_requests,
+            "requests.sessions": SimpleNamespace(Session=FakeSession),
+            "requests.adapters": SimpleNamespace(HTTPAdapter=FakeAdapter),
+            "requests.cookies": SimpleNamespace(create_cookie=lambda **kwargs: kwargs),
+        }):
+            self.assertTrue(monitor._install_requests())
+            adapter = FakeAdapter()
+            session = FakeSession(adapter)
+            state = {"user_agent": "Browser UA"}
+            with mock.patch.object(monitor, "_browser_state", return_value=state), \
+                 mock.patch.object(
+                     monitor, "_fetch_browser_cookie_header",
+                     side_effect=lambda url, _state=None: (
+                         "private_sid=private" if "/private/" in url else "public_sid=public"
+                     ),
+                 ) as lookup:
+                original = FakeRequest(
+                    "https://example.test/private/start",
+                    headers={"Cookie": "script=keep"},
+                )
+                result = session.send(original)
+            self.assertEqual(result.url, "https://example.test/public/data")
+            self.assertEqual(len(adapter.sent), 2)
+            self.assertEqual(adapter.sent[0].headers["Cookie"], "script=keep; private_sid=private")
+            self.assertEqual(adapter.sent[1].headers["Cookie"], "script=keep; public_sid=public")
+            self.assertNotIn("private_sid", adapter.sent[1].headers["Cookie"])
+            self.assertEqual(original.headers["Cookie"], "script=keep")
+            self.assertEqual(lookup.call_count, 2)
+
     def test_requests_prepared_request_uses_raw_browser_cookie_header(self):
         class CookieJar:
             def __init__(self):
