@@ -27,8 +27,20 @@ final class TerminalScrollMotionPolicy {
         return (fingerDistanceY + remainder) - rows * lineSpacing;
     }
 
-    static int flingVelocityY(float fingerVelocityY, float scale, boolean mouseTracking) {
-        int scaledVelocity = (int) (fingerVelocityY * scale);
-        return mouseTracking ? -scaledVelocity : -scaledVelocity;
+    /**
+     * Scroller's scrollback coordinate is measured in terminal rows, while
+     * GestureDetector reports finger velocity in pixels per second. Convert
+     * pixels/second to rows/second before passing it to Scroller; otherwise
+     * a normal swipe can fling hundreds of rows and snap to a history boundary.
+     *
+     * Mouse tracking keeps its existing pixel-like wheel-emulation coordinate.
+     */
+    static int flingVelocityY(
+        float fingerVelocityY, float scale, float lineSpacing, boolean mouseTracking
+    ) {
+        if (!mouseTracking && lineSpacing <= 0f) return 0;
+        float velocityInScrollerUnits = fingerVelocityY * scale;
+        if (!mouseTracking) velocityInScrollerUnits /= lineSpacing;
+        return -(int) velocityInScrollerUnits;
     }
 }

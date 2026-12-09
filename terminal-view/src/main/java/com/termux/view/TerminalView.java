@@ -211,8 +211,9 @@ public final class TerminalView extends View {
                 // Android reports finger velocity as negative for an upward swipe,
                 // which must therefore remain negative for normal terminal scrolling.
                 // Mouse-wheel emulation retains Termux's original inverted mapping.
+                final float lineSpacing = mRenderer.mFontLineSpacing;
                 final int flingVelocityY = TerminalScrollMotionPolicy.flingVelocityY(
-                    velocityY, SCALE, mouseTrackingAtStartOfFling
+                    velocityY, SCALE, lineSpacing, mouseTrackingAtStartOfFling
                 );
                 final long flingStartedAtMs = SystemClock.elapsedRealtime();
                 final int flingStartTopRow = mTopRow;
@@ -221,7 +222,8 @@ public final class TerminalView extends View {
                     LOG_TAG,
                     "scroll_fling_started mode=" + (mouseTrackingAtStartOfFling ? "mouse" : "scrollback")
                         + " fingerVelocityBucket=" + (Math.round(Math.abs(velocityY) / 500.0f) * 500)
-                        + " flingVelocityBucket=" + (Math.round(Math.abs(flingVelocityY) / 500.0f) * 500)
+                        + " flingVelocityRowsPerSecondBucket=" + (Math.round(Math.abs(flingVelocityY) / 5.0f) * 5)
+                        + " lineHeightBucketPx=" + (Math.round(lineSpacing / 4.0f) * 4)
                         + " direction=" + (flingVelocityY < 0 ? "up" : "down")
                         + " topRow=" + mTopRow
                         + " historyRows=" + mEmulator.getScreen().getActiveTranscriptRows()
