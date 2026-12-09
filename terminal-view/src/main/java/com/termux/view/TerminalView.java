@@ -152,11 +152,25 @@ public final class TerminalView extends View {
                 if (!mScroller.isFinished()) return true;
 
                 final boolean mouseTrackingAtStartOfFling = mEmulator.isMouseTrackingActive();
-                float SCALE = 0.5f;
+                final float SCALE = 0.5f;
+                // Scroller's Y coordinate is the terminal's top-row offset:
+                // negative values reveal older scrollback, zero is the live bottom.
+                // Android reports finger velocity as negative for an upward swipe,
+                // which must therefore remain negative for normal terminal scrolling.
+                // Mouse-wheel emulation retains Termux's original inverted mapping.
+                final int flingVelocityY = TerminalScrollMotionPolicy.flingVelocityY(
+                    velocityY, SCALE, mouseTrackingAtStartOfFling
+                );
+                mClient.logInfo(
+                    LOG_TAG,
+                    "scroll_fling_started mode=" + (mouseTrackingAtStartOfFling ? "mouse" : "scrollback")
+                        + " direction=" + (flingVelocityY < 0 ? "up" : "down")
+                        + " velocityBucket=" + (Math.round(Math.abs(flingVelocityY) / 500.0f) * 500)
+                );
                 if (mouseTrackingAtStartOfFling) {
-                    mScroller.fling(0, 0, 0, -(int) (velocityY * SCALE), 0, 0, -mEmulator.mRows / 2, mEmulator.mRows / 2);
+                    mScroller.fling(0, 0, 0, flingVelocityY, 0, 0, -mEmulator.mRows / 2, mEmulator.mRows / 2);
                 } else {
-                    mScroller.fling(0, mTopRow, 0, -(int) (velocityY * SCALE), 0, 0, -mEmulator.getScreen().getActiveTranscriptRows(), 0);
+                    mScroller.fling(0, mTopRow, 0, flingVelocityY, 0, 0, -mEmulator.getScreen().getActiveTranscriptRows(), 0);
                 }
 
                 post(new Runnable() {
@@ -183,6 +197,13 @@ public final class TerminalView extends View {
 
             @Override
             public boolean onDown(float x, float y) {
+                // A new finger gesture must take ownership from any previous fling.
+                // Otherwise onFling() may reject the new gesture while the old Scroller
+                // is still marked active, leaving only the one-row drag movement.
+                if (!mScroller.isFinished()) {
+                    mScroller.forceFinished(true);
+                    mClient.logInfo(LOG_TAG, "scroll_fling_cancelled reason=new_touch");
+                }
                 // Why is true not returned here?
                 // https://developer.android.com/training/gestures/detector.html#detect-a-subset-of-supported-gestures
                 // Although setting this to true still does not solve the following errors when long pressing in terminal view text area

@@ -801,7 +801,13 @@ fun NativeTerminalScreen(
             override fun getTerminalCursorStyle(): Int = TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR
             override fun logError(tag: String, message: String) {}
             override fun logWarn(tag: String, message: String) {}
-            override fun logInfo(tag: String, message: String) {}
+            override fun logInfo(tag: String, message: String) {
+                // TerminalView emits only gesture-start/cancellation summaries here;
+                // never forward terminal output, typed input, URLs or clipboard text.
+                if (tag == "TerminalView" && message.startsWith("scroll_fling_")) {
+                    terminalHost.logDiagnostic("TerminalScroll", message)
+                }
+            }
             override fun logDebug(tag: String, message: String) {}
             override fun logVerbose(tag: String, message: String) {}
             override fun logStackTraceWithMessage(tag: String, message: String, e: Exception) {}
