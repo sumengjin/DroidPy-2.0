@@ -1417,7 +1417,6 @@ def _install_curl_cffi():
         import copy
         import asyncio
         from http.cookiejar import CookieJar
-        from urllib.request import Request as CookieRequest
         from urllib.parse import urljoin
         from curl_cffi.requests import Session as CurlSession
         from curl_cffi.requests import AsyncSession as CurlAsyncSession
@@ -1437,53 +1436,41 @@ def _install_curl_cffi():
         except Exception:
             return None
 
-    def cookie_header_for_url(session, url, request_cookies):
-        host = _host(url)
-        if not host:
-            return ""
-        jar = CookieJar()
-
-        def add_source(source):
-            if source is None:
-                return
-            try:
-                if isinstance(source, CurlCookies):
-                    source_jar = source.jar
-                elif isinstance(source, CookieJar):
-                    source_jar = source
-                elif hasattr(source, "jar"):
-                    source_jar = source.jar
-                else:
-                    source_jar = CurlCookies(source).jar
-                lock = getattr(source_jar, "_cookies_lock", None)
-                if lock is not None:
-                    lock.acquire()
-                    try:
-                        items = [copy.copy(cookie) for cookie in source_jar]
-                    finally:
-                        lock.release()
-                else:
+    def clone_request_cookies(source):
+        if source is None:
+            return CurlCookies()
+        if isinstance(source, CurlCookies):
+            return CurlCookies(source)
+        if isinstance(source, CookieJar) or hasattr(source, "jar"):
+            source_jar = source.jar if hasattr(source, "jar") else source
+            result = CurlCookies()
+            lock = getattr(source_jar, "_cookies_lock", None)
+            if lock is not None:
+                lock.acquire()
+                try:
                     items = [copy.copy(cookie) for cookie in source_jar]
-                for cookie in items:
-                    if not cookie.domain:
-                        cookie.domain = host
-                        cookie.domain_specified = False
-                        cookie.domain_initial_dot = False
-                    if not cookie.path:
-                        cookie.path = "/"
-                        cookie.path_specified = False
-                    jar.set_cookie(cookie)
-            except Exception:
-                return
+                finally:
+                    lock.release()
+            else:
+                items = [copy.copy(cookie) for cookie in source_jar]
+            for cookie in items:
+                result.jar.set_cookie(cookie)
+            return result
+        return CurlCookies(source)
 
-        add_source(getattr(session, "cookies", None))
-        add_source(request_cookies)
-        try:
-            request = CookieRequest(str(url))
-            jar.add_cookie_header(request)
-            return str(request.get_header("Cookie") or "")
-        except Exception:
-            return ""
+    def add_cookie_header_to_jar(cookie_jar, header, url):
+        host = _host(url)
+        if not host or not header:
+            return
+        parsed = urlsplit(str(url))
+        path = parsed.path or "/"
+        secure = parsed.scheme.lower() == "https"
+        for part in str(header).split(";"):
+            name, separator, value = part.strip().partition("=")
+            if separator and name:
+                cookie_jar.set(
+                    name.strip(), value.strip(), domain="", path=path, secure=secure
+                )
 
     def script_cookie_header(session, request_headers):
         session_cookie = ""
@@ -1498,38 +1485,25 @@ def _install_curl_cffi():
             pass
         return _merge_cookie_headers(session_cookie, request_cookie)
 
-    def make_hop_headers(session, url, base_headers, request_cookies,
-                         script_cookie, allow_script, state, browser_cookie):
+    def make_hop_headers(base_headers, allow_script, state):
         outgoing = CurlHeaders(base_headers or {})
-        try:
-            outgoing.pop("Cookie", None)
-        except Exception:
-            pass
-        same_origin_script = script_cookie if allow_script else ""
-        jar_cookie = cookie_header_for_url(
-            session, url, request_cookies if allow_script else None
-        )
-        merged = _merge_cookie_headers(jar_cookie, same_origin_script)
-        merged = _merge_cookie_headers(merged, browser_cookie)
-        if merged:
-            outgoing["Cookie"] = merged
-        elif not allow_script:
-            # Explicitly override a session-level Cookie header on cross-origin
-            # redirects; matching session-jar cookies were already collected.
-            outgoing["Cookie"] = ""
-
+        # Let libcurl's cookie engine merge session, request, and browser
+        # cookies. A custom Cookie header would override that engine.
+        outgoing["Cookie"] = None
         if not allow_script:
-            try:
-                outgoing.pop("Authorization", None)
-            except Exception:
-                pass
-            # Session-level Authorization is also suppressed by this header.
-            outgoing["Authorization"] = ""
-
+            outgoing["Authorization"] = None
         user_agent = state.get("user_agent") if state else None
         if user_agent:
             outgoing["User-Agent"] = str(user_agent)
         return outgoing
+
+    def make_hop_cookies(url, request_cookies, script_cookie,
+                         allow_script, browser_cookie):
+        cookies = clone_request_cookies(request_cookies if allow_script else None)
+        if allow_script:
+            add_cookie_header_to_jar(cookies, script_cookie, url)
+        add_cookie_header_to_jar(cookies, browser_cookie, url)
+        return cookies
 
     def redirect_limit(session, kwargs):
         value = kwargs.get("max_redirects")
@@ -1563,11 +1537,11 @@ def _install_curl_cffi():
         host = _host(target)
         state = _browser_state(host) if host and urlsplit(target).scheme in ("http", "https") else None
         browser_cookie = _fetch_browser_cookie_header(target, state) if state else ""
-        outgoing = make_hop_headers(
-            session, target, base_headers, request_cookies, script_cookie,
-            allow_script, state, browser_cookie,
+        outgoing = make_hop_headers(base_headers, allow_script, state)
+        cookies = make_hop_cookies(
+            target, request_cookies, script_cookie, allow_script, browser_cookie
         )
-        return outgoing
+        return outgoing, cookies
 
     async def prepare_hop_async(session, target, base_headers, request_cookies,
                                 script_cookie, allow_script, previous_url):
@@ -1580,10 +1554,11 @@ def _install_curl_cffi():
                 browser_cookie = await asyncio.to_thread(
                     _fetch_browser_cookie_header, target, state
                 )
-        return make_hop_headers(
-            session, target, base_headers, request_cookies, script_cookie,
-            allow_script, state, browser_cookie,
+        outgoing = make_hop_headers(base_headers, allow_script, state)
+        cookies = make_hop_cookies(
+            target, request_cookies, script_cookie, allow_script, browser_cookie
         )
+        return outgoing, cookies
 
     sync_type = CurlSession
     original_sync_once = getattr(sync_type, "_request_once", None)
@@ -1617,11 +1592,12 @@ def _install_curl_cffi():
                 same_origin = origin(current_url) == initial_origin
                 hop_kwargs = dict(current_kwargs)
                 hop_kwargs["allow_redirects"] = False
-                hop_kwargs["headers"] = prepare_hop_sync(
+                hop_headers, hop_cookies = prepare_hop_sync(
                     session, current_url, base_headers, request_cookies,
                     script_cookie, same_origin, previous_url,
                 )
-                hop_kwargs["cookies"] = None
+                hop_kwargs["headers"] = hop_headers
+                hop_kwargs["cookies"] = hop_cookies
                 if previous_url:
                     previous_parts = urlsplit(previous_url)
                     current_parts = urlsplit(current_url)
@@ -1728,11 +1704,12 @@ def _install_curl_cffi():
                 same_origin = origin(current_url) == initial_origin
                 hop_kwargs = dict(current_kwargs)
                 hop_kwargs["allow_redirects"] = False
-                hop_kwargs["headers"] = await prepare_hop_async(
+                hop_headers, hop_cookies = await prepare_hop_async(
                     session, current_url, base_headers, request_cookies,
                     script_cookie, same_origin, previous_url,
                 )
-                hop_kwargs["cookies"] = None
+                hop_kwargs["headers"] = hop_headers
+                hop_kwargs["cookies"] = hop_cookies
                 if previous_url:
                     previous_parts = urlsplit(previous_url)
                     current_parts = urlsplit(current_url)
