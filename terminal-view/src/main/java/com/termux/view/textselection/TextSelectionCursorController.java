@@ -1,6 +1,8 @@
 package com.termux.view.textselection;
 
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Rect;
 import android.text.TextUtils;
 import android.view.ActionMode;
@@ -9,6 +11,9 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
+
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 
 import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.WcWidth;
@@ -27,7 +32,8 @@ public class TextSelectionCursorController implements CursorController {
 
     private ActionMode mActionMode;
     private final int ACTION_COPY = 1;
-    private final int ACTION_MORE = 3;
+    private final int ACTION_SELECT_ALL = 2;
+    private final int ACTION_SEARCH_GOOGLE = 3;
 
     public TextSelectionCursorController(TerminalView terminalView) {
         this.terminalView = terminalView;
@@ -109,7 +115,8 @@ public class TextSelectionCursorController implements CursorController {
                 int show = MenuItem.SHOW_AS_ACTION_IF_ROOM | MenuItem.SHOW_AS_ACTION_WITH_TEXT;
 
                 menu.add(Menu.NONE, ACTION_COPY, Menu.NONE, R.string.copy_text).setShowAsAction(show);
-                menu.add(Menu.NONE, ACTION_MORE, Menu.NONE, R.string.text_selection_more);
+                menu.add(Menu.NONE, ACTION_SELECT_ALL, Menu.NONE, R.string.select_all_text).setShowAsAction(show);
+                menu.add(Menu.NONE, ACTION_SEARCH_GOOGLE, Menu.NONE, R.string.search_google_text);
                 return true;
             }
 
@@ -131,9 +138,11 @@ public class TextSelectionCursorController implements CursorController {
                         terminalView.mTermSession.onCopyTextToClipboard(selectedText);
                         terminalView.stopTextSelectionMode();
                         break;
-                    case ACTION_MORE:
-                        terminalView.stopTextSelectionMode(); //we stop text selection first, otherwise handles will show above popup
-                        terminalView.showContextMenu();
+                    case ACTION_SELECT_ALL:
+                        selectAllTerminalText();
+                        break;
+                    case ACTION_SEARCH_GOOGLE:
+                        searchSelectedTextInChrome();
                         break;
                 }
 
@@ -305,6 +314,36 @@ public class TextSelectionCursorController implements CursorController {
             }
         }
         return cx;
+    }
+
+
+    private void selectAllTerminalText() {
+        TerminalBuffer screen = terminalView.mEmulator.getScreen();
+        int transcriptRows = screen.getActiveTranscriptRows();
+        mSelY1 = -transcriptRows;
+        mSelY2 = terminalView.mEmulator.mRows - 1;
+        mSelX1 = 0;
+        mSelX2 = terminalView.mEmulator.mColumns - 1;
+        terminalView.setTopRow(-transcriptRows);
+        terminalView.invalidate();
+        if (mActionMode != null) mActionMode.invalidate();
+    }
+
+    private void searchSelectedTextInChrome() {
+        String selectedText = terminalView.mEmulator
+            .getSelectedText(mSelX1, mSelY1, mSelX2, mSelY2).trim();
+        terminalView.stopTextSelectionMode();
+        if (selectedText.isEmpty()) return;
+
+        String query = URLEncoder.encode(selectedText, StandardCharsets.UTF_8);
+        Uri searchUri = Uri.parse("https://www.google.com/search?q=" + query);
+        Intent chromeIntent = new Intent(Intent.ACTION_VIEW, searchUri);
+        chromeIntent.setPackage("com.android.chrome");
+        try {
+            terminalView.getContext().startActivity(chromeIntent);
+        } catch (android.content.ActivityNotFoundException unavailable) {
+            terminalView.getContext().startActivity(new Intent(Intent.ACTION_VIEW, searchUri));
+        }
     }
 
     public void decrementYTextSelectionCursors(int decrement) {
