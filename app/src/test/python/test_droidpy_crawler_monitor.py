@@ -623,7 +623,11 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                 "https://example.test/data",
                 headers={"Cookie": "legacy=1; csrf=script"},
             )
-            cloned = monitor._copy_urllib_request_with_browser_state(request)
+            with mock.patch.object(
+                monitor, "_fetch_browser_cookie_header",
+                return_value="session_id=old; session_id=fresh; csrf=browser",
+            ):
+                cloned = monitor._copy_urllib_request_with_browser_state(request)
             self.assertEqual(
                 cloned.get_header("Cookie"),
                 "legacy=1; session_id=old; session_id=fresh; csrf=browser",
@@ -734,7 +738,11 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         }
         try:
             request = Prepared()
-            monitor._apply_browser_state(Session(), request, lambda **kwargs: kwargs)
+            with mock.patch.object(
+                monitor, "_fetch_browser_cookie_header",
+                return_value="session_id=old; session_id=fresh; csrf=token",
+            ):
+                monitor._apply_browser_state(Session(), request, lambda **kwargs: kwargs)
             self.assertEqual(
                 request.headers["Cookie"],
                 "stale=1; session_id=old; session_id=fresh; csrf=token",
@@ -851,7 +859,10 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                     "cookies": {"session_id": "fresh"},
                     "cookie_header": "session_id=fresh; csrf=browser",
                 }},
-            ) as handoff:
+            ) as handoff, mock.patch.object(
+                monitor, "_fetch_browser_cookie_header",
+                return_value="session_id=fresh; csrf=browser",
+            ):
                 result = opener.open("https://example.test/start")
                 self.assertEqual(result.read(), b"<html>Welcome</html>")
                 self.assertEqual(len(handler.calls), 4)
@@ -1055,7 +1066,10 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                          "cookies": {"sid": "fresh"},
                          "cookie_header": "sid=fresh; csrf=browser",
                      }
-                 }):
+                 }), mock.patch.object(
+                     monitor, "_fetch_browser_cookie_header",
+                     return_value="sid=fresh; csrf=browser",
+                 ):
                 self.assertTrue(monitor._install_httpx())
                 client = FakeClient()
                 original = FakeRequest("GET", "https://httpx.example.test/data",
