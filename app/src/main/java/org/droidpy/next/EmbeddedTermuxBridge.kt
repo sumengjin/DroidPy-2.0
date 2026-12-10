@@ -1519,7 +1519,7 @@ import platform
 import shutil
 import urllib.request
 
-_BRIDGE = "${bridgeEndpoint!!.url}"
+_BRIDGE = "$endpoint"
 _TOKEN = "$token"
 
 def _call(path, payload=None):
@@ -2493,8 +2493,8 @@ def clipboard_set(text):
         return best
     }
 
-    private fun constantTimeTokenEquals(supplied: String?, expected: String): Boolean {
-        if (supplied == null) return false
+    private fun constantTimeTokenEquals(supplied: String?, expected: String?): Boolean {
+        if (supplied == null || expected == null) return false
         return java.security.MessageDigest.isEqual(
             supplied.toByteArray(Charsets.UTF_8),
             expected.toByteArray(Charsets.UTF_8)
@@ -4268,6 +4268,7 @@ def clipboard_set(text):
 
     private fun streamPythonPtyCommand(out: OutputStream, entry: String, files: JSONArray, columns: Int, rows: Int) {
         val startedAt = System.currentTimeMillis()
+        val port = bridgeEndpoint?.port ?: error("Bridge endpoint is unavailable")
         val crawlerToken = UUID.randomUUID().toString()
         val reserved = synchronized(activeProcessLock) {
             if (activeProcess != null || activeProcessStarting) {
@@ -4393,7 +4394,7 @@ def clipboard_set(text):
                                 child_env["TERM"] = "xterm-256color"
                                 child_env["COLORTERM"] = "truecolor"
                                 child_env["DROIDPY_CRAWLER_MONITOR"] = "1"
-                                child_env["DROIDPY_BRIDGE_URL"] = "${bridgeEndpoint!!.url}"
+                                child_env["DROIDPY_BRIDGE_URL"] = "http://127.0.0.1:${port}"
                                 child_env["DROIDPY_BRIDGE_TOKEN"] = "${crawlerToken}"
                                 os.execve(python_bin, [python_bin, "-u", entry], child_env)
                             except BaseException:
