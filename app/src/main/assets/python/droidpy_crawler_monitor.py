@@ -245,12 +245,8 @@ def _fetch_browser_cookie_header(url, state=None):
     if not host:
         return ""
     if not _BRIDGE or not _TOKEN:
-        state = state if isinstance(state, dict) else _browser_state(host)
-        if not state:
-            return ""
-        header = str(state.get("cookie_header") or "").strip()
-        if header:
-            return header
+        # A flattened host snapshot cannot preserve cookie Path, Secure, or expiry
+        # rules. Without the native URL-scoped CookieManager endpoint, fail closed.
         return ""
 
     payload = json.dumps({"url": str(url), "host": host}, separators=(",", ":")).encode("utf-8")

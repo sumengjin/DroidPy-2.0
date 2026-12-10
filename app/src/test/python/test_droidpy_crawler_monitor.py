@@ -368,6 +368,21 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         finally:
             monitor._BRIDGE, monitor._TOKEN, monitor._LOCAL.inside = old
 
+    def test_cookie_lookup_fails_closed_when_native_bridge_is_unavailable(self):
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        try:
+            monitor._BRIDGE = ""
+            monitor._TOKEN = ""
+            self.assertEqual(
+                monitor._fetch_browser_cookie_header(
+                    "https://example.test/private/account",
+                    {"cookie_header": "stale=must-not-leak", "cookies": {"stale": "must-not-leak"}},
+                ),
+                "",
+            )
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+
     def test_native_cookie_lookup_fails_closed_instead_of_using_cached_snapshot(self):
         old = (monitor._BRIDGE, monitor._TOKEN)
         try:
