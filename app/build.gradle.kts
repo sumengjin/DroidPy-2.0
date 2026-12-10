@@ -31,7 +31,6 @@ android {
             dimension = "channel"
             versionCode = 21237
             versionName = "2.0.0"
-            buildConfigField("int", "BRIDGE_PORT", "8765")
         }
         create("beta") {
             dimension = "channel"
@@ -43,7 +42,6 @@ android {
             // so keep Beta at API 28 (matching the working legacy DroidPy project).
             // This also retains legacy shared-storage path access on Android 10–13.
             targetSdk = 28
-            buildConfigField("int", "BRIDGE_PORT", "8767")
         }
     }
 

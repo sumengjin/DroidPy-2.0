@@ -15,11 +15,13 @@ class TermuxRuntimeManager(context: Context) {
     private val appContext = context.applicationContext
     val usrDir = File(appContext.filesDir, "usr")
     val workspaceDir = File(appContext.filesDir, "droidpy_workspace")
-    val port: Int = org.droidpy.next.BuildConfig.BRIDGE_PORT
-    val endpoint: String get() = "http://127.0.0.1:$port"
+    val endpoint: String
+        get() = synchronized(TermuxRuntimeManager::class.java) {
+            retainedBridge?.endpoint ?: error("Native runtime bridge is not started")
+        }
     val token: String by lazy { loadOrCreateBridgeToken() }
     /** Single UI-facing entry point for native runtime operations. */
-    val gateway: RuntimeGateway by lazy { BridgeRuntimeGateway(endpoint, token) }
+    val gateway: RuntimeGateway by lazy { BridgeRuntimeGateway({ endpoint }, token) }
     /** Hide the concrete bridge while exposing the active terminal session host. */
     /** Return null while startup has not yet retained the bridge; UI composition must remain safe. */
     fun terminalHostOrNull(): NativeTerminalHost? =
@@ -44,9 +46,7 @@ class TermuxRuntimeManager(context: Context) {
                 usrDir = usrDir,
                 workspaceDir = workspaceDir,
                 token = token,
-                allowedOrigin = endpoint,
-                assetManager = appContext.assets,
-                port = port
+                assetManager = appContext.assets
             )
             created.start()
             retainedBridge = created

@@ -14,7 +14,7 @@ import java.net.URL
  * stage. The bridge routes and payload formats intentionally remain unchanged.
  */
 class BridgeRuntimeGateway(
-    private val endpoint: String,
+    private val endpointProvider: () -> String,
     private val token: String
 ) : RuntimeGateway {
     override suspend fun post(path: String) = withContext(Dispatchers.IO) {
@@ -226,7 +226,7 @@ class BridgeRuntimeGateway(
         method: String,
         readTimeoutMs: Int
     ): HttpURLConnection =
-        (URL(endpoint.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+        (URL(endpointProvider().trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 8000
             readTimeout = readTimeoutMs

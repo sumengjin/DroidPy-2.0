@@ -1,6 +1,7 @@
 package org.droidpy.next
 
 import org.droidpy.next.data.session.CrawlerSessionStore
+import org.droidpy.next.runtime.BridgeEndpoint
 
 import android.Manifest
 import android.content.Context
@@ -54,10 +55,13 @@ class EmbeddedTermuxBridge(
     private val usrDir: File,
     private val workspaceDir: File,
     private val token: String,
-    private val allowedOrigin: String,
-    private val port: Int = 8765,
     private val assetManager: AssetManager? = null
 ) {
+    @Volatile private var bridgeEndpoint: BridgeEndpoint? = null
+    val endpoint: String
+        get() = bridgeEndpoint?.url ?: error("Bridge endpoint is not available before startup")
+    private val allowedOrigin: String
+        get() = bridgeEndpoint?.origin ?: error("Bridge endpoint is not available before startup")
     private var serverSocket: ServerSocket? = null
     private var executor: ThreadPoolExecutor? = null
     private val activeClientSockets = java.util.Collections.newSetFromMap(
@@ -237,8 +241,10 @@ class EmbeddedTermuxBridge(
         clearSessionLogs()
         val localServer = ServerSocket().apply {
             reuseAddress = true
-            bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 16)
+            // OS-assigned ephemeral port avoids fixed-port collisions across app variants.
+            bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 16)
         }
+        bridgeEndpoint = BridgeEndpoint(localServer.localPort)
         // Long-running /run-stream and package installs must not monopolize
         // the only core worker; health, stdin, backup and /stop need independent workers.
         val localExecutor = ThreadPoolExecutor(
@@ -1513,7 +1519,7 @@ import platform
 import shutil
 import urllib.request
 
-_BRIDGE = "http://127.0.0.1:$port"
+_BRIDGE = "${bridgeEndpoint!!.url}"
 _TOKEN = "$token"
 
 def _call(path, payload=None):
@@ -2487,6 +2493,14 @@ def clipboard_set(text):
         return best
     }
 
+    private fun constantTimeTokenEquals(supplied: String?, expected: String): Boolean {
+        if (supplied == null) return false
+        return java.security.MessageDigest.isEqual(
+            supplied.toByteArray(Charsets.UTF_8),
+            expected.toByteArray(Charsets.UTF_8)
+        )
+    }
+
     private fun handleClient(socket: Socket) {
         try {
             socket.use { sock ->
@@ -2543,12 +2557,12 @@ def clipboard_set(text):
                 return
             }
             val requestHost = headers["host"]?.lowercase()
-            if (requestHost != "127.0.0.1:$port" && requestHost != "localhost:$port") {
+            if (bridgeEndpoint?.acceptsHostHeader(requestHost) != true) {
                 writeJson(out, 403, JSONObject().put("error", "Untrusted Host"))
                 return
             }
             val requestOrigin = headers["origin"]
-            if (requestOrigin != null && requestOrigin != allowedOrigin) {
+            if (requestOrigin != null && bridgeEndpoint?.acceptsOrigin(requestOrigin) != true) {
                 writeJson(out, 403, JSONObject().put("error", "Untrusted Origin"))
                 return
             }
@@ -2599,8 +2613,8 @@ def clipboard_set(text):
 
             val suppliedToken = headers["x-droidpy-token"]
             val crawlerMonitorAuthorized = path in setOf("/crawler/intervention", "/crawler/diagnostic", "/crawler/session/load", "/crawler/session/revision", "/crawler/session/cookies") &&
-                suppliedToken != null && suppliedToken == activeCrawlerInterventionToken
-            if (suppliedToken != token && !crawlerMonitorAuthorized) {
+                suppliedToken != null && constantTimeTokenEquals(suppliedToken, activeCrawlerInterventionToken)
+            if (!constantTimeTokenEquals(suppliedToken, token) && !crawlerMonitorAuthorized) {
                 writeJson(out, 401, JSONObject().put("error", "Invalid token"))
                 return
             }
@@ -4379,7 +4393,7 @@ def clipboard_set(text):
                                 child_env["TERM"] = "xterm-256color"
                                 child_env["COLORTERM"] = "truecolor"
                                 child_env["DROIDPY_CRAWLER_MONITOR"] = "1"
-                                child_env["DROIDPY_BRIDGE_URL"] = "http://127.0.0.1:${port}"
+                                child_env["DROIDPY_BRIDGE_URL"] = "${bridgeEndpoint!!.url}"
                                 child_env["DROIDPY_BRIDGE_TOKEN"] = "${crawlerToken}"
                                 os.execve(python_bin, [python_bin, "-u", entry], child_env)
                             except BaseException:
@@ -4840,7 +4854,6 @@ def clipboard_set(text):
             lower.endsWith(".png") -> "image/png"
             lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
             lower.endsWith(".ico") -> "image/x-icon"
-            lower.endsWith(".wasm") -> "application/wasm"
             lower.endsWith(".woff2") -> "font/woff2"
             lower.endsWith(".txt") -> "text/plain; charset=utf-8"
             else -> "application/octet-stream"
