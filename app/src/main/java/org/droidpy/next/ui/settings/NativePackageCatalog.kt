@@ -35,7 +35,12 @@ internal val nativePackageCatalog = listOf(
     NativeCatalogPackage("pyyaml", "pyyaml", "system", "popular", "讀寫 YAML 設定檔與 CI/CD Workflow 描述檔", "沙盒 WASM / Termux 皆可用", listOf("yaml", "yml", "config"), "pip", "pyyaml"),
     NativeCatalogPackage("python-dotenv", "python-dotenv", "system", "popular", "自動從 .env 檔案載入專案環境變數", "純 Python / Termux & 沙盒皆可用", listOf("env", "dotenv", "secret"), "pip", "python-dotenv"),
     NativeCatalogPackage("clang", "clang", "system", "popular", "Android 原生 C / C++ 編譯器（編譯原生擴充必備）", "Termux pkg 原生套件", listOf("gcc", "c++", "compiler", "cc"), "pkg", "clang"),
-    NativeCatalogPackage("cmake", "cmake", "system", "popular", "跨平台 C/C++ 專案與高階科學庫建置系統", "Termux pkg 原生套件", listOf("make", "build", "ninja"), "pkg", "cmake"),
+    NativeCatalogPackage("cmake", "cmake", "system", "popular", "跨平台 C/C++ 專案建置系統，可搭配 Ninja 管理多檔案專案", "Termux pkg 原生套件", listOf("build", "c++", "cpp"), "pkg", "cmake"),
+    NativeCatalogPackage("rust", "rust", "system", "popular", "Rust 編譯器與 Cargo 套件管理器，用於建立原生 ARM64 專案", "Termux 官方 ARM64 套件；首次 Cargo 建置可能下載相依套件並耗用較多儲存空間", listOf("rustc", "cargo", "crates"), "pkg", "rust"),
+    NativeCatalogPackage("ninja", "ninja", "system", "popular", "快速且輕量的原生建置工具，搭配 CMake 建置 C/C++ 專案", "Termux pkg 原生套件", listOf("build system", "cmake"), "pkg", "ninja"),
+    NativeCatalogPackage("make", "make", "system", "popular", "GNU Make 建置工具，支援傳統 Makefile 專案", "Termux pkg 原生套件", listOf("gmake", "makefile"), "pkg", "make"),
+    NativeCatalogPackage("pkg-config", "pkg-config", "system", "popular", "查詢 C/C++ 原生函式庫的標頭與連結參數", "Termux pkg 原生套件", listOf("pkgconfig", "native dependencies"), "pkg", "pkg-config"),
+    NativeCatalogPackage("lld", "lld", "system", "popular", "LLVM Linker，提供 C/C++ 與 Rust 原生程式連結工具", "Termux pkg 原生套件", listOf("linker", "ld.lld", "llvm"), "pkg", "lld"),
     NativeCatalogPackage("git", "git", "system", "popular", "在手機工作區複製 GitHub 倉庫與管理程式碼版本", "Termux pkg 原生套件", listOf("github", "clone", "vcs"), "pkg", "git"),
     NativeCatalogPackage("psutil", "psutil", "system", "popular", "讀取 CPU、記憶體、磁碟、網路與程序狀態", "系統監控與資源統計", listOf("process", "cpu", "memory", "monitor"), "pkg", "python-psutil"),
 )
