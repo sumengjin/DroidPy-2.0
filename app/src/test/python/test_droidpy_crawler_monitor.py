@@ -189,16 +189,19 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         ))
         self.assertIn("人機驗證", result)
 
-    def test_browser_storage_is_available_to_original_script_after_handoff(self):
+    def test_browser_storage_is_available_only_for_the_captured_origin(self):
         host = "example.test"
-        monitor._BROWSER_SESSIONS[host] = {
-            "cookies": {"session_id": "fresh"},
+        state = {
+            "cookies": {"session_id": "must-not-be-used-as-a-snapshot"},
+            "cookie_header": "session_id=stale; path_cookie=wrong-path",
             "user_agent": "DroidPy Browser UA",
             "origin": "https://example.test",
             "local_storage": {"access_token": "secret-token"},
             "session_storage": {"csrf": "csrf-value"},
         }
-        try:
+        with mock.patch.object(monitor, "_browser_state", return_value=state), \
+             mock.patch.object(monitor, "_fetch_browser_cookie_header",
+                               return_value="session_id=fresh; path_cookie=valid") as cookie_lookup:
             self.assertEqual(
                 monitor.browser_storage("https://example.test/data", "local"),
                 {"access_token": "secret-token"},
@@ -207,12 +210,37 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                 monitor.browser_storage("https://example.test/data", "session"),
                 {"csrf": "csrf-value"},
             )
-            state = monitor.browser_session("https://example.test/data")
-            self.assertEqual(state["origin"], "https://example.test")
-            self.assertEqual(state["cookies"]["session_id"], "fresh")
-            self.assertEqual(monitor.browser_session("https://other.test/"), {})
-        finally:
-            monitor._BROWSER_SESSIONS.pop(host, None)
+            result = monitor.browser_session("https://example.test/data")
+            self.assertEqual(result["origin"], "https://example.test")
+            self.assertEqual(result["cookies"]["session_id"], "fresh")
+            self.assertEqual(result["cookie_header"], "session_id=fresh; path_cookie=valid")
+            cookie_lookup.assert_called_with("https://example.test/data", state)
+
+            for other_origin in (
+                "http://example.test/data",
+                "https://example.test:8443/data",
+                "https://example.test.evil/data",
+            ):
+                other = monitor.browser_session(other_origin)
+                self.assertEqual(other["local_storage"], {})
+                self.assertEqual(other["session_storage"], {})
+                self.assertIsNone(other["user_agent"])
+                self.assertEqual(other["origin"], "")
+                self.assertEqual(other["cookies"]["session_id"], "fresh")
+
+    def test_browser_session_never_reuses_flattened_cookie_snapshot_without_native_lookup(self):
+        state = {
+            "cookies": {"session_id": "stale"},
+            "cookie_header": "session_id=stale",
+            "origin": "https://example.test",
+            "local_storage": {"token": "secret"},
+            "session_storage": {},
+        }
+        with mock.patch.object(monitor, "_browser_state", return_value=state), \
+             mock.patch.object(monitor, "_fetch_browser_cookie_header", return_value=""):
+            result = monitor.browser_session("https://example.test/private")
+        self.assertEqual(result["cookies"], {})
+        self.assertEqual(result["cookie_header"], "")
 
     def test_browser_storage_rejects_unknown_area(self):
         with self.assertRaises(ValueError):

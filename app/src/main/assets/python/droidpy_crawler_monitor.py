@@ -98,6 +98,20 @@ def _host(url):
         return ""
 
 
+def _origin(url):
+    """Return a normalized HTTP origin tuple; storage is never shared cross-origin."""
+    try:
+        parsed = urlsplit(str(url or ""))
+        scheme = parsed.scheme.lower()
+        host = (parsed.hostname or "").lower()
+        if scheme not in ("http", "https") or not host:
+            return None
+        port = parsed.port or (443 if scheme == "https" else 80)
+        return scheme, host, port
+    except Exception:
+        return None
+
+
 def _merge_cookie_headers(existing, browser):
     """Prefer browser cookies while preserving duplicate browser cookie names."""
     browser_parts = [part.strip() for part in str(browser or "").split(";")
@@ -361,10 +375,11 @@ def _request_browser_session(url, reason, status):
 
 
 def browser_session(url):
-    """Return a copy of the latest browser state captured for this URL's host.
+    """Return browser state valid for this exact URL.
 
-    The result may contain authentication material. Do not print it or include it
-    in diagnostics. Storage values are exposed for site-specific crawler adapters.
+    Web storage is origin-scoped. Cookies are requested from Android CookieManager
+    for the exact URL so path, Secure, domain, and expiry rules remain authoritative.
+    The encrypted host snapshot is never used as a flattened Cookie fallback here.
     """
     host = _host(url)
     if not host:
@@ -372,13 +387,25 @@ def browser_session(url):
     state = _browser_state(host)
     if not state:
         return {}
+
+    requested_origin = _origin(url)
+    saved_origin = _origin(state.get("origin") or "")
+    same_origin = requested_origin is not None and requested_origin == saved_origin
+
+    cookie_header = _fetch_browser_cookie_header(url, state)
+    cookies = {}
+    for part in cookie_header.split(";"):
+        name, separator, value = part.strip().partition("=")
+        if separator and name:
+            cookies[name.strip()] = value.strip()
+
     return {
-        "cookies": dict(state.get("cookies") or {}),
-        "cookie_header": state.get("cookie_header", ""),
-        "user_agent": state.get("user_agent"),
-        "origin": state.get("origin"),
-        "local_storage": dict(state.get("local_storage") or {}),
-        "session_storage": dict(state.get("session_storage") or {}),
+        "cookies": cookies,
+        "cookie_header": cookie_header,
+        "user_agent": state.get("user_agent") if same_origin else None,
+        "origin": state.get("origin") if same_origin else "",
+        "local_storage": dict(state.get("local_storage") or {}) if same_origin else {},
+        "session_storage": dict(state.get("session_storage") or {}) if same_origin else {},
     }
 
 
