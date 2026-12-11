@@ -79,9 +79,7 @@ class PythonRuntimeSlotRegistryTest {
         }
         registry.deactivate()
         install(PythonRuntimeSlotRegistry.Slot.A, "3.15.3")
-        assertEquals("3.15.3", registry.snapshot().activeRuntime()?.version.toString().let {
-            if (it == "null") null else it
-        })
+        assertEquals("3.15.3", registry.snapshot().runtimeIn(PythonRuntimeSlotRegistry.Slot.A)?.version.toString())
         assertNull(registry.snapshot().activeSlot)
     }
 
