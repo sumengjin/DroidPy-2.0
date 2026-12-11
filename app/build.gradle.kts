@@ -4,6 +4,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val betaVersionCode = maxOf(
+    21238,
+    20000 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1238)
+)
+
 android {
     namespace = "org.droidpy.next"
     compileSdk = 35
@@ -30,7 +35,9 @@ android {
         create("beta") {
             dimension = "channel"
             applicationIdSuffix = ".beta"
-            versionCode = 20003
+            // Keep Beta versionCode above the last installed build (21237).
+            // CI run numbers make each subsequent Beta build strictly increase.
+            versionCode = betaVersionCode
             versionName = "2.0.0-Beta"
             // Termux executes native binaries from files/usr. Android 10 blocks
             // execve() from an app's writable home directory for targetSdk 29+,
