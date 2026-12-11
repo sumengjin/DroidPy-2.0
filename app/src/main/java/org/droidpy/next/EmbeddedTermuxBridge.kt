@@ -1939,23 +1939,35 @@ def clipboard_set(text):
         // pip installs into this isolated user base; expose its versioned package
         // directory directly so every PTY-launched script can import those modules.
         // This is an explicit runtime path, not a dependency on sitecustomize.
-        val pythonUserSitePackages = File(usrDir, "lib").listFiles()
+        val pythonLibDirs = File(usrDir, "lib").listFiles()
             ?.filter { it.isDirectory && it.name.startsWith("python3.") }
-            ?.map { pythonLib ->
-                // Create the user site directory BEFORE launching Python. If it is
-                // absent at interpreter startup, CPython can cache the missing path
-                // in sys.path_importer_cache; pip may install into it later in that
-                // same script while imports still fail until the next process.
-                File(pyUserDir, "lib/${pythonLib.name}/site-packages").apply {
-                    if (!exists() && !mkdirs()) {
-                        appendNativeLog("Python", "Unable to create Python user site-packages directory")
-                    }
-                    setReadable(true, false)
-                    setExecutable(true, false)
-                }.absolutePath
-            }
             .orEmpty()
-        val pythonPath = (listOf(droidLib, workspaceDir.absolutePath) + pythonUserSitePackages)
+        val pythonUserSitePackages = pythonLibDirs.map { pythonLib ->
+            // Create the user site directory BEFORE launching Python. If it is
+            // absent at interpreter startup, CPython can cache the missing path
+            // in sys.path_importer_cache; pip may install into it later in that
+            // same script while imports still fail until the next process.
+            File(pyUserDir, "lib/${pythonLib.name}/site-packages").apply {
+                if (!exists() && !mkdirs()) {
+                    appendNativeLog("Python", "Unable to create Python user site-packages directory")
+                }
+                setReadable(true, false)
+                setExecutable(true, false)
+            }.absolutePath
+        }
+        // Termux's pkg-installed Python modules live under PREFIX/lib, separately
+        // from DroidPy's isolated pip user base. Expose those prebuilt packages to
+        // the same interpreter so approved native fallbacks (for example pandas)
+        // can actually be imported by scripts and by post-install verification.
+        val termuxSystemSitePackages = pythonLibDirs
+            .map { File(it, "site-packages") }
+            .filter { it.isDirectory }
+            .map { it.absolutePath }
+        val pythonPath = (
+            listOf(droidLib, workspaceDir.absolutePath) +
+                pythonUserSitePackages +
+                termuxSystemSitePackages
+            )
             .distinct()
             .joinToString(File.pathSeparator)
         val env = mutableMapOf(
