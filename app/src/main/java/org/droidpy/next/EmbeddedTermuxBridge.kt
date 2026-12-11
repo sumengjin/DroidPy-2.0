@@ -4062,17 +4062,21 @@ def clipboard_set(text):
         if (fallbackTarget == null && !wheelOnly) return null
 
         val pythonCmd = File(usrDir, "bin/python3").absolutePath
-        val installTarget = if (packageName == "sklearn") "scikit-learn" else target.trim()
+        val installTarget = when (packageName) {
+            "sklearn" -> "scikit-learn"
+            "pil" -> "pillow"
+            else -> target.trim()
+        }
         val upgradeArg = if (upgrade) " --upgrade" else ""
         val binaryArg = if (wheelOnly) " --only-binary=:all:" else ""
         val trustedPipFlags = if (trustedHost) " --trusted-host pypi.org --trusted-host files.pythonhosted.org" else ""
         val pipCommand = "\"$pythonCmd\" -m pip install --no-cache-dir --prefer-binary$binaryArg$upgradeArg --index-url https://pypi.org/simple$trustedPipFlags '$installTarget'"
 
-        // For native-extension packages, prefer an Android-compatible PyPI wheel and never
-        // start an on-device C/Rust build. Only known Termux packages are eligible for fallback.
+        // Try PyPI first. For native extensions, binary-only mode prevents on-device C/Rust builds.
+        // Only recognizable platform/wheel/build failures may activate an approved Termux fallback.
         if (fallbackTarget == null) return pipCommand
 
-        val mainOnlyUpdate = "apt-get -o Dir::Etc::sourcelist=\\\$PREFIX/etc/apt/sources.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 update"
+        val mainOnlyUpdate = "apt-get -o Dir::Etc::sourcelist=\$PREFIX/etc/apt/sources.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 update"
         val fallbackInstall = when (packageName) {
             "pandas" ->
                 "$mainOnlyUpdate && pkg install -y '$fallbackTarget' && \"$pythonCmd\" -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags python-dateutil && \"$pythonCmd\" -c 'import pandas, dateutil; print(\"pandas=\" + pandas.__version__ + \" dateutil=\" + dateutil.__version__)'"
@@ -4084,23 +4088,22 @@ def clipboard_set(text):
                 "$mainOnlyUpdate && pkg install -y '$fallbackTarget'"
         }
         val compatibilityFailure = "No matching distribution found|Could not find a version that satisfies the requirement|Failed building wheel|Could not build wheels|subprocess-exited-with-error|fatal error:|undefined reference|error: command .* failed|unsupported wheel on this platform"
-        val pipLog = "\$PREFIX/tmp/droidpy-pip-fallback-\$\$.log"
+        val logPath = "\$PREFIX/tmp/droidpy-pip-fallback-\$\$.log"
         return """
-            mkdir -p "\$PREFIX/tmp"
-            pipLog="$pipLog"
-            if $pipCommand >"\$pipLog" 2>&1; then
-                cat "\$pipLog"
-                rm -f "\$pipLog"
+            mkdir -p "${'$'}PREFIX/tmp"
+            if $pipCommand >"$logPath" 2>&1; then
+                cat "$logPath"
+                rm -f "$logPath"
             else
-                pipStatus=\$?
-                cat "\$pipLog"
-                if grep -Eiq '$compatibilityFailure' "\$pipLog"; then
-                    echo 'DroidPy: PyPI package is not compatible with this Android Python runtime; trying the approved Termux prebuilt fallback.'
-                    rm -f "\$pipLog"
+                pipStatus=${'$'}?
+                cat "$logPath"
+                if grep -Eiq '$compatibilityFailure' "$logPath"; then
+                    echo 'DroidPy: PyPI is not compatible with this Android Python runtime; trying the approved Termux prebuilt fallback.'
+                    rm -f "$logPath"
                     $fallbackInstall
                 else
-                    rm -f "\$pipLog"
-                    exit \$pipStatus
+                    rm -f "$logPath"
+                    exit ${'$'}pipStatus
                 fi
             fi
         """.trimIndent()
