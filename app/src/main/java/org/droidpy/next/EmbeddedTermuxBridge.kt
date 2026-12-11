@@ -3618,7 +3618,7 @@ def clipboard_set(text):
                                 val baseInstall = if (target.equals("python-pandas", true)) {
                                     // Pandas is in Termux main. Do not let an unrelated optional TUR mirror
                                     // synchronization error block this install; update only the main source.
-                                    val mainOnlyUpdate = "apt-get -o Dir::Etc::sourcelist=\\\"\\$PREFIX/etc/apt/sources.list\\\" -o Dir::Etc::sourceparts=\\\"-\\\" -o APT::Get::List-Cleanup=\\\"0\\\" update"
+                                    val mainOnlyUpdate = "apt-get -o Dir::Etc::sourcelist=\$PREFIX/etc/apt/sources.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 update"
                                     "$mainOnlyUpdate && pkg install -y '$target'"
                                 } else if (needsTur) {
                                     "pkg update -y && ($officialRepoSetup) && pkg install -y tur-repo && pkg update -y && pkg install -y '$target'"
