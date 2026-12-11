@@ -4062,7 +4062,7 @@ def clipboard_set(text):
             }
             "pandas" -> {
                 val trustedPipFlags = if (trustedHost) " --trusted-host pypi.org --trusted-host files.pythonhosted.org" else ""
-                "apt-get -o Dir::Etc::sourcelist=\\\"\\$PREFIX/etc/apt/sources.list\\\" -o Dir::Etc::sourceparts=\\\"-\\\" -o APT::Get::List-Cleanup=\\\"0\\\" update && pkg install -y python-pandas && " +
+                "apt-get -o Dir::Etc::sourcelist=\$PREFIX/etc/apt/sources.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 update && pkg install -y python-pandas && " +
                     "$pythonCmd -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags python-dateutil && " +
                     "$pythonCmd -c 'import pandas, dateutil; print(\"pandas=\" + pandas.__version__ + \" dateutil=\" + dateutil.__version__)'"
             }
