@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
@@ -179,7 +181,7 @@ fun NativeCrawlerBrowserScreen(
         ) {
             // Address bar is the primary control and stays visible on both phone and tablet.
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 0.dp),
+                Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp, vertical = 0.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -189,7 +191,7 @@ fun NativeCrawlerBrowserScreen(
                         addressField = it
                         address = it.text
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(48.dp),
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium,
                     placeholder = { Text("輸入網址或網域") },
@@ -197,6 +199,7 @@ fun NativeCrawlerBrowserScreen(
                     keyboardActions = KeyboardActions(onGo = { navigate(addressField.text) })
                 )
                 IconButton(
+                    modifier = Modifier.size(48.dp),
                     onClick = {
                         val current = activeWebView()
                         if (current != null) {
@@ -441,6 +444,24 @@ fun NativeCrawlerBrowserScreen(
                     logBrowser(message = "WebView release complete owner=${System.identityHashCode(released)} attached=${released.isAttachedToWindow}")
                 }
             )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    pageError ?: message,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (pageError != null) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                Text(
+                    if (pageLoading) "$pageProgress%" else "WebView 就緒",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             // Bottom toolbar keeps browser actions away from the system status bar.
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 0.dp),
@@ -603,24 +624,6 @@ fun NativeCrawlerBrowserScreen(
                 IconButton(onClick = onClose, enabled = !captureBusy) {
                     Icon(Icons.Outlined.Close, contentDescription = "關閉瀏覽器")
                 }
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    pageError ?: message,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (pageError != null) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-                Text(
-                    if (pageLoading) "$pageProgress%" else "WebView 就緒",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }
