@@ -34,16 +34,23 @@ internal class SdcardPathPolicy(
         return try {
             if (!validWorkspace()) return null
             val cleaned = relPath.trim().trimStart('/')
+            val isWorkspacePath =
+                cleaned == workspace.name || cleaned.startsWith(workspace.name + "/")
             val candidate = when {
                 cleaned.isEmpty() && allowOutsideWorkspace -> root
                 cleaned.isEmpty() || cleaned == workspace.name -> workspace
-                cleaned.startsWith(workspace.name + "/") -> File(root, cleaned)
+                isWorkspacePath -> File(root, cleaned)
                 allowOutsideWorkspace -> File(root, cleaned)
                 else -> return null
             }
             val canonical = candidate.canonicalFile
             if (!isWithin(canonical, canonicalRoot)) return null
-            if (!allowOutsideWorkspace && !isWithin(canonical, canonicalWorkspace)) return null
+
+            // An explicitly external read may leave DroidPy, but a path expressed
+            // under DroidPy must never escape it through a symlink.
+            if (isWorkspacePath || !allowOutsideWorkspace) {
+                if (!isWithin(canonical, canonicalWorkspace)) return null
+            }
             candidate
         } catch (_: Exception) {
             null
