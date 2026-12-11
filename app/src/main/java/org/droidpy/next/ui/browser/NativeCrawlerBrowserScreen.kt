@@ -1,12 +1,10 @@
 package org.droidpy.next.ui.browser
 
 import android.net.Uri
-import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.webkit.WebStorage
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -33,10 +31,8 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -44,7 +40,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
+import androidx.webkit.WebViewCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,6 +93,29 @@ fun NativeCrawlerBrowserScreen(
     modifier: Modifier = Modifier
 ) {
     val appContext = LocalContext.current.applicationContext
+    val profileStart = remember(appContext) {
+        runCatching { CrawlerBrowserProfile.begin(appContext) }
+    }
+    val profileSession = profileStart.getOrNull()
+    if (profileSession == null) {
+        Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(
+                Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("安全瀏覽工作階段無法啟動", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    profileStart.exceptionOrNull()?.message
+                        ?: "目前的 Android System WebView 不支援獨立瀏覽資料區。為避免沿用舊登入資料，已停止開啟瀏覽器；請更新 Android System WebView 後重試。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(onClick = onClose) { Text("返回") }
+            }
+        }
+        return
+    }
     fun logBrowser(level: String = "INFO", message: String) {
         DroidPyLogStore.append(appContext, "Browser", level, message)
     }
@@ -115,9 +134,16 @@ fun NativeCrawlerBrowserScreen(
     var pageDiagnostic by remember { mutableStateOf("WebView 等待建立") }
     var webViewSize by remember { mutableStateOf("0 × 0") }
     var captureBusy by remember { mutableStateOf(false) }
-    var showClearBrowserDataConfirm by remember { mutableStateOf(false) }
-    var clearingBrowserData by remember { mutableStateOf(false) }
-    var message by remember(interventionReason) { mutableStateOf(interventionReason?.let { "爬蟲需要人工介入：$it。完成登入或驗證後，保存工作階段即可繼續原程序。" } ?: "登入網站後，按「保存登入工作階段」即可加密保存至 DroidPy。") }
+    var message by remember(interventionReason, profileSession.pendingCleanupFailures) {
+        mutableStateOf(
+            if (profileSession.pendingCleanupFailures > 0) {
+                "已建立全新隔離工作階段；上次瀏覽資料清理仍待系統重試。"
+            } else {
+                interventionReason?.let { "爬蟲需要人工介入：$it。完成登入或驗證後，保存工作階段即可繼續原程序。" }
+                    ?: "登入網站後，按「保存登入工作階段」即可加密保存至 DroidPy。"
+            }
+        )
+    }
     val scope = rememberCoroutineScope()
 
     fun navigate(raw: String) {
@@ -246,12 +272,6 @@ fun NativeCrawlerBrowserScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                IconButton(
-                    onClick = { showClearBrowserDataConfirm = true },
-                    enabled = !captureBusy && !clearingBrowserData
-                ) {
-                    Icon(Icons.Outlined.DeleteSweep, contentDescription = "清除內嵌瀏覽器登入資料")
-                }
                 Button(
                     onClick = {
                         val current = activeWebView()
@@ -266,8 +286,9 @@ fun NativeCrawlerBrowserScreen(
                             captureBusy = true
                             message = "正在擷取 Cookie 與網頁工作階段…"
                             try {
-                                CookieManager.getInstance().flush()
-                                val rawCookie = CookieManager.getInstance().getCookie(target).orEmpty()
+                                val profileCookies = WebViewCompat.getProfile(current).cookieManager
+                                profileCookies.flush()
+                                val rawCookie = profileCookies.getCookie(target).orEmpty()
                                 val cookieMap = JSONObject()
                                 var cookieCount = 0
                                 rawCookie.split(";").forEach { part ->
@@ -392,6 +413,18 @@ fun NativeCrawlerBrowserScreen(
                         }
                     }.apply {
                         val owner = this
+                        val profileReady = runCatching {
+                            WebViewCompat.setProfile(owner, profileSession.name)
+                            val profileCookies = WebViewCompat.getProfile(owner).cookieManager
+                            profileCookies.setAcceptCookie(true)
+                            profileCookies.setAcceptThirdPartyCookies(owner, true)
+                            true
+                        }.getOrElse { error ->
+                            pageError = "無法建立隔離瀏覽資料區，已停止載入網站。"
+                            pageDiagnostic = "WebView profile setup failed type=${error.javaClass.simpleName}"
+                            logBrowser("ERROR", pageDiagnostic)
+                            false
+                        }
                         fun isOwnerActive(): Boolean =
                             browser === owner && !webViewDestroyed && !webViewInvalidated.get()
                         webViewDestroyed = false
@@ -420,8 +453,6 @@ fun NativeCrawlerBrowserScreen(
                         settings.setSupportMultipleWindows(false)
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         settings.userAgentString = if (desktopMode) DESKTOP_CRAWLER_UA else MOBILE_CRAWLER_UA
-                        CookieManager.getInstance().setAcceptCookie(true)
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                                 if (!isOwnerActive()) return
@@ -536,9 +567,10 @@ fun NativeCrawlerBrowserScreen(
                         logBrowser(message = "WebView provider=${provider?.packageName ?: "unknown"} version=${provider?.versionName ?: "unknown"}")
                         post {
                             if (!isOwnerActive()) return@post
-                            pageDiagnostic = "WebView 已附著並執行 loadUrl：$DEFAULT_CRAWLER_URL"
+                            if (!profileReady) return@post
+                            pageDiagnostic = "WebView 已附著並使用獨立 Profile，排程載入網站"
                             Log.i("DroidPyBrowser", pageDiagnostic)
-                            logBrowser(message = "Initial loadUrl dispatched host=${crawlerHost(initialAddress)}")
+                            logBrowser(message = "Initial loadUrl dispatched profile=isolated host=${crawlerHost(initialAddress)}")
                             loadUrl(initialAddress)
                         }
                     }
@@ -573,6 +605,16 @@ fun NativeCrawlerBrowserScreen(
                     runCatching { released.webViewClient = WebViewClient() }
                     runCatching { released.destroy() }
                         .onFailure { logBrowser("ERROR", "WebView destroy failed type=${it.javaClass.simpleName}") }
+                    if (wasCurrent) {
+                        val cleanupRequested = CrawlerBrowserProfile.deleteAfterWebViewDestroyed(
+                            appContext,
+                            profileSession.name
+                        )
+                        logBrowser(
+                            if (cleanupRequested) "INFO" else "ERROR",
+                            "Browser profile cleanup requested=${cleanupRequested} profile=${profileSession.name}"
+                        )
+                    }
                     logBrowser(message = "WebView release complete owner=${System.identityHashCode(released)} attached=${released.isAttachedToWindow}")
                 }
             )
@@ -592,58 +634,6 @@ fun NativeCrawlerBrowserScreen(
                     if (pageLoading) "$pageProgress%" else "WebView 就緒",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (showClearBrowserDataConfirm) {
-                AlertDialog(
-                    onDismissRequest = { if (!clearingBrowserData) showClearBrowserDataConfirm = false },
-                    title = { Text("清除內嵌瀏覽器登入資料？") },
-                    text = {
-                        Text("將清除 DroidPy 內嵌瀏覽器的全部網站 Cookie、網站儲存資料、快取與瀏覽紀錄。這會影響此 App 內的所有 WebView 網站，但不會登出 Chrome，也不會刪除已交給 Python 的加密 Session。此操作無法復原。")
-                    },
-                    confirmButton = {
-                        TextButton(
-                            enabled = !clearingBrowserData,
-                            onClick = {
-                                clearingBrowserData = true
-                                showClearBrowserDataConfirm = false
-                                val cookies = CookieManager.getInstance()
-                                runCatching {
-                                    cookies.removeAllCookies { removed ->
-                                        runCatching {
-                                            WebStorage.getInstance().deleteAllData()
-                                            activeWebView()?.let { view ->
-                                                view.clearCache(true)
-                                                view.clearHistory()
-                                                view.clearFormData()
-                                            }
-                                            cookies.flush()
-                                            message = if (removed) {
-                                                "已清除內嵌瀏覽器 Cookie、網站儲存資料與快取；Python 已保存的 Session 不受影響。"
-                                            } else {
-                                                "已執行瀏覽器資料清理；系統回報沒有可移除的 Cookie。Python 已保存的 Session 不受影響。"
-                                            }
-                                            logBrowser(message = "Browser site data cleared cookiesRemoved=" + removed + " webStorage=all cache=cleared history=cleared")
-                                        }.onFailure { err ->
-                                            message = "Cookie 已處理，但清理其他網站資料時發生錯誤。"
-                                            logBrowser("ERROR", "Browser site data cleanup failed type=" + err.javaClass.simpleName)
-                                        }
-                                        clearingBrowserData = false
-                                    }
-                                }.onFailure { err ->
-                                    clearingBrowserData = false
-                                    message = "清除瀏覽器資料失敗：" + err.javaClass.simpleName
-                                    logBrowser("ERROR", "Browser cookie cleanup dispatch failed type=" + err.javaClass.simpleName)
-                                }
-                            }
-                        ) { Text("清除全部內嵌瀏覽器資料") }
-                    },
-                    dismissButton = {
-                        TextButton(
-                            enabled = !clearingBrowserData,
-                            onClick = { showClearBrowserDataConfirm = false }
-                        ) { Text("取消") }
-                    }
                 )
             }
         }
