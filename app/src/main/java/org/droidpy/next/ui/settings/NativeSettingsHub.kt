@@ -218,15 +218,15 @@ private fun SettingsContent(
                 ToggleRow("符號快捷列", "顯示常用 Python 符號選擇列；不是 Android 輸入法開關。", symbolBar, onSymbolBar)
             }
             "Python 執行環境" -> {
-                Action("Python 環境診斷", "檢查 Python、pip 與執行環境狀態", onPython)
+                Action("檢查 Python 執行狀態", "查看 Python、pip 與目前執行環境診斷", onPython)
                 Action("管理腳本登入 Session", "查看已保存網站、Cookie 數量與保存時間；刪除單一網站或全部腳本登入資料", onCrawlerSessions)
                 Hint("只清除交給 Python 的加密 Session；內嵌瀏覽器網站資料需在爬蟲工作台另外清除。")
             }
             "套件管理" -> {
-                Action("開啟套件管理器", "搜尋、安裝及管理 Python 套件", onPackages)
+                Action("安裝／更新／移除套件", "搜尋並直接管理 Python PyPI 與 Termux APT 套件", onPackages)
             }
             "暫存清理" -> {
-                Action("清理暫存與快取", "回收 pip／PyPI、APT、建置暫存及應用程式快取；保留已安裝套件、程式碼與備份", onCleanupStorage, enabled = !storageCleanupBusy)
+                Action("立即清理", "回收 pip／PyPI、APT、建置暫存及應用程式快取；保留已安裝套件、程式碼與備份", onCleanupStorage, enabled = !storageCleanupBusy)
                 if (storageCleanupBusy) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Hint("正在掃描並清理可安全回收的檔案…")
@@ -234,10 +234,10 @@ private fun SettingsContent(
                 if (storageCleanupMessage.isNotBlank()) Hint(storageCleanupMessage)
             }
             "日誌管理" -> {
-                Action("開啟日誌管理", "查看本機日誌、匯出 TXT 文件，或清除診斷紀錄", onLogs)
+                Action("查看與匯出日誌", "檢視本機診斷紀錄、匯出 TXT 文件或清除紀錄", onLogs)
             }
             else -> {
-                Action("版本資訊與更新", "查看版本、更新與診斷資訊", onAbout)
+                Action("查看版本與更新", "檢視 DroidPy 版本資訊與更新狀態", onAbout)
             }
         }
         Spacer(Modifier.height(12.dp))
