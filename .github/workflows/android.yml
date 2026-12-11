@@ -45,12 +45,19 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Install crawler integration-test dependencies
-        run: python3 -m pip install --disable-pip-version-check "aiohttp==3.14.5" "Scrapy==2.19.0" "curl-cffi==0.17.1"
+        run: python3 -m pip install --disable-pip-version-check "httpx==0.28.1" "aiohttp==3.14.5" "Scrapy==2.19.0" "curl-cffi==0.17.1"
 
       - name: Validate crawler monitor Python tests
         run: |
           python3 -m py_compile app/src/main/assets/python/droidpy_crawler_monitor.py
           PYTHONPATH=app/src/main/assets/python python3 -m unittest discover -s app/src/test/python -v
+
+      - name: Validate real HTTPX sync and async integration
+        env:
+          DROIDPY_CRAWLER_MONITOR: "1"
+        run: |
+          PYTHONPATH=app/src/main/assets/python python3 -m py_compile app/src/main/assets/examples/DroidPy_HTTPX_診斷測試.py
+          PYTHONPATH=app/src/main/assets/python python3 app/src/main/assets/examples/DroidPy_HTTPX_診斷測試.py
 
       - name: Validate official CPython Android ARM64 artifact (staging only)
         run: bash scripts/verify_official_cpython_android.sh
