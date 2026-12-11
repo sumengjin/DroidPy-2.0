@@ -30,7 +30,7 @@ private val settingsCategoryTitles = settingsCategories.map { it.title }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NativeSettingsHub(
-    initialCategory: String = "外觀與背景",
+    initialCategory: String? = null,
     themeOptions: List<String>, selectedTheme: String, onThemeChange: (String) -> Unit,
     sceneOptions: List<String>, selectedScene: String, onSceneChange: (String) -> Unit,
     opacity: Float, onOpacityChange: (Float) -> Unit,
@@ -50,9 +50,17 @@ fun NativeSettingsHub(
     // MainActivity persists it across closing and reopening the settings surface.
     // Single-purpose categories open their actual screen directly from the Settings index.
     val directCategories = setOf("套件管理", "日誌管理", "關於 DroidPy")
+    // The content pane still opens on Appearance by default, but that default
+    // must not look like a user-selected category.
     var category by remember {
-        mutableStateOf(initialCategory.takeIf { it in settingsCategoryTitles }
+        mutableStateOf(initialCategory
+            ?.takeIf { it in settingsCategoryTitles && it !in directCategories }
             ?: settingsCategoryTitles.first())
+    }
+    // Keep the visual selection separate from the default content category.
+    // MainActivity retains this value while a direct screen (About/Logs/Packages) is open.
+    var selectedCategory by remember {
+        mutableStateOf(initialCategory?.takeIf { it in settingsCategoryTitles })
     }
     // Phones and portrait tablets enter the category index first.
     var detailVisible by remember { mutableStateOf(false) }
@@ -67,6 +75,7 @@ fun NativeSettingsHub(
     fun selectCategory(selected: String) {
         // Keep the selected category highlighted when returning from a directly opened screen.
         category = selected
+        selectedCategory = selected
         onCategoryChange(selected)
         when (selected) {
             "套件管理" -> onOpenPackageManager()
@@ -105,7 +114,7 @@ fun NativeSettingsHub(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 if (isWideLayout && maxWidth >= 720.dp) {
                     Row(Modifier.fillMaxSize()) {
-                        CategoryList(category, { selectCategory(it) }, Modifier.width(300.dp).fillMaxHeight())
+                        CategoryList(selectedCategory, { selectCategory(it) }, Modifier.width(300.dp).fillMaxHeight())
                         SettingsContent(
                             category, themeOptions, selectedTheme, onThemeChange,
                             sceneOptions, selectedScene, onSceneChange, opacity, onOpacityChange,
@@ -117,7 +126,7 @@ fun NativeSettingsHub(
                         )
                     }
                 } else if (!detailVisible) {
-                    CategoryList(category, { selectCategory(it) }, Modifier.fillMaxSize())
+                    CategoryList(selectedCategory, { selectCategory(it) }, Modifier.fillMaxSize())
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         SettingsContent(
