@@ -827,7 +827,7 @@ private fun WorkspaceFoundation(
     var showExamples by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showProjectFiles by remember { mutableStateOf(false) }
-    var settingsInitialCategory by remember { mutableStateOf("外觀與背景") }
+    var settingsInitialCategory by remember { mutableStateOf<String?>(null) }
     var storageRefreshKey by remember { mutableStateOf(0) }
     var lastSharedStorageAccess by remember(appContext) {
         mutableStateOf(hasDroidPySharedStorageAccess(appContext))
@@ -1550,7 +1550,7 @@ private fun WorkspaceFoundation(
                 ) {
                     DroidPyActionButton(
                         onClick = {
-                            settingsInitialCategory = "外觀與背景"
+                            settingsInitialCategory = null
                             showSettings = true
                         },
                         modifier = Modifier.size(36.dp)
