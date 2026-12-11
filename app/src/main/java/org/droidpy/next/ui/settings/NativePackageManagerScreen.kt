@@ -214,6 +214,8 @@ fun NativePackageManagerScreen(
     var source by remember { mutableStateOf("apt") }
     var category by remember { mutableStateOf("all") }
     var packageName by remember { mutableStateOf("") }
+    var removePackageName by remember { mutableStateOf("") }
+    var removePackageSource by remember { mutableStateOf("apt") }
     var output by remember { mutableStateOf(if (zh) "正在讀取套件環境…" else "Loading package environment…") }
     var busy by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
@@ -753,8 +755,8 @@ fun NativePackageManagerScreen(
                                                 TextButton(
                                                     enabled = !busy && !protectedTarget,
                                                     onClick = {
-                                                        packageName = actionTarget
-                                                        source = actionMode
+                                                        removePackageName = actionTarget
+                                                        removePackageSource = actionMode
                                                         confirmRemove = true
                                                     },
                                                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
@@ -854,7 +856,8 @@ fun NativePackageManagerScreen(
                                         TextButton(
                                             enabled = !busy && !protected,
                                             onClick = {
-                                                packageName = installedName
+                                                removePackageName = installedName
+                                                removePackageSource = source
                                                 confirmRemove = true
                                             }
                                         ) { Text(if (zh) "移除" else "Remove") }
@@ -973,8 +976,8 @@ fun NativePackageManagerScreen(
             title = { Text(if (zh) "確認移除套件" else "Confirm package removal") },
             text = {
                 Text(
-                    if (zh) "確定要移除「" + packageName.trim() + "」嗎？這可能影響其他套件的相依關係。"
-                    else "Remove '" + packageName.trim() + "'? This may affect dependent packages."
+                    if (zh) "確定要移除「" + removePackageName.trim() + "」嗎？這可能影響其他套件的相依關係。"
+                    else "Remove '" + removePackageName.trim() + "'? This may affect dependent packages."
                 )
             },
             confirmButton = {
@@ -982,8 +985,8 @@ fun NativePackageManagerScreen(
                     enabled = !busy,
                     onClick = {
                         confirmRemove = false
-                        val safeName = quotePackage(packageName.trim())
-                        val command = if (source == "apt") "pkg uninstall -y " + safeName
+                        val safeName = quotePackage(removePackageName.trim())
+                        val command = if (removePackageSource == "apt") "pkg uninstall -y " + safeName
                             else "python -m pip uninstall -y " + safeName
                         scope.launch {
                             runOperation("/shell-stream", JSONObject().put("command", command),

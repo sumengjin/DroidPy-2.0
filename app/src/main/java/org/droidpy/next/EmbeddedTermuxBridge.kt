@@ -3615,7 +3615,12 @@ def clipboard_set(text):
                                     "if pkg install -y root-repo x11-repo; then mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/official-repos-enabled\"; " +
                                     "else echo 'DroidPy Optional Termux repositories could not be enabled; continuing with main.' >&2; fi; fi"
                                 val needsTur = target.equals("python-scipy", true) || target.equals("python-polars", true)
-                                val baseInstall = if (needsTur) {
+                                val baseInstall = if (target.equals("python-pandas", true)) {
+                                    // Pandas is in Termux main. Do not let an unrelated optional TUR mirror
+                                    // synchronization error block this install; update only the main source.
+                                    val mainOnlyUpdate = "apt-get -o Dir::Etc::sourcelist=\\\"\\$PREFIX/etc/apt/sources.list\\\" -o Dir::Etc::sourceparts=\\\"-\\\" -o APT::Get::List-Cleanup=\\\"0\\\" update"
+                                    "$mainOnlyUpdate && pkg install -y '$target'"
+                                } else if (needsTur) {
                                     "pkg update -y && ($officialRepoSetup) && pkg install -y tur-repo && pkg update -y && pkg install -y '$target'"
                                 } else {
                                     "pkg update -y && ($officialRepoSetup) && pkg update -y && pkg install -y '$target'"
@@ -4057,7 +4062,7 @@ def clipboard_set(text):
             }
             "pandas" -> {
                 val trustedPipFlags = if (trustedHost) " --trusted-host pypi.org --trusted-host files.pythonhosted.org" else ""
-                "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y python-pandas && " +
+                "apt-get -o Dir::Etc::sourcelist=\\\"\\$PREFIX/etc/apt/sources.list\\\" -o Dir::Etc::sourceparts=\\\"-\\\" -o APT::Get::List-Cleanup=\\\"0\\\" update && pkg install -y python-pandas && " +
                     "$pythonCmd -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags python-dateutil && " +
                     "$pythonCmd -c 'import pandas, dateutil; print(\"pandas=\" + pandas.__version__ + \" dateutil=\" + dateutil.__version__)'"
             }
