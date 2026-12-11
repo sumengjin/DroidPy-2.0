@@ -144,6 +144,9 @@ class PythonRuntimeSlotRegistry(private val filesRoot: File) {
             "Verified runtime directory is missing or escapes the slot root: ${targetDirectory.absolutePath}"
         }
         val current = snapshot()
+        require(current.activeSlot != slot || current.runtimeIn(slot) == null) {
+            "Switch away from the active Python runtime before replacing its slot"
+        }
         val next = current.installed.filterNot { it.slot == slot } + InstalledRuntime(
             slot = slot,
             version = version,
@@ -169,15 +172,23 @@ class PythonRuntimeSlotRegistry(private val filesRoot: File) {
     }
 
     @Synchronized
-    fun forgetInstalledRuntime(slot: Slot): Snapshot {
+    fun deactivate(): Snapshot {
         val current = snapshot()
-        val remaining = current.installed.filterNot { it.slot == slot }
-        val nextActive = if (current.activeSlot == slot) {
-            remaining.firstOrNull()?.slot
-        } else {
-            current.activeSlot
+        writeSnapshot(current.copy(activeSlot = null))
+        return snapshot()
+    }
+
+    /**
+     * Remove registry metadata only. The installer owns runtime-file deletion and
+     * must do so only after stopping processes and confirming the slot is inactive.
+     */
+    @Synchronized
+    fun removeSlotRecord(slot: Slot): Snapshot {
+        val current = snapshot()
+        require(current.activeSlot != slot) {
+            "Deactivate or switch away from a Python runtime before removing its slot record"
         }
-        writeSnapshot(Snapshot(nextActive, remaining))
+        writeSnapshot(Snapshot(current.activeSlot, current.installed.filterNot { it.slot == slot }))
         return snapshot()
     }
 
