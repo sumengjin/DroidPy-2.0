@@ -3608,20 +3608,24 @@ def clipboard_set(text):
                             if (!validTarget) {
                                 "echo 'DroidPy: invalid package name' >&2; exit 2"
                             } else if (mode == "pkg") {
-                                // pandas and scipy are distributed through TUR, not the default Termux main repo.
-                                // Enable TUR and refresh indexes before installing their prebuilt Android packages.
-                                // Termux main is enabled by default. Enable the official optional root and X11 channels once.
-                                // Game and science packages have been merged into main; no obsolete repo packages are installed.
+                                // Enable the optional official Termux repositories once.
+                                // pandas is supplied by Termux main; its current recipe installs the wheel
+                                // without Python dependencies, so explicitly add the missing PyPI dateutil dependency.
                                 val officialRepoSetup = "if [ ! -f \"\$PREFIX/var/lib/droidpy/official-repos-enabled\" ]; then " +
                                     "if pkg install -y root-repo x11-repo; then mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/official-repos-enabled\"; " +
                                     "else echo 'DroidPy Optional Termux repositories could not be enabled; continuing with main.' >&2; fi; fi"
-                                val needsTur = target.equals("python-pandas", true) ||
-                                    target.equals("python-scipy", true) || target.equals("python-polars", true)
-                                if (needsTur) {
-                                    // TUR is third-party; use it only for verified prebuilt scientific packages not supplied by Termux main.
+                                val needsTur = target.equals("python-scipy", true) || target.equals("python-polars", true)
+                                val baseInstall = if (needsTur) {
                                     "pkg update -y && ($officialRepoSetup) && pkg install -y tur-repo && pkg update -y && pkg install -y '$target'"
                                 } else {
                                     "pkg update -y && ($officialRepoSetup) && pkg update -y && pkg install -y '$target'"
+                                }
+                                if (target.equals("python-pandas", true)) {
+                                    val trustedPipFlags = if (trustedHost) " --trusted-host pypi.org --trusted-host files.pythonhosted.org" else ""
+                                    val pythonCmd = File(usrDir, "bin/python3").absolutePath
+                                    "$baseInstall && $pythonCmd -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags python-dateutil && $pythonCmd -c 'import pandas, dateutil; print(\"pandas=\" + pandas.__version__ + \" dateutil=\" + dateutil.__version__)'"
+                                } else {
+                                    baseInstall
                                 }
                             } else if (mode == "pkg-upgrade") {
                                 // The embedded pkg wrapper's upgrade subcommand updates all packages.
@@ -4050,6 +4054,12 @@ def clipboard_set(text):
                     "--no-cache-dir $upgradeArg"
                 }
                 "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y python-lxml && $pythonCmd -m pip install $pipArgs --index-url https://pypi.org/simple 'w3lib>=2.6' parsel"
+            }
+            "pandas" -> {
+                val trustedPipFlags = if (trustedHost) " --trusted-host pypi.org --trusted-host files.pythonhosted.org" else ""
+                "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y python-pandas && " +
+                    "$pythonCmd -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags python-dateutil && " +
+                    "$pythonCmd -c 'import pandas, dateutil; print(\"pandas=\" + pandas.__version__ + \" dateutil=\" + dateutil.__version__)'"
             }
             "scipy" -> "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y python-scipy"
             "polars" -> "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y tur-repo && pkg update -y && pkg install -y python-polars"
