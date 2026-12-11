@@ -3,7 +3,7 @@
 ## Target and acceptance rules
 
 - Runtime target: Android ARM64, Python 3.14, Android 10+.
-- Package catalog currently contains 74 entries.
+- The automated package smoke-test set covers 74 entries; the interactive catalog can contain additional packages.
 - A package is not marked Android-verified merely because its Linux wheel imports successfully.
 - Compatibility checks are separated into: PyPI resolver/import smoke, Termux/TUR package availability, and physical Android runtime verification.
 - Native packages must use a compatible prebuilt Termux/TUR package or wheel. The Android baseline must not silently fall back to compiling Rust/C/C++ projects from source.
@@ -54,3 +54,12 @@ Polars has a [TUR prebuilt package recipe](https://github.com/termux-user-reposi
 3. Run the supported package set inside the embedded Termux runtime on Android 11 and Android 13.
 4. Record separate statuses for install, import, basic API behavior, and interactive/network behavior.
 5. Expand the smoke set only when a package has a reproducible Android installation route.
+
+
+## Package source priority and fallback policy
+
+- PyPI is the default source for Python packages.
+- Termux/TUR is an allowlisted compatibility fallback for Android ARM64 / Python ABI gaps, not a parallel default source.
+- Native-extension packages first request compatible binary wheels; they must not silently compile C, C++, or Rust source code on the device.
+- Only clear wheel/platform/native-build incompatibility errors may trigger an approved prebuilt Termux/TUR fallback. Network, DNS, TLS, timeout, authentication, and ordinary index errors must remain visible and must not trigger fallback.
+- System command-line tools such as ffmpeg, clang, git, and cmake remain Termux packages.

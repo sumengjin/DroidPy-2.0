@@ -80,6 +80,7 @@ class EmbeddedTermuxBridge(
         get() = File(Environment.getExternalStorageDirectory(), "DroidPy/logs/droidpy_native.log")
 
     private fun appendPublicLog(line: String) {
+        if (BuildConfig.FLAVOR != "beta") return
         try {
             val granted = ContextCompat.checkSelfPermission(
                 appContext, Manifest.permission.WRITE_EXTERNAL_STORAGE
@@ -176,9 +177,11 @@ class EmbeddedTermuxBridge(
                 nativeLogFile.writeText("", Charsets.UTF_8)
             } catch (_: Exception) {
             }
-            try {
-                if (publicNativeLogFile.exists()) publicNativeLogFile.writeText("", Charsets.UTF_8)
-            } catch (_: Exception) {
+            if (BuildConfig.FLAVOR == "beta") {
+                try {
+                    if (publicNativeLogFile.exists()) publicNativeLogFile.writeText("", Charsets.UTF_8)
+                } catch (_: Exception) {
+                }
             }
         }
     }
@@ -1763,6 +1766,12 @@ def clipboard_set(text):
         val droidLib = File(homeDir, ".droidpy_lib").absolutePath
         val bin = File(usrDir, "bin").absolutePath
         val lib = File(usrDir, "lib").absolutePath
+        val termuxSystemSitePackages = File(usrDir, "lib").listFiles()
+            ?.filter { it.isDirectory && it.name.startsWith("python3.") }
+            ?.map { File(it, "site-packages") }
+            ?.filter { it.isDirectory }
+            ?.map { it.absolutePath }
+            .orEmpty()
         val tmpDir = File(homeDir, "tmp").apply { mkdirs() }.absolutePath
         val pipCacheDir = File(homeDir, "tmp/pip-cache").apply { mkdirs() }.absolutePath
         val xdgCacheDir = File(homeDir, ".cache").apply { mkdirs() }.absolutePath
@@ -1783,7 +1792,8 @@ def clipboard_set(text):
             "CMAKE_SH" to shAbs,
             "PYTHONHOME" to usrDir.absolutePath,
             "PYTHONUSERBASE" to pyUserDir.absolutePath,
-            "PYTHONPATH" to "$droidLib:${workspaceDir.absolutePath}",
+            "PYTHONPATH" to (listOf(droidLib, workspaceDir.absolutePath) + termuxSystemSitePackages)
+                .distinct().joinToString(File.pathSeparator),
             "HOME" to homeDir.absolutePath,
             "ENV" to File(homeDir, ".droidpy_shellrc").absolutePath,
             "EXTERNAL_STORAGE" to sdcard,
@@ -3167,16 +3177,25 @@ def clipboard_set(text):
                                 // Enable TUR and refresh indexes before installing their prebuilt Android packages.
                                 // Termux main is enabled by default. Enable the official optional root and X11 channels once.
                                 // Game and science packages have been merged into main; no obsolete repo packages are installed.
+                                // Enable optional official repositories only when a package needs them.
                                 val officialRepoSetup = "if [ ! -f \"\$PREFIX/var/lib/droidpy/official-repos-enabled\" ]; then " +
                                     "if pkg install -y root-repo x11-repo; then mkdir -p \"\$PREFIX/var/lib/droidpy\" && touch \"\$PREFIX/var/lib/droidpy/official-repos-enabled\"; " +
-                                    "else echo '[DroidPy] Optional Termux repositories could not be enabled; continuing with main.' >&2; fi; fi"
-                                val needsTur = target.equals("python-pandas", true) ||
-                                    target.equals("python-scipy", true) || target.equals("python-polars", true)
-                                if (needsTur) {
-                                    // TUR is third-party; use it only for verified prebuilt scientific packages not supplied by Termux main.
+                                    "else echo 'DroidPy Optional Termux repositories could not be enabled; continuing with main.' >&2; fi; fi"
+                                val needsTur = target.equals("python-scipy", true) || target.equals("python-polars", true)
+                                val baseInstall = if (target.equals("python-pandas", true)) {
+                                    val mainOnlyUpdate = "apt-get -o Dir::Etc::sourcelist=\$PREFIX/etc/apt/sources.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 update"
+                                    "$mainOnlyUpdate && pkg reinstall -y '$target'"
+                                } else if (needsTur) {
                                     "pkg update -y && ($officialRepoSetup) && pkg install -y tur-repo && pkg update -y && pkg install -y '$target'"
                                 } else {
                                     "pkg update -y && ($officialRepoSetup) && pkg update -y && pkg install -y '$target'"
+                                }
+                                if (target.equals("python-pandas", true)) {
+                                    val trustedPipFlags = if (trustedHost) " --trusted-host pypi.org --trusted-host files.pythonhosted.org" else ""
+                                    val pythonCmd = File(usrDir, "bin/python3").absolutePath
+                                    "$baseInstall && $pythonCmd -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags python-dateutil && $pythonCmd -c 'import pandas, dateutil; print(\"pandas=\" + pandas.__version__ + \" dateutil=\" + dateutil.__version__)'"
+                                } else {
+                                    baseInstall
                                 }
                             } else if (mode == "pkg-upgrade") {
                                 // The embedded pkg wrapper's upgrade subcommand updates all packages.
@@ -3590,24 +3609,66 @@ def clipboard_set(text):
         throw IllegalArgumentException("Too many redirects")
     }
 
+    private val nativeWheelOnlyPipPackages = setOf(
+        "numpy", "scipy", "pandas", "matplotlib", "pillow", "pil", "lxml", "parsel",
+        "psutil", "cryptography", "bcrypt", "brotli", "grpcio", "msgpack", "pycryptodomex",
+        "tflite-runtime", "torch", "torchaudio", "torchvision", "polars", "apsw",
+        "scikit-learn", "sklearn", "selectolax", "duckdb", "soundfile", "numexpr", "pycryptodome"
+    )
+
     private fun resolvePackageCompatibilityCommand(target: String, trustedHost: Boolean = false, upgrade: Boolean = false): String? {
         val packageName = target.trim().lowercase().replace('_', '-')
+        val fallbackTarget = nativeTermuxPackageForPip(packageName)
+            ?: if (packageName == "parsel") "python-lxml" else null
+        val wheelOnly = packageName in nativeWheelOnlyPipPackages
+        if (fallbackTarget == null && !wheelOnly) return null
+
         val pythonCmd = File(usrDir, "bin/python3").absolutePath
-        return when (packageName) {
-            "parsel" -> {
-                val upgradeArg = if (upgrade) "--upgrade " else ""
-                val pipArgs = if (trustedHost) {
-                    "--no-cache-dir ${upgradeArg}--trusted-host pypi.org --trusted-host files.pythonhosted.org"
-                } else {
-                    "--no-cache-dir $upgradeArg"
-                }
-                "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y python-lxml && $pythonCmd -m pip install $pipArgs --index-url https://pypi.org/simple 'w3lib>=2.6' parsel"
-            }
-            "scipy" -> "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y python-scipy"
-            "polars" -> "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y tur-repo && pkg update -y && pkg install -y python-polars"
-            "scikit-learn", "sklearn" -> "echo 'DroidPy: no verified Termux ARM64 / Python 3.14 prebuilt scikit-learn package is available; on-device source builds are disabled.' >&2; exit 1"
-            else -> nativeTermuxPackageForPip(packageName)?.let { "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y $it" }
+        val installTarget = when (packageName) {
+            "sklearn" -> "scikit-learn"
+            "pil" -> "pillow"
+            else -> target.trim()
         }
+        val upgradeArg = if (upgrade) " --upgrade" else ""
+        val binaryArg = if (wheelOnly) " --only-binary=:all:" else ""
+        val trustedPipFlags = if (trustedHost) " --trusted-host pypi.org --trusted-host files.pythonhosted.org" else ""
+        val pipCommand = "\"$pythonCmd\" -m pip install --no-cache-dir --prefer-binary$binaryArg$upgradeArg --index-url https://pypi.org/simple$trustedPipFlags '$installTarget'"
+
+        // Try PyPI first. For native extensions, binary-only mode prevents on-device C/Rust builds.
+        // Only recognizable platform/wheel/build failures may activate an approved Termux fallback.
+        if (fallbackTarget == null) return pipCommand
+
+        val mainOnlyUpdate = "apt-get -o Dir::Etc::sourcelist=\$PREFIX/etc/apt/sources.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 update"
+        val fallbackInstall = when (packageName) {
+            "pandas" ->
+                "$mainOnlyUpdate && pkg reinstall -y '$fallbackTarget' && \"$pythonCmd\" -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags python-dateutil && \"$pythonCmd\" -c 'import pandas, dateutil; print(\"pandas=\" + pandas.__version__ + \" dateutil=\" + dateutil.__version__)'"
+            "parsel" ->
+                "$mainOnlyUpdate && pkg install -y python-lxml && \"$pythonCmd\" -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags w3lib parsel"
+            "scipy", "polars" ->
+                "$mainOnlyUpdate && pkg install -y root-repo x11-repo && pkg install -y tur-repo && pkg update -y && pkg install -y '$fallbackTarget'"
+            else ->
+                "$mainOnlyUpdate && pkg install -y '$fallbackTarget'"
+        }
+        val compatibilityFailure = "No matching distribution found|Could not find a version that satisfies the requirement|Failed building wheel|Could not build wheels|subprocess-exited-with-error|fatal error:|undefined reference|error: command .* failed|unsupported wheel on this platform"
+        val logPath = "\$PREFIX/tmp/droidpy-pip-fallback-\$\$.log"
+        return """
+            mkdir -p "${'$'}PREFIX/tmp"
+            if $pipCommand >"$logPath" 2>&1; then
+                cat "$logPath"
+                rm -f "$logPath"
+            else
+                pipStatus=${'$'}?
+                cat "$logPath"
+                if grep -Eiq '$compatibilityFailure' "$logPath"; then
+                    echo 'DroidPy: PyPI is not compatible with this Android Python runtime; trying the approved Termux prebuilt fallback.'
+                    rm -f "$logPath"
+                    $fallbackInstall
+                else
+                    rm -f "$logPath"
+                    exit ${'$'}pipStatus
+                fi
+            fi
+        """.trimIndent()
     }
 
     private fun normalizeShellCommand(command: String): String {
