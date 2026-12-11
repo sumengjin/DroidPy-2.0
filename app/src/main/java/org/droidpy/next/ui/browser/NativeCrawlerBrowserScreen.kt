@@ -256,11 +256,6 @@ fun NativeCrawlerBrowserScreen(
                         contentDescription = if (desktopMode) "切換手機版" else "切換桌面版"
                     )
                 }
-                Text(
-                    if (desktopMode) "桌面版" else "手機版",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                 Button(
                     onClick = {
