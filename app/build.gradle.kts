@@ -5,7 +5,7 @@ plugins {
 }
 
 val betaVersionCode = maxOf(
-    21238,
+    21339,
     20000 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1238)
 )
 
@@ -35,7 +35,7 @@ android {
         create("beta") {
             dimension = "channel"
             applicationIdSuffix = ".beta"
-            // Keep Beta versionCode above the last installed build (21237).
+            // Keep Beta versionCode at or above the established baseline (21339).
             // CI run numbers make each subsequent Beta build strictly increase.
             versionCode = betaVersionCode
             versionName = "2.0.0-Beta"
