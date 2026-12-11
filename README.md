@@ -1,37 +1,79 @@
 # DroidPy
 
-A native Android Python development environment.
+A native Android Python development environment built with Kotlin, Jetpack Compose, and an embedded Termux-compatible shell/PTY.
 
-- **App name:** DroidPy
-- **Version:** 2.0.0-Beta (development preview)
-- **Stable application ID:** `org.droidpy.next`\n- **Beta application ID:** `org.droidpy.next.beta`
-- **Platform:** Android 10+ (API 29+)
+## Project identity
+
+- **Application:** DroidPy 2.0
+- **Repository:** `sumengjin/DroidPy-2.0`
+- **Default branch:** `main`
+- **Current verified baseline:** Beta build **1351**, based on main commit `38b3b76726345627b482a8b0c1d297425e10fdcc`
+- **Status:** active development; Beta only, no Stable release published
+- **Android:** minimum API 29 (Android 10+); ARM64 (`arm64-v8a`) package
 - **UI:** Kotlin + Jetpack Compose + Material 3
+- **Stable application ID:** `org.droidpy.next`
+- **Beta application ID:** `org.droidpy.next.beta`
 
-## Project direction
+Build 1351 has been confirmed tested on a physical device by the project owner. That confirmation applies to the tested Beta build; it does not mean every planned feature in this document is complete or device-verified.
 
-DroidPy 2.0 is a clean, independent native Android project. It does not inherit the old app's WebView-based UI, build scripts, branches, or workflows. Mature capabilities from the previous DroidPy may be evaluated and ported deliberately after this foundation is stable.
+## Build channels
 
-## Build
+DroidPy has two product flavors:
 
-Open the project in Android Studio (current stable version), sync Gradle, then run the `:app` configuration.
+| Channel | Application ID | Version name | Bridge port | Status |
+|---|---|---|---:|---|
+| Stable | `org.droidpy.next` | `2.0.0` | `8765` | Not released |
+| Beta | `org.droidpy.next.beta` | `2.0.0-Beta` | `8767` | Active testing |
 
-GitHub Actions builds the signed Beta variant on pushes to `main`. Stable and Beta are separate product flavors: Stable uses version `2.0.0`, application ID `org.droidpy.next`, and loopback bridge port `8765`; Beta uses version `2.0.0-Beta`, application ID `org.droidpy.next.beta`, and loopback bridge port `8767`. The Beta APK is named `DroidPy-arm64-2.0.0-Beta.apk`.
+GitHub Actions builds the signed Beta APK from pushes to `main`. The APK is ARM64-only. Release builds enable R8 minification and resource shrinking. Signing is configured through the repository's CI signing environment; signing secrets must never be committed.
 
-## Restoration status
+## Current project status
 
-The v1.2.42 native workspace persistence, crash-safe editor draft recovery, script backup, navigation state, gesture coordinator, and theme foundation have been ported into this clean native project. UI integration and runtime wiring remain active work; the native PTY terminal and Termux bootstrap are now being restored; the Run action still needs its run-stream wiring and first-run Python initialization.
+### Implemented in the current mainline
 
-## Product direction
+- Native Android application shell and Compose-based UI foundation.
+- Embedded Termux-compatible prefix, shell/PTY bridge, and package-management integration.
+- Python 3.14.10 in the current Termux environment, with health probing and runtime/package routing.
+- Stable and Beta product flavors with separate application IDs and loopback bridge ports.
+- CPython Android migration groundwork and an isolated runtime-slot registry; the official embedded CPython provider is not yet the production execution path.
+- Python package catalog and compatibility policy, documented in [Package compatibility](docs/PACKAGE_COMPATIBILITY.md).
+- Separate native-code project storage and starter templates for C++20/CMake and Rust/Cargo, including path-safety checks and repository tests.
+- On-demand Termux toolchain catalog entries for native development (compiler/build tools are not bundled into the APK).
 
-1. Restore the editor/terminal workspace and adaptive phone/tablet behavior in native Compose.
-2. Restore project files, settings, logs, browser, themes, and editor tools.
-3. Keep the Termux shell/PTY during transition while adding the official Android CPython ARM64 embedded runtime; migrate Python execution only after full parity.
+### In progress / not yet complete
 
-## Python runtime direction
+- Finish wiring and validating the native editor/terminal workspace and adaptive phone/tablet behavior.
+- Complete official Android CPython embedding through JNI and prove parity before changing the default Python execution provider.
+- Add the C++/Rust project browser, create/import flow, multi-file editor integration, build actions, and run lifecycle.
+- Validate native compilation and execution on physical Android devices, including Android 11 and Android 13.
+- Continue package installation, upgrade, rollback, and compatibility testing in the embedded environment.
 
-DroidPy is moving toward the official Android CPython ARM64 distribution, with a staged migration away from Termux Python. Termux remains the shell/PTY and command-tool provider during the transition; it is not the long-term Python runtime contract. See [Android CPython migration](docs/ANDROID_CPYTHON_MIGRATION.md).
+### Explicit limitations
 
-## Python package compatibility
+- C++/Rust support currently means project model/storage, templates, tests, and package-catalog groundwork. **A complete native project UI and build/run workflow are not yet implemented.**
+- A Linux CPython smoke test is not proof of Android/Bionic wheel compatibility. See the compatibility matrix for per-package limitations.
+- The official Android CPython distribution is a migration target, not a replacement already active in the production run path.
+- Beta 1351 is the current owner-tested baseline; later source changes require a new successful build and device test before being described as verified.
+- Stable is not released. Do not treat a successful Beta build as a Stable release.
 
-The package compatibility matrix and its current Android-specific limitations are documented in [docs/PACKAGE_COMPATIBILITY.md](docs/PACKAGE_COMPATIBILITY.md). The automated CPython 3.14 Linux smoke suite currently covers 65 of the 74 catalog entries; this is an install/import/API signal, not a claim that all native wheels are Android-compatible.
+## Architecture and technical notes
+
+- [Android CPython migration plan](docs/ANDROID_CPYTHON_MIGRATION.md)
+- [Python package compatibility matrix](docs/PACKAGE_COMPATIBILITY.md)
+- [Native C++ / Rust project foundation](docs/architecture/NATIVE_CODE_PROJECTS.md)
+
+The native C++/Rust project tree is intentionally separate from the Python workspace. Project paths are relative, traversal is rejected, and symbolic links are not followed. Build commands must be scoped to the selected project and should initially use one worker to limit device memory and thermal pressure.
+
+## Development and contribution workflow
+
+- Treat `main` as the only integration and build baseline.
+- Make one focused change per commit; verify the changed GitHub file and commit SHA before proceeding.
+- Start only one CI workflow at a time, and only after the relevant commit is complete. Wait for its result before starting another workflow.
+- If CI fails, fix and commit the failure before starting the next run.
+- Do not merge an old branch wholesale. Compare it against current `main` and selectively port only changes that are still needed and do not regress newer mainline behavior.
+- Keep temporary integration branches short-lived. Preserve the current mainline and a deliberate recovery baseline; remove stale work branches after confirming their changes are merged, superseded, or safely abandoned.
+- At delivery, verify the exact commit, workflow result, APK artifact, APK signature, and device test status separately.
+
+## Legacy project
+
+The original `sumengjin/DroidPy` repository is reference material only. DroidPy 2.0 is the active native rewrite; do not copy its old WebView UI, build scripts, or workflows into this repository without deliberate review.
