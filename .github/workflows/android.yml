@@ -4,7 +4,7 @@ name: Android Build
 
 on:
   push:
-    branches: [main, fix/terminal-elapsed-duration-format]
+    branches: [main, fix/terminal-elapsed-duration-format, fix/restore-21237-baseline-python-slots]
     paths:
       - "app/**"
       - "terminal-view/**"
