@@ -268,7 +268,7 @@ class PythonRuntimeSlotRegistry(private val filesRoot: File) {
     }
 
     companion object {
-        const val OFFICIAL_ANDROID_DISTRIBUTION = "python.org-android-embeddable"
+        const val OFFICIAL_ANDROID_DISTRIBUTION = "official-python.org-android-embeddable"
         const val ANDROID_ABI = "arm64-v8a"
         const val MIN_ANDROID_API = 29
         private const val SCHEMA_VERSION = 1
