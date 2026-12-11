@@ -4047,30 +4047,63 @@ def clipboard_set(text):
         throw IllegalArgumentException("Too many redirects")
     }
 
+    private val nativeWheelOnlyPipPackages = setOf(
+        "numpy", "scipy", "pandas", "matplotlib", "pillow", "pil", "lxml", "parsel",
+        "psutil", "cryptography", "bcrypt", "brotli", "grpcio", "msgpack", "pycryptodomex",
+        "tflite-runtime", "torch", "torchaudio", "torchvision", "polars", "apsw",
+        "scikit-learn", "sklearn", "selectolax", "duckdb", "soundfile", "numexpr", "pycryptodome"
+    )
+
     private fun resolvePackageCompatibilityCommand(target: String, trustedHost: Boolean = false, upgrade: Boolean = false): String? {
         val packageName = target.trim().lowercase().replace('_', '-')
+        val fallbackTarget = nativeTermuxPackageForPip(packageName)
+            ?: if (packageName == "parsel") "python-lxml" else null
+        val wheelOnly = packageName in nativeWheelOnlyPipPackages
+        if (fallbackTarget == null && !wheelOnly) return null
+
         val pythonCmd = File(usrDir, "bin/python3").absolutePath
-        return when (packageName) {
-            "parsel" -> {
-                val upgradeArg = if (upgrade) "--upgrade " else ""
-                val pipArgs = if (trustedHost) {
-                    "--no-cache-dir ${upgradeArg}--trusted-host pypi.org --trusted-host files.pythonhosted.org"
-                } else {
-                    "--no-cache-dir $upgradeArg"
-                }
-                "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y python-lxml && $pythonCmd -m pip install $pipArgs --index-url https://pypi.org/simple 'w3lib>=2.6' parsel"
-            }
-            "pandas" -> {
-                val trustedPipFlags = if (trustedHost) " --trusted-host pypi.org --trusted-host files.pythonhosted.org" else ""
-                "apt-get -o Dir::Etc::sourcelist=\$PREFIX/etc/apt/sources.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 update && pkg install -y python-pandas && " +
-                    "$pythonCmd -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags python-dateutil && " +
-                    "$pythonCmd -c 'import pandas, dateutil; print(\"pandas=\" + pandas.__version__ + \" dateutil=\" + dateutil.__version__)'"
-            }
-            "scipy" -> "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y python-scipy"
-            "polars" -> "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y tur-repo && pkg update -y && pkg install -y python-polars"
-            "scikit-learn", "sklearn" -> "echo 'DroidPy: no verified Termux ARM64 / Python 3.14 prebuilt scikit-learn package is available; on-device source builds are disabled.' >&2; exit 1"
-            else -> nativeTermuxPackageForPip(packageName)?.let { "pkg update -y && pkg install -y root-repo x11-repo && pkg update -y && pkg install -y $it" }
+        val installTarget = if (packageName == "sklearn") "scikit-learn" else target.trim()
+        val upgradeArg = if (upgrade) " --upgrade" else ""
+        val binaryArg = if (wheelOnly) " --only-binary=:all:" else ""
+        val trustedPipFlags = if (trustedHost) " --trusted-host pypi.org --trusted-host files.pythonhosted.org" else ""
+        val pipCommand = "\"$pythonCmd\" -m pip install --no-cache-dir --prefer-binary$binaryArg$upgradeArg --index-url https://pypi.org/simple$trustedPipFlags '$installTarget'"
+
+        // For native-extension packages, prefer an Android-compatible PyPI wheel and never
+        // start an on-device C/Rust build. Only known Termux packages are eligible for fallback.
+        if (fallbackTarget == null) return pipCommand
+
+        val mainOnlyUpdate = "apt-get -o Dir::Etc::sourcelist=\\\$PREFIX/etc/apt/sources.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 update"
+        val fallbackInstall = when (packageName) {
+            "pandas" ->
+                "$mainOnlyUpdate && pkg install -y '$fallbackTarget' && \"$pythonCmd\" -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags python-dateutil && \"$pythonCmd\" -c 'import pandas, dateutil; print(\"pandas=\" + pandas.__version__ + \" dateutil=\" + dateutil.__version__)'"
+            "parsel" ->
+                "$mainOnlyUpdate && pkg install -y python-lxml && \"$pythonCmd\" -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags w3lib parsel"
+            "scipy", "polars" ->
+                "pkg install -y root-repo x11-repo && pkg install -y tur-repo && pkg update -y && pkg install -y '$fallbackTarget'"
+            else ->
+                "$mainOnlyUpdate && pkg install -y '$fallbackTarget'"
         }
+        val compatibilityFailure = "No matching distribution found|Could not find a version that satisfies the requirement|Failed building wheel|Could not build wheels|subprocess-exited-with-error|fatal error:|undefined reference|error: command .* failed|unsupported wheel on this platform"
+        val pipLog = "\$PREFIX/tmp/droidpy-pip-fallback-\$\$.log"
+        return """
+            mkdir -p "\$PREFIX/tmp"
+            pipLog="$pipLog"
+            if $pipCommand >"\$pipLog" 2>&1; then
+                cat "\$pipLog"
+                rm -f "\$pipLog"
+            else
+                pipStatus=\$?
+                cat "\$pipLog"
+                if grep -Eiq '$compatibilityFailure' "\$pipLog"; then
+                    echo 'DroidPy: PyPI package is not compatible with this Android Python runtime; trying the approved Termux prebuilt fallback.'
+                    rm -f "\$pipLog"
+                    $fallbackInstall
+                else
+                    rm -f "\$pipLog"
+                    exit \$pipStatus
+                fi
+            fi
+        """.trimIndent()
     }
 
     private fun normalizeShellCommand(command: String): String {

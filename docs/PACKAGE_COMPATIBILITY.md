@@ -6,7 +6,17 @@
 - Package catalog currently contains 74 entries.
 - A package is not marked Android-verified merely because its Linux wheel imports successfully.
 - Compatibility checks are separated into: PyPI resolver/import smoke, Termux/TUR package availability, and physical Android runtime verification.
-- Native packages must use a compatible prebuilt Termux/TUR package or wheel. The Android baseline must not silently fall back to compiling Rust/C/C++ projects from source.
+- PyPI is the default and preferred source for Python distributions. Termux/TUR is a compatibility fallback only for packages with an approved Android-native prebuilt mapping, and only after a PyPI failure clearly indicates a platform/wheel/build incompatibility.
+- Network, DNS, TLS, timeout, authentication, and general dependency-resolution failures must not trigger a Termux fallback.
+- Known native-extension packages use binary-wheel-only PyPI attempts to avoid silently compiling C/Rust/C++ projects on-device. If no compatible wheel exists, use the mapped Termux/TUR prebuilt when one is available; otherwise report the compatibility limitation.
+- Explicit system tools (for example ffmpeg, clang, git, jq, sqlite, and tmux) remain Termux packages; they are not Python distributions.
+
+## Source priority and fallback policy
+
+- Python package installation defaults to PyPI (`pip`). The package catalog and package-manager default both follow this rule.
+- Termux/TUR is not a parallel default source. It is an allowlisted fallback for Android compatibility gaps only.
+- A fallback is attempted only for recognizable wheel/platform/native-build failures, never for ordinary network or index outages.
+- System-level command-line tools continue to use Termux because they are not PyPI Python packages.
 
 ## Current automated coverage
 

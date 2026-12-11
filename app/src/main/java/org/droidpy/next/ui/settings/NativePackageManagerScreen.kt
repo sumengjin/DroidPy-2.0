@@ -211,7 +211,7 @@ fun NativePackageManagerScreen(
     val zh = locale == "zh-TW" || locale == "zh-CN"
     val scope = rememberCoroutineScope()
     val clipboardManager = LocalClipboardManager.current
-    var source by remember { mutableStateOf("apt") }
+    var source by remember { mutableStateOf("pip") }
     var category by remember { mutableStateOf("all") }
     var packageName by remember { mutableStateOf("") }
     var removePackageName by remember { mutableStateOf("") }
