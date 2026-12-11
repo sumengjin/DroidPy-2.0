@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -210,171 +211,8 @@ fun NativeCrawlerBrowserScreen(
                 ) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "重新整理")
                 }
-                IconButton(onClick = onClose, enabled = !captureBusy) {
-                    Icon(Icons.Outlined.Close, contentDescription = "返回工作區")
-                }
             }
 
-            // Browser navigation and session tools are fixed, not hidden in a horizontal scroller.
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 0.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                IconButton(
-                    onClick = {
-                        val current = activeWebView()
-                        if (current?.let { runCatching { it.canGoBack() }.getOrDefault(false) } == true)
-                            runCatching { current.goBack() }
-                        else message = "沒有可返回的頁面"
-                    },
-                    enabled = activeWebView()?.let { runCatching { it.canGoBack() }.getOrDefault(false) } == true
-                ) { Icon(Icons.Outlined.ArrowBack, contentDescription = "上一頁") }
-                IconButton(
-                    onClick = {
-                        val current = activeWebView()
-                        if (current?.let { runCatching { it.canGoForward() }.getOrDefault(false) } == true)
-                            runCatching { current.goForward() }
-                        else message = "沒有下一頁"
-                    },
-                    enabled = activeWebView()?.let { runCatching { it.canGoForward() }.getOrDefault(false) } == true
-                ) { Icon(Icons.Outlined.ArrowForward, contentDescription = "下一頁") }
-                IconButton(
-                    onClick = {
-                        desktopMode = !desktopMode
-                        activeWebView()?.let { view ->
-                            runCatching {
-                                view.settings.userAgentString = if (desktopMode) DESKTOP_CRAWLER_UA else MOBILE_CRAWLER_UA
-                                view.reload()
-                            }
-                        }
-                    },
-                    enabled = !captureBusy
-                ) {
-                    Icon(
-                        if (desktopMode) Icons.Outlined.Smartphone else Icons.Outlined.DesktopWindows,
-                        contentDescription = if (desktopMode) "切換手機版" else "切換桌面版"
-                    )
-                }
-                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                Button(
-                    onClick = {
-                        val current = activeWebView()
-                        val target = current?.url ?: address
-                        val parsed = Uri.parse(target)
-                        if (current == null ||
-                            (!parsed.scheme.equals("http", true) && !parsed.scheme.equals("https", true)) ||
-                            parsed.host.isNullOrBlank()
-                        ) {
-                            message = "請先開啟要登入的網站。"
-                        } else {
-                            captureBusy = true
-                            message = "正在擷取 Cookie 與網頁工作階段…"
-                            try {
-                                val profileCookies = WebViewCompat.getProfile(current).cookieManager
-                                profileCookies.flush()
-                                val rawCookie = profileCookies.getCookie(target).orEmpty()
-                                val cookieMap = JSONObject()
-                                var cookieCount = 0
-                                rawCookie.split(";").forEach { part ->
-                                    val item = part.trim()
-                                    val equalsAt = item.indexOf('=')
-                                    if (equalsAt > 0) {
-                                        val key = item.substring(0, equalsAt).trim()
-                                        val value = item.substring(equalsAt + 1).trim()
-                                        if (key.isNotEmpty()) {
-                                            cookieMap.put(key, value)
-                                            cookieCount++
-                                        }
-                                    }
-                                }
-                                val storageScript = """
-                                    (function() {
-                                      function readStorage(store) {
-                                        var result = {};
-                                        var total = 0;
-                                        try {
-                                          for (var i = 0; i < store.length; i++) {
-                                            var key = store.key(i);
-                                            if (!key) continue;
-                                            var value = store.getItem(key) || "";
-                                            var size = key.length + value.length;
-                                            if (total + size > 524288) continue;
-                                            result[key] = value;
-                                            total += size;
-                                          }
-                                        } catch (ignored) {}
-                                        return result;
-                                      }
-                                      try {
-                                        return JSON.stringify({
-                                          origin: location.origin,
-                                          local_storage: readStorage(window.localStorage),
-                                          session_storage: readStorage(window.sessionStorage)
-                                        });
-                                      } catch (ignored) {
-                                        return JSON.stringify({
-                                          origin: location.origin,
-                                          local_storage: {},
-                                          session_storage: {}
-                                        });
-                                      }
-                                    })()
-                                """.trimIndent()
-                                current.evaluateJavascript(storageScript) { encoded ->
-                                    try {
-                                        val storageSnapshot = runCatching {
-                                            JSONObject(JSONArray("[$encoded]").getString(0))
-                                        }.getOrDefault(JSONObject())
-                                        val localStorage = storageSnapshot.optJSONObject("local_storage") ?: JSONObject()
-                                        val sessionStorage = storageSnapshot.optJSONObject("session_storage") ?: JSONObject()
-                                        val storageCount = localStorage.length() + sessionStorage.length()
-                                        if (cookieCount == 0 && storageCount == 0) {
-                                            message = "目前沒有可擷取的登入工作階段；請確認已完成登入。"
-                                            logBrowser("WARN", "Session capture found no cookies or web storage host=" + parsed.host)
-                                            captureBusy = false
-                                        } else {
-                                            val userAgent = current.settings.userAgentString ?: MOBILE_CRAWLER_UA
-                                            val session = JSONObject()
-                                                .put("url", target)
-                                                .put("origin", storageSnapshot.optString("origin", parsed.scheme + "://" + parsed.host))
-                                                .put("headers", JSONObject().put("User-Agent", userAgent))
-                                                .put("cookies", cookieMap)
-                                                .put("cookie_header", rawCookie)
-                                                .put("local_storage", localStorage)
-                                                .put("session_storage", sessionStorage)
-                                            message = "已擷取 " + cookieCount + " 筆 Cookie、" + storageCount + " 項網頁儲存資料，正在交接…"
-                                            scope.launch {
-                                                try {
-                                                    logBrowser(message = "Browser session exported cookies=" + cookieCount + " localStorage=" + localStorage.length() + " sessionStorage=" + sessionStorage.length() + " host=" + parsed.host)
-                                                    val handedOff = onCookiesCaptured(cookieCount, parsed.host.orEmpty(), session)
-                                                    if (handedOff) onClose()
-                                                    else message = "工作階段尚未交接成功；請保持此頁面，稍後重試。"
-                                                } catch (error: Exception) {
-                                                    message = "工作階段保存失敗：" + (error.message ?: error.javaClass.simpleName)
-                                                    logBrowser("ERROR", "Browser session export failed type=" + error.javaClass.simpleName)
-                                                } finally {
-                                                    captureBusy = false
-                                                }
-                                            }
-                                        }
-                                    } catch (error: Exception) {
-                                        message = "網頁儲存資料擷取失敗：" + (error.message ?: error.javaClass.simpleName)
-                                        logBrowser("ERROR", "Web storage capture failed type=" + error.javaClass.simpleName)
-                                        captureBusy = false
-                                    }
-                                }
-                            } catch (error: Exception) {
-                                message = "工作階段擷取失敗：" + (error.message ?: error.javaClass.simpleName)
-                                captureBusy = false
-                            }
-                        }
-                    },
-                    enabled = !captureBusy
-                ) {
-                    Text(if (captureBusy) "保存中…" else "保存登入工作階段")
-                }
-            }
             if (pageLoading) {
                 LinearProgressIndicator(
                     progress = { (pageProgress.coerceIn(0, 100) / 100f) },
@@ -603,6 +441,169 @@ fun NativeCrawlerBrowserScreen(
                     logBrowser(message = "WebView release complete owner=${System.identityHashCode(released)} attached=${released.isAttachedToWindow}")
                 }
             )
+            // Bottom toolbar keeps browser actions away from the system status bar.
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 0.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                IconButton(
+                    onClick = {
+                        val current = activeWebView()
+                        if (current?.let { runCatching { it.canGoBack() }.getOrDefault(false) } == true)
+                            runCatching { current.goBack() }
+                        else message = "沒有可返回的頁面"
+                    },
+                    enabled = activeWebView()?.let { runCatching { it.canGoBack() }.getOrDefault(false) } == true
+                ) { Icon(Icons.Outlined.ArrowBack, contentDescription = "上一頁") }
+                IconButton(
+                    onClick = {
+                        val current = activeWebView()
+                        if (current?.let { runCatching { it.canGoForward() }.getOrDefault(false) } == true)
+                            runCatching { current.goForward() }
+                        else message = "沒有下一頁"
+                    },
+                    enabled = activeWebView()?.let { runCatching { it.canGoForward() }.getOrDefault(false) } == true
+                ) { Icon(Icons.Outlined.ArrowForward, contentDescription = "下一頁") }
+                IconButton(
+                    onClick = {
+                        desktopMode = !desktopMode
+                        activeWebView()?.let { view ->
+                            runCatching {
+                                view.settings.userAgentString = if (desktopMode) DESKTOP_CRAWLER_UA else MOBILE_CRAWLER_UA
+                                view.reload()
+                            }
+                        }
+                    },
+                    enabled = !captureBusy
+                ) {
+                    Icon(
+                        if (desktopMode) Icons.Outlined.Smartphone else Icons.Outlined.DesktopWindows,
+                        contentDescription = if (desktopMode) "切換手機版" else "切換桌面版"
+                    )
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = {
+                        val current = activeWebView()
+                        val target = current?.url ?: address
+                        val parsed = Uri.parse(target)
+                        if (current == null ||
+                            (!parsed.scheme.equals("http", true) && !parsed.scheme.equals("https", true)) ||
+                            parsed.host.isNullOrBlank()
+                        ) {
+                            message = "請先開啟要登入的網站。"
+                        } else {
+                            captureBusy = true
+                            message = "正在擷取 Cookie 與網頁工作階段…"
+                            try {
+                                val profileCookies = WebViewCompat.getProfile(current).cookieManager
+                                profileCookies.flush()
+                                val rawCookie = profileCookies.getCookie(target).orEmpty()
+                                val cookieMap = JSONObject()
+                                var cookieCount = 0
+                                rawCookie.split(";").forEach { part ->
+                                    val item = part.trim()
+                                    val equalsAt = item.indexOf('=')
+                                    if (equalsAt > 0) {
+                                        val key = item.substring(0, equalsAt).trim()
+                                        val value = item.substring(equalsAt + 1).trim()
+                                        if (key.isNotEmpty()) {
+                                            cookieMap.put(key, value)
+                                            cookieCount++
+                                        }
+                                    }
+                                }
+                                val storageScript = """
+                                    (function() {
+                                      function readStorage(store) {
+                                        var result = {};
+                                        var total = 0;
+                                        try {
+                                          for (var i = 0; i < store.length; i++) {
+                                            var key = store.key(i);
+                                            if (!key) continue;
+                                            var value = store.getItem(key) || "";
+                                            var size = key.length + value.length;
+                                            if (total + size > 524288) continue;
+                                            result[key] = value;
+                                            total += size;
+                                          }
+                                        } catch (ignored) {}
+                                        return result;
+                                      }
+                                      try {
+                                        return JSON.stringify({
+                                          origin: location.origin,
+                                          local_storage: readStorage(window.localStorage),
+                                          session_storage: readStorage(window.sessionStorage)
+                                        });
+                                      } catch (ignored) {
+                                        return JSON.stringify({
+                                          origin: location.origin,
+                                          local_storage: {},
+                                          session_storage: {}
+                                        });
+                                      }
+                                    })()
+                                """.trimIndent()
+                                current.evaluateJavascript(storageScript) { encoded ->
+                                    try {
+                                        val storageSnapshot = runCatching {
+                                            JSONObject(JSONArray("[$encoded]").getString(0))
+                                        }.getOrDefault(JSONObject())
+                                        val localStorage = storageSnapshot.optJSONObject("local_storage") ?: JSONObject()
+                                        val sessionStorage = storageSnapshot.optJSONObject("session_storage") ?: JSONObject()
+                                        val storageCount = localStorage.length() + sessionStorage.length()
+                                        if (cookieCount == 0 && storageCount == 0) {
+                                            message = "目前沒有可擷取的登入工作階段；請確認已完成登入。"
+                                            logBrowser("WARN", "Session capture found no cookies or web storage host=" + parsed.host)
+                                            captureBusy = false
+                                        } else {
+                                            val userAgent = current.settings.userAgentString ?: MOBILE_CRAWLER_UA
+                                            val session = JSONObject()
+                                                .put("url", target)
+                                                .put("origin", storageSnapshot.optString("origin", parsed.scheme + "://" + parsed.host))
+                                                .put("headers", JSONObject().put("User-Agent", userAgent))
+                                                .put("cookies", cookieMap)
+                                                .put("cookie_header", rawCookie)
+                                                .put("local_storage", localStorage)
+                                                .put("session_storage", sessionStorage)
+                                            message = "已擷取 " + cookieCount + " 筆 Cookie、" + storageCount + " 項網頁儲存資料，正在交接…"
+                                            scope.launch {
+                                                try {
+                                                    logBrowser(message = "Browser session exported cookies=" + cookieCount + " localStorage=" + localStorage.length() + " sessionStorage=" + sessionStorage.length() + " host=" + parsed.host)
+                                                    val handedOff = onCookiesCaptured(cookieCount, parsed.host.orEmpty(), session)
+                                                    if (handedOff) onClose()
+                                                    else message = "工作階段尚未交接成功；請保持此頁面，稍後重試。"
+                                                } catch (error: Exception) {
+                                                    message = "工作階段保存失敗：" + (error.message ?: error.javaClass.simpleName)
+                                                    logBrowser("ERROR", "Browser session export failed type=" + error.javaClass.simpleName)
+                                                } finally {
+                                                    captureBusy = false
+                                                }
+                                            }
+                                        }
+                                    } catch (error: Exception) {
+                                        message = "網頁儲存資料擷取失敗：" + (error.message ?: error.javaClass.simpleName)
+                                        logBrowser("ERROR", "Web storage capture failed type=" + error.javaClass.simpleName)
+                                        captureBusy = false
+                                    }
+                                }
+                            } catch (error: Exception) {
+                                message = "工作階段擷取失敗：" + (error.message ?: error.javaClass.simpleName)
+                                captureBusy = false
+                            }
+                        }
+                    },
+                    enabled = !captureBusy
+                ) {
+                    Text(if (captureBusy) "保存中…" else "保存登入")
+                }
+                IconButton(onClick = onClose, enabled = !captureBusy) {
+                    Icon(Icons.Outlined.Close, contentDescription = "關閉瀏覽器")
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
