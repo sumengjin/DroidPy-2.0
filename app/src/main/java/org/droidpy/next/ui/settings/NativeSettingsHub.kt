@@ -47,8 +47,11 @@ fun NativeSettingsHub(
 ) {
     // Keep the last visited category for the lifetime of this settings session.
     // MainActivity persists it across closing and reopening the settings surface.
+    // Single-purpose categories open their actual screen directly from the Settings index.
+    val directCategories = setOf("套件管理", "日誌管理", "關於 DroidPy")
     var category by remember {
-        mutableStateOf(initialCategory.takeIf { it in settingsCategoryTitles } ?: settingsCategoryTitles.first())
+        mutableStateOf(initialCategory.takeIf { it in settingsCategoryTitles && it !in directCategories }
+            ?: settingsCategoryTitles.first())
     }
     // Phones and portrait tablets enter the category index first.
     var detailVisible by remember { mutableStateOf(false) }
@@ -59,6 +62,19 @@ fun NativeSettingsHub(
     val isWideLayout = isTablet &&
         configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
         configuration.screenWidthDp >= 720
+
+    fun selectCategory(selected: String) {
+        when (selected) {
+            "套件管理" -> onOpenPackageManager()
+            "日誌管理" -> onOpenLogs()
+            "關於 DroidPy" -> onOpenAbout()
+            else -> {
+                category = selected
+                onCategoryChange(selected)
+                if (!isWideLayout) detailVisible = true
+            }
+        }
+    }
 
     WorkspaceBackHandler {
         if (!isWideLayout && detailVisible) detailVisible = false else onClose()
@@ -89,20 +105,19 @@ fun NativeSettingsHub(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 if (isWideLayout && maxWidth >= 720.dp) {
                     Row(Modifier.fillMaxSize()) {
-                        CategoryList(category, { category = it; onCategoryChange(it) }, Modifier.width(300.dp).fillMaxHeight())
+                        CategoryList(category, { selectCategory(it) }, Modifier.width(300.dp).fillMaxHeight())
                         SettingsContent(
                             category, themeOptions, selectedTheme, onThemeChange,
                             sceneOptions, selectedScene, onSceneChange, opacity, onOpacityChange,
                             editorFontSize, onEditorFontSizeChange, editorTabSize, onEditorTabSizeChange,
                             editorSymbolBar, onEditorSymbolBarChange,
-                            onOpenPackageManager,
                             onOpenPythonEnvironment,
-                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenLogs, onOpenAbout, onCrawlerSessions,
+                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onCrawlerSessions,
                             Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp, vertical = 16.dp)
                         )
                     }
                 } else if (!detailVisible) {
-                    CategoryList(category, { category = it; onCategoryChange(it); detailVisible = true }, Modifier.fillMaxSize())
+                    CategoryList(category, { selectCategory(it) }, Modifier.fillMaxSize())
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         SettingsContent(
@@ -110,9 +125,8 @@ fun NativeSettingsHub(
                             sceneOptions, selectedScene, onSceneChange, opacity, onOpacityChange,
                             editorFontSize, onEditorFontSizeChange, editorTabSize, onEditorTabSizeChange,
                             editorSymbolBar, onEditorSymbolBarChange,
-                            onOpenPackageManager,
                             onOpenPythonEnvironment,
-                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onOpenLogs, onOpenAbout, onCrawlerSessions,
+                            storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onCrawlerSessions,
                             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
                         )
                     }
@@ -172,9 +186,9 @@ private fun SettingsContent(
     opacity: Float, onOpacity: (Float) -> Unit,
     fontSize: Int, onFontSize: (Int) -> Unit, tabSize: Int, onTabSize: (Int) -> Unit,
     symbolBar: Boolean, onSymbolBar: (Boolean) -> Unit,
-    onPackages: () -> Unit, onPython: () -> Unit,
+    onPython: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
-    onCleanupStorage: () -> Unit, onLogs: () -> Unit, onAbout: () -> Unit,
+    onCleanupStorage: () -> Unit,
     onCrawlerSessions: () -> Unit, modifier: Modifier = Modifier
 ) {
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -222,9 +236,6 @@ private fun SettingsContent(
                 Action("管理腳本登入 Session", "查看已保存網站、Cookie 數量與保存時間；刪除單一網站或全部腳本登入資料", onCrawlerSessions)
                 Hint("只清除交給 Python 的加密 Session；內嵌瀏覽器網站資料需在爬蟲工作台另外清除。")
             }
-            "套件管理" -> {
-                Action("安裝／更新／移除套件", "搜尋並直接管理 Python PyPI 與 Termux APT 套件", onPackages)
-            }
             "暫存清理" -> {
                 Action("立即清理", "回收 pip／PyPI、APT、建置暫存及應用程式快取；保留已安裝套件、程式碼與備份", onCleanupStorage, enabled = !storageCleanupBusy)
                 if (storageCleanupBusy) {
@@ -233,12 +244,8 @@ private fun SettingsContent(
                 }
                 if (storageCleanupMessage.isNotBlank()) Hint(storageCleanupMessage)
             }
-            "日誌管理" -> {
-                Action("查看與匯出日誌", "檢視本機診斷紀錄、匯出 TXT 文件或清除紀錄", onLogs)
-            }
-            else -> {
-                Action("查看版本與更新", "檢視 DroidPy 版本資訊與更新狀態", onAbout)
-            }
+            // 套件管理、日誌管理與關於 DroidPy 由設定分類索引直接導向各自畫面。
+            else -> Unit
         }
         Spacer(Modifier.height(12.dp))
     }
