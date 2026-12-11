@@ -881,7 +881,9 @@ class EmbeddedTermuxBridge(
             "      exit 1",
             "    fi",
             "    relocate_debs || exit ${d}?",
-            "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS install -y --download-only --no-remove \"${d}@\" && relocate_debs",
+            "    REINSTALL_OPT=\"\"",
+            "    [ \"${d}SUB\" = reinstall ] && REINSTALL_OPT=\"--reinstall\"",
+            "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS install -y --download-only --no-remove ${d}REINSTALL_OPT \"${d}@\" && relocate_debs",
             "    ;;",
             "  uninstall|remove|purge)",
             "    \"${d}PREFIX/bin/apt-get\" ${d}APT_OPTS remove -y \"${d}@\" 2>/dev/null || true",
@@ -3631,7 +3633,7 @@ def clipboard_set(text):
                                     // Pandas is in Termux main. Do not let an unrelated optional TUR mirror
                                     // synchronization error block this install; update only the main source.
                                     val mainOnlyUpdate = "apt-get -o Dir::Etc::sourcelist=\$PREFIX/etc/apt/sources.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 update"
-                                    "$mainOnlyUpdate && pkg install -y '$target'"
+                                    "$mainOnlyUpdate && pkg reinstall -y '$target'"
                                 } else if (needsTur) {
                                     "pkg update -y && ($officialRepoSetup) && pkg install -y tur-repo && pkg update -y && pkg install -y '$target'"
                                 } else {
@@ -4091,7 +4093,7 @@ def clipboard_set(text):
         val mainOnlyUpdate = "apt-get -o Dir::Etc::sourcelist=\$PREFIX/etc/apt/sources.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 update"
         val fallbackInstall = when (packageName) {
             "pandas" ->
-                "$mainOnlyUpdate && pkg install -y '$fallbackTarget' && \"$pythonCmd\" -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags python-dateutil && \"$pythonCmd\" -c 'import pandas, dateutil; print(\"pandas=\" + pandas.__version__ + \" dateutil=\" + dateutil.__version__)'"
+                "$mainOnlyUpdate && pkg reinstall -y '$fallbackTarget' && \"$pythonCmd\" -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags python-dateutil && \"$pythonCmd\" -c 'import pandas, dateutil; print(\"pandas=\" + pandas.__version__ + \" dateutil=\" + dateutil.__version__)'"
             "parsel" ->
                 "$mainOnlyUpdate && pkg install -y python-lxml && \"$pythonCmd\" -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags w3lib parsel"
             "scipy", "polars" ->
