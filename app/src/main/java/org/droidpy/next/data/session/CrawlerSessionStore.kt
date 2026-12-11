@@ -4,8 +4,11 @@ import android.content.Context
 import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.AtomicFile
 import android.util.Base64
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -14,29 +17,44 @@ import javax.crypto.spec.GCMParameterSpec
 
 data class CrawlerSessionSummary(val host: String, val savedAtMillis: Long, val cookieCount: Int)
 
-/**
- * Encrypted app-private crawler sessions. Revision counters share the same
- * SharedPreferences transaction as saves/deletes to prevent stale-cache races.
- */
+/** Monotonic revision helper shared with JVM tests. */
 internal fun nextCrawlerSessionGlobalRevision(currentGlobalRevision: Long, hostRevisions: Collection<Long>): Long {
     val maxHostRevision = hostRevisions.maxOrNull() ?: 0L
-    // revision() exposes global + host revision. After clearAll, the new global
-    // value must exceed every value any host could have observed before clearing.
     return Math.addExact(Math.addExact(currentGlobalRevision, maxHostRevision), 1L)
 }
 
+/**
+ * Encrypted crawler sessions live only in this app's Android/data/<package>/files
+ * directory. SharedPreferences stores revision counters only, never Cookie or
+ * web-storage values. No shared-storage or internal-storage fallback is used.
+ */
 object CrawlerSessionStore {
     private const val PREFS_NAME = "droidpy_crawler_sessions_v1"
     private const val KEY_ALIAS = "droidpy.crawler.sessions.v1"
     private const val META_PREFIX = "@meta:"
     private const val REVISION_PREFIX = "@revision:"
     private const val GLOBAL_REVISION_KEY = "@global_revision"
+    private const val DIRECTORY_NAME = "crawler-sessions"
+    private const val FILE_SUFFIX = ".session"
     private const val GCM_TAG_BITS = 128
     private const val IV_BYTES = 12
     private val hostPattern = Regex("[a-z0-9.-]{1,253}")
 
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun sessionDirectory(context: Context): File {
+        val directory = context.applicationContext.getExternalFilesDir(DIRECTORY_NAME)
+            ?: throw IllegalStateException("DroidPy app-specific Android/data storage is unavailable")
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw IllegalStateException("Unable to create DroidPy crawler session directory")
+        }
+        if (!directory.isDirectory) throw IllegalStateException("Crawler session path is not a directory")
+        return directory
+    }
+
+    private fun sessionFile(context: Context, host: String) =
+        AtomicFile(File(sessionDirectory(context), host + FILE_SUFFIX))
 
     private fun normalizedHost(session: JSONObject): String {
         val host = runCatching { Uri.parse(session.optString("url", "")).host }
@@ -60,6 +78,13 @@ object CrawlerSessionStore {
         return generator.generateKey()
     }
 
+    private fun encrypt(session: JSONObject): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        val packed = cipher.iv + cipher.doFinal(session.toString().toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(packed, Base64.NO_WRAP)
+    }
+
     private fun decrypt(encoded: String): JSONObject {
         val packed = Base64.decode(encoded, Base64.NO_WRAP)
         require(packed.size > IV_BYTES) { "Encrypted Session payload is truncated" }
@@ -69,27 +94,89 @@ object CrawlerSessionStore {
         return JSONObject(String(cipher.doFinal(packed.copyOfRange(IV_BYTES, packed.size)), Charsets.UTF_8))
     }
 
+    private fun writeAtomic(file: AtomicFile, bytes: ByteArray) {
+        var output: FileOutputStream? = null
+        try {
+            output = file.startWrite()
+            output.write(bytes)
+            file.finishWrite(output)
+        } catch (error: Exception) {
+            if (output != null) runCatching { file.failWrite(output) }
+            throw error
+        }
+    }
+
+    private fun readEnvelope(file: AtomicFile): JSONObject? =
+        if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) null
+        else JSONObject(String(file.readFully(), Charsets.UTF_8))
+
+    private fun writeSessionFile(
+        context: Context,
+        host: String,
+        encoded: String,
+        savedAt: Long,
+        cookieCount: Int
+    ) {
+        val envelope = JSONObject()
+            .put("host", host)
+            .put("encrypted_payload", encoded)
+            .put("saved_at", savedAt)
+            .put("cookie_count", cookieCount)
+        writeAtomic(sessionFile(context, host), envelope.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    /**
+     * One-time migration from the previous encrypted SharedPreferences format.
+     * A legacy secret is removed only after its encrypted file is durably written.
+     */
+    @Synchronized
+    private fun migrateLegacySessions(context: Context) {
+        val prefs = preferences(context)
+        val legacy = prefs.all.keys.filter { it.matches(hostPattern) }
+        if (legacy.isEmpty()) return
+        val directory = sessionDirectory(context)
+        legacy.forEach { host ->
+            val encoded = prefs.getString(host, null) ?: return@forEach
+            val target = AtomicFile(File(directory, host + FILE_SUFFIX))
+            if (!target.baseFile.exists()) {
+                val metadata = runCatching {
+                    JSONObject(prefs.getString(META_PREFIX + host, "{}") ?: "{}")
+                }.getOrDefault(JSONObject())
+                val session = runCatching { decrypt(encoded) }.getOrNull()
+                if (session == null || runCatching { normalizedHost(session) }.getOrNull() != host) {
+                    // Preserve unreadable legacy data rather than silently destroying it.
+                    return@forEach
+                }
+                writeSessionFile(
+                    context,
+                    host,
+                    encoded,
+                    metadata.optLong("saved_at", 0L),
+                    metadata.optInt("cookie_count", session.optJSONObject("cookies")?.length() ?: 0)
+                )
+            }
+            check(prefs.edit().remove(host).remove(META_PREFIX + host).commit()) {
+                "Unable to finish legacy crawler Session migration"
+            }
+        }
+    }
+
     @Synchronized
     fun save(context: Context, session: JSONObject): String {
         val host = normalizedHost(session)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val packed = cipher.iv + cipher.doFinal(session.toString().toByteArray(Charsets.UTF_8))
+        migrateLegacySessions(context)
         val prefs = preferences(context)
-        val revision = prefs.getLong(REVISION_PREFIX + host, 0L) + 1L
+        val nextRevision = Math.addExact(prefs.getLong(REVISION_PREFIX + host, 0L), 1L)
+        check(prefs.edit().putLong(REVISION_PREFIX + host, nextRevision).commit()) {
+            "Unable to update crawler Session revision"
+        }
         val cookieHeader = session.optString("cookie_header", "")
         val cookieCount = if (cookieHeader.isNotBlank()) cookieHeader.split(";").count { it.contains("=") }
             else session.optJSONObject("cookies")?.length() ?: 0
-        val metadata = JSONObject().put("saved_at", System.currentTimeMillis()).put("cookie_count", cookieCount)
-        check(prefs.edit()
-            .putString(host, Base64.encodeToString(packed, Base64.NO_WRAP))
-            .putString(META_PREFIX + host, metadata.toString())
-            .putLong(REVISION_PREFIX + host, revision)
-            .commit()) { "Unable to commit encrypted crawler Session" }
+        writeSessionFile(context, host, encrypt(session), System.currentTimeMillis(), cookieCount)
         return host
     }
 
-    /** Atomically reject a browser handoff if its host Session was cleared or replaced. */
     @Synchronized
     fun saveIfRevision(context: Context, session: JSONObject, expectedHost: String, expectedRevision: Long): String? {
         val host = runCatching { normalizedHost(session) }.getOrNull() ?: return null
@@ -99,14 +186,17 @@ object CrawlerSessionStore {
 
     @Synchronized
     fun load(context: Context, host: String): JSONObject? {
+        migrateLegacySessions(context)
         val normalized = host.trim().lowercase()
         if (!normalized.matches(hostPattern)) return null
-        val prefs = preferences(context)
-        val encoded = prefs.getString(normalized, null) ?: return null
+        val file = sessionFile(context, normalized)
         return try {
-            decrypt(encoded).takeIf { normalizedHost(it) == normalized }
+            val envelope = readEnvelope(file) ?: return null
+            require(envelope.optString("host") == normalized) { "Session host mismatch" }
+            val session = decrypt(envelope.getString("encrypted_payload"))
+            session.takeIf { normalizedHost(it) == normalized }
         } catch (_: Exception) {
-            prefs.edit().remove(normalized).remove(META_PREFIX + normalized).commit()
+            runCatching { file.delete() }
             null
         }
     }
@@ -114,25 +204,30 @@ object CrawlerSessionStore {
     /** Exposes only host, save time and cookie count; never secret values. */
     @Synchronized
     fun list(context: Context): List<CrawlerSessionSummary> {
-        val prefs = preferences(context)
-        return prefs.all.keys.filter { it.matches(hostPattern) && prefs.getString(it, null) != null }
-            .mapNotNull { host ->
-                val session = runCatching { decrypt(prefs.getString(host, null) ?: return@mapNotNull null) }.getOrNull()
-                    ?: return@mapNotNull null
-                if (runCatching { normalizedHost(session) }.getOrNull() != host) return@mapNotNull null
-                val metadata = runCatching { JSONObject(prefs.getString(META_PREFIX + host, "{}") ?: "{}") }
-                    .getOrDefault(JSONObject())
-                val header = session.optString("cookie_header", "")
-                val count = metadata.optInt("cookie_count",
-                    if (header.isNotBlank()) header.split(";").count { it.contains("=") }
-                    else session.optJSONObject("cookies")?.length() ?: 0)
-                CrawlerSessionSummary(host, metadata.optLong("saved_at", 0L), count)
+        migrateLegacySessions(context)
+        return sessionDirectory(context).listFiles()
+            .orEmpty()
+            .filter { it.isFile && it.name.endsWith(FILE_SUFFIX) }
+            .mapNotNull { file ->
+                val host = file.name.removeSuffix(FILE_SUFFIX)
+                if (!host.matches(hostPattern)) return@mapNotNull null
+                runCatching {
+                    val envelope = readEnvelope(AtomicFile(file)) ?: return@mapNotNull null
+                    val session = decrypt(envelope.getString("encrypted_payload"))
+                    if (envelope.optString("host") != host || normalizedHost(session) != host) return@mapNotNull null
+                    CrawlerSessionSummary(
+                        host,
+                        envelope.optLong("saved_at", 0L),
+                        envelope.optInt("cookie_count", session.optJSONObject("cookies")?.length() ?: 0)
+                    )
+                }.getOrNull()
             }.sortedByDescending { it.savedAtMillis }
     }
 
     /** Monotonic host/global revision used by running Python processes to invalidate caches. */
     @Synchronized
     fun revision(context: Context, host: String): Long {
+        migrateLegacySessions(context)
         val prefs = preferences(context)
         val normalized = host.trim().lowercase()
         return prefs.getLong(GLOBAL_REVISION_KEY, 0L) +
@@ -141,16 +236,21 @@ object CrawlerSessionStore {
 
     @Synchronized
     fun delete(context: Context, host: String): Boolean {
+        migrateLegacySessions(context)
         val normalized = host.trim().lowercase()
         if (!normalized.matches(hostPattern)) return false
         val prefs = preferences(context)
-        return prefs.edit().remove(normalized).remove(META_PREFIX + normalized)
-            .putLong(REVISION_PREFIX + normalized, prefs.getLong(REVISION_PREFIX + normalized, 0L) + 1L)
-            .commit()
+        val nextRevision = Math.addExact(prefs.getLong(REVISION_PREFIX + normalized, 0L), 1L)
+        check(prefs.edit().putLong(REVISION_PREFIX + normalized, nextRevision).commit()) {
+            "Unable to update crawler Session revision"
+        }
+        val file = sessionFile(context, normalized)
+        return runCatching { file.delete(); !file.baseFile.exists() }.getOrDefault(false)
     }
 
     @Synchronized
     fun clearAll(context: Context): Boolean {
+        migrateLegacySessions(context)
         val prefs = preferences(context)
         val currentGlobalRevision = prefs.getLong(GLOBAL_REVISION_KEY, 0L)
         val hostRevisions = prefs.all.entries
@@ -159,8 +259,12 @@ object CrawlerSessionStore {
             .mapNotNull { it.value as? Long }
             .toList()
         val nextRevision = nextCrawlerSessionGlobalRevision(currentGlobalRevision, hostRevisions)
+        val directory = sessionDirectory(context)
+        val files = directory.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(FILE_SUFFIX) }
+        val deleted = files.all { runCatching { AtomicFile(it).delete(); !it.exists() }.getOrDefault(false) }
+        if (!deleted) return false
         val cleared = prefs.edit().clear().putLong(GLOBAL_REVISION_KEY, nextRevision).commit()
-        runCatching {
+        if (cleared) runCatching {
             val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
         }
