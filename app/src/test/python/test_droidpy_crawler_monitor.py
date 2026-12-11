@@ -614,6 +614,44 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         finally:
             readinto_response.close()
 
+    def test_urllib_browser_request_clone_does_not_use_host_cookie_snapshot_without_bridge(self):
+        import urllib.request
+
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        try:
+            monitor._BRIDGE = ""
+            monitor._TOKEN = ""
+            request = urllib.request.Request(
+                "https://example.test/private/account",
+                headers={"Cookie": "script=keep"},
+            )
+            stale_state = {"cookies": {"stale": "must-not-leak"}}
+            with mock.patch.object(monitor, "_browser_state", return_value=stale_state):
+                clone = monitor._copy_urllib_request_with_browser_state(request)
+            self.assertEqual(clone.get_header("Cookie"), "script=keep")
+            self.assertNotIn("stale=must-not-leak", str(clone.header_items()))
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+
+    def test_httpx_request_clone_does_not_use_host_cookie_snapshot_without_bridge(self):
+        import httpx
+
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        try:
+            monitor._BRIDGE = ""
+            monitor._TOKEN = ""
+            request = httpx.Request(
+                "GET", "https://example.test/private/account",
+                headers={"Cookie": "script=keep"},
+            )
+            stale_state = {"cookies": {"stale": "must-not-leak"}}
+            with mock.patch.object(monitor, "_browser_state", return_value=stale_state):
+                clone = monitor._copy_httpx_request_with_browser_state(request, httpx)
+            self.assertEqual(clone.headers.get("cookie"), "script=keep")
+            self.assertNotIn("stale=must-not-leak", str(clone.headers))
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+
     def test_urllib_browser_request_clone_merges_cookies_and_user_agent(self):
         host = "example.test"
         monitor._BROWSER_SESSIONS[host] = {

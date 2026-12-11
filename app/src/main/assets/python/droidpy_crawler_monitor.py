@@ -594,7 +594,6 @@ def _copy_urllib_request_with_browser_state(request):
     clone._droidpy_script_cookie_header = str(request.get_header("Cookie") or "")
     for name, value in getattr(request, "unredirected_hdrs", {}).items():
         clone.add_unredirected_header(name, value)
-    native_cookie_lookup = bool(_BRIDGE and _TOKEN)
     browser_cookie_header = _fetch_browser_cookie_header(url, state)
     if browser_cookie_header:
         merged_cookie_header = _merge_cookie_headers(
@@ -602,18 +601,6 @@ def _copy_urllib_request_with_browser_state(request):
         )
         if merged_cookie_header:
             clone.add_header("Cookie", merged_cookie_header)
-    elif not native_cookie_lookup:
-        browser_cookies = state.get("cookies") or {}
-        if isinstance(browser_cookies, dict) and browser_cookies:
-            merged = {}
-            existing = request.get_header("Cookie")
-            if existing:
-                for part in str(existing).split(";"):
-                    name, separator, value = part.strip().partition("=")
-                    if separator and name:
-                        merged[name] = value
-            merged.update({str(k): str(v) for k, v in browser_cookies.items()})
-            clone.add_header("Cookie", "; ".join(f"{k}={v}" for k, v in merged.items()))
     user_agent = state.get("user_agent")
     if user_agent:
         clone.add_header("User-Agent", str(user_agent))
@@ -954,7 +941,6 @@ def _copy_httpx_request_with_browser_state(request, httpx, include_cookies=True)
     if not state:
         return clone
     if include_cookies:
-        native_cookie_lookup = bool(_BRIDGE and _TOKEN)
         browser_cookie_header = _fetch_browser_cookie_header(url, state)
         existing_cookie = headers.get("Cookie") or headers.get("cookie") or ""
         if browser_cookie_header:
@@ -962,16 +948,6 @@ def _copy_httpx_request_with_browser_state(request, httpx, include_cookies=True)
             if merged:
                 headers["Cookie"] = merged
                 headers.pop("cookie", None)
-        elif not native_cookie_lookup:
-            browser_cookies = state.get("cookies") or {}
-            if isinstance(browser_cookies, dict) and browser_cookies:
-                merged = _merge_cookie_headers(
-                    existing_cookie,
-                    "; ".join(f"{name}={value}" for name, value in browser_cookies.items())
-                )
-                if merged:
-                    headers["Cookie"] = merged
-                    headers.pop("cookie", None)
     user_agent = state.get("user_agent")
     if user_agent:
         headers["User-Agent"] = str(user_agent)
