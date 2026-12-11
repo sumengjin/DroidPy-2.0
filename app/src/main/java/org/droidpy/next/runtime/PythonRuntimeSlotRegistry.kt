@@ -3,6 +3,9 @@ package org.droidpy.next.runtime
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Persistent inventory for the two isolated official CPython Android runtimes.
@@ -76,6 +79,9 @@ class PythonRuntimeSlotRegistry(private val filesRoot: File) {
         require(registryRoot.canonicalFile.toPath().startsWith(filesRoot.canonicalFile.toPath())) {
             "Python runtime registry must remain inside the app-private files directory"
         }
+        require(slotsRoot.canonicalFile.toPath().startsWith(registryRoot.canonicalFile.toPath())) {
+            "Python runtime slots must remain inside the registry directory"
+        }
     }
 
     @Synchronized
@@ -131,8 +137,11 @@ class PythonRuntimeSlotRegistry(private val filesRoot: File) {
         require(installedAtEpochMs > 0L) { "Installation timestamp is invalid" }
 
         val targetDirectory = slotDirectory(slot)
-        require(targetDirectory.isDirectory) {
-            "Verified runtime directory is missing: ${targetDirectory.absolutePath}"
+        require(!Files.isSymbolicLink(targetDirectory.toPath())) {
+            "Python runtime slot must not be a symbolic link"
+        }
+        require(targetDirectory.isDirectory && targetDirectory.canonicalFile.parentFile == slotsRoot.canonicalFile) {
+            "Verified runtime directory is missing or escapes the slot root: ${targetDirectory.absolutePath}"
         }
         val current = snapshot()
         val next = current.installed.filterNot { it.slot == slot } + InstalledRuntime(
@@ -175,10 +184,13 @@ class PythonRuntimeSlotRegistry(private val filesRoot: File) {
     fun slotDirectory(slot: Slot): File = File(slotsRoot, slot.key)
 
     private fun decodeRuntime(slot: Slot, row: JSONObject): InstalledRuntime {
-        val directory = slotDirectory(slot).canonicalFile
-        val expected = File(slotsRoot, slot.key).canonicalFile
-        require(directory == expected && directory.isDirectory) {
-            "Python runtime slot directory is missing or invalid: ${slot.key}"
+        val slotPath = slotDirectory(slot)
+        require(!Files.isSymbolicLink(slotPath.toPath())) {
+            "Python runtime slot must not be a symbolic link: ${slot.key}"
+        }
+        val directory = slotPath.canonicalFile
+        require(directory.isDirectory && directory.parentFile == slotsRoot.canonicalFile) {
+            "Python runtime slot directory is missing or escapes the slot root: ${slot.key}"
         }
         val runtime = InstalledRuntime(
             slot = slot,
@@ -229,13 +241,18 @@ class PythonRuntimeSlotRegistry(private val filesRoot: File) {
         root.put("slots", rows)
         val temp = File(registryRoot, "slots.json.tmp")
         temp.writeText(root.toString(2), Charsets.UTF_8)
-        if (stateFile.exists() && !stateFile.delete()) {
+        try {
+            Files.move(
+                temp.toPath(),
+                stateFile.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(temp.toPath(), stateFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } catch (error: Exception) {
             temp.delete()
-            throw IllegalStateException("Cannot replace Python runtime registry")
-        }
-        if (!temp.renameTo(stateFile)) {
-            temp.delete()
-            throw IllegalStateException("Cannot commit Python runtime registry")
+            throw IllegalStateException("Cannot commit Python runtime registry", error)
         }
     }
 
