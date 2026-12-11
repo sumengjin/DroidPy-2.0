@@ -27,14 +27,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -193,8 +191,6 @@ fun NativeCrawlerBrowserScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(Icons.Outlined.Home, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
@@ -219,9 +215,6 @@ fun NativeCrawlerBrowserScreen(
                     enabled = !captureBusy
                 ) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "重新整理")
-                }
-                FilledTonalButton(onClick = { navigate(address) }, enabled = !captureBusy) {
-                    Text("前往")
                 }
             }
 
