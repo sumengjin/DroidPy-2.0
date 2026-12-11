@@ -1,13 +1,13 @@
 plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
 
 val betaVersionCode = maxOf(
     21239,
     20000 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1239)
 )
-    alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.kotlin.compose)
-}
 
 android {
     namespace = "org.droidpy.next"
