@@ -432,27 +432,9 @@ def _apply_browser_state(session, request, create_cookie, include_cookies=True):
         return
     if include_cookies:
         _clear_injected_requests_cookies(session, host)
-        native_cookie_lookup = bool(_BRIDGE and _TOKEN)
-        tracked = getattr(session, "_droidpy_browser_cookie_keys", None)
-        if not isinstance(tracked, dict):
-            tracked = {}
-            try:
-                setattr(session, "_droidpy_browser_cookie_keys", tracked)
-            except Exception:
-                tracked = {}
-        injected = set()
-        # Legacy/offline fallback only. In DroidPy, Android CookieManager is the
-        # authority and filters cookies for this exact URL on every request.
-        if not native_cookie_lookup:
-            for name, value in (state.get("cookies") or {}).items():
-                try:
-                    cookie = create_cookie(name=str(name), value=str(value), domain=host, path="/")
-                    session.cookies.set_cookie(cookie)
-                    injected.add((host, "/", str(name)))
-                except Exception:
-                    continue
-        if injected and isinstance(tracked, dict):
-            tracked[host] = injected
+        # Browser cookies are injected only from Android's URL-scoped
+        # CookieManager result. If the bridge is unavailable, preserve the
+        # script's own cookies and never broaden the encrypted host snapshot.
         browser_cookie_header = _fetch_browser_cookie_header(
             getattr(request, "url", ""), state
         )
@@ -460,14 +442,8 @@ def _apply_browser_state(session, request, create_cookie, include_cookies=True):
             request.headers["Cookie"] = _merge_cookie_headers(
                 request.headers.get("Cookie"), browser_cookie_header
             )
-        elif not native_cookie_lookup:
-            request.headers.pop("Cookie", None)
-            try:
-                request.prepare_cookies(session.cookies)
-            except Exception:
-                pass
-        # When Android returns no applicable cookie, preserve the script's own
-        # Cookie header and jar; do not resurrect stale browser cookies.
+        # An empty native result intentionally leaves the script's Cookie
+        # header and cookie jar untouched.
     user_agent = state.get("user_agent")
     if user_agent:
         session.headers["User-Agent"] = str(user_agent)

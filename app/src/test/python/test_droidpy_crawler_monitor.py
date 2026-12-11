@@ -383,6 +383,36 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         finally:
             monitor._BRIDGE, monitor._TOKEN = old
 
+    def test_apply_browser_state_does_not_inject_host_snapshot_without_native_bridge(self):
+        import requests
+
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        host = "example.test"
+        try:
+            monitor._BRIDGE = ""
+            monitor._TOKEN = ""
+            session = SimpleNamespace(
+                cookies=requests.cookies.RequestsCookieJar(),
+                headers={},
+            )
+            request = SimpleNamespace(
+                url="https://example.test/private/account",
+                headers={"Cookie": "script=keep"},
+            )
+            stale_state = {
+                "cookies": {"stale": "must-not-leak"},
+                "cookie_header": "stale=must-not-leak",
+                "user_agent": "DroidPy Browser UA",
+            }
+            with mock.patch.object(monitor, "_browser_state", return_value=stale_state):
+                monitor._apply_browser_state(
+                    session, request, requests.cookies.create_cookie
+                )
+            self.assertEqual(list(session.cookies), [])
+            self.assertEqual(request.headers.get("Cookie"), "script=keep")
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+
     def test_native_cookie_lookup_fails_closed_instead_of_using_cached_snapshot(self):
         old = (monitor._BRIDGE, monitor._TOKEN)
         try:
