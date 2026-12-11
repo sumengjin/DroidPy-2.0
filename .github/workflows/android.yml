@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: droidpy-android-\${{ github.workflow }}-\${{ github.ref }}
+  group: droidpy-android-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -86,14 +86,14 @@ jobs:
 
       - name: Restore and verify DroidPy signing key
         env:
-          CUSTOM_KS_B64: \${{ secrets.DROIDPY_KEYSTORE_BASE64 }}
-          CUSTOM_STORE_PASS: \${{ secrets.DROIDPY_STORE_PASSWORD }}
-          CUSTOM_KEY_ALIAS: \${{ secrets.DROIDPY_KEY_ALIAS }}
-          CUSTOM_KEY_PASS: \${{ secrets.DROIDPY_KEY_PASSWORD }}
+          CUSTOM_KS_B64: ${{ secrets.DROIDPY_KEYSTORE_BASE64 }}
+          CUSTOM_STORE_PASS: ${{ secrets.DROIDPY_STORE_PASSWORD }}
+          CUSTOM_KEY_ALIAS: ${{ secrets.DROIDPY_KEY_ALIAS }}
+          CUSTOM_KEY_PASS: ${{ secrets.DROIDPY_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           for name in CUSTOM_KS_B64 CUSTOM_STORE_PASS CUSTOM_KEY_ALIAS CUSTOM_KEY_PASS; do
-            if [ -z "\${!name:-}" ]; then
+            if [ -z "${!name:-}" ]; then
               echo "::error::缺少受保護的 DroidPy 簽名 Secret：$name。"
               exit 1
             fi
@@ -126,7 +126,7 @@ jobs:
       - name: Verify Beta APK package and signature
         run: |
           set -euo pipefail
-          SDK_ROOT="\${ANDROID_SDK_ROOT:-\${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           APKSIGNER=$(find "$SDK_ROOT/build-tools" -type f -name apksigner -perm -u+x | sort -V | tail -n1)
           AAPT=$(find "$SDK_ROOT/build-tools" -type f -name aapt -perm -u+x | sort -V | tail -n1)
           test -n "$APKSIGNER"
@@ -145,7 +145,7 @@ jobs:
       - name: Upload verified Beta APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidPy-Android-v2.0.0-r\${{ github.run_number }}-a\${{ github.run_attempt }}
+          name: DroidPy-Android-v2.0.0-r${{ github.run_number }}-a${{ github.run_attempt }}
           path: release-apk/*.apk
           if-no-files-found: error
           retention-days: 90
