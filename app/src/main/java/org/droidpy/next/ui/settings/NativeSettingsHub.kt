@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private data class SettingsCategory(val title: String, val summary: String)
@@ -50,7 +51,7 @@ fun NativeSettingsHub(
     // Single-purpose categories open their actual screen directly from the Settings index.
     val directCategories = setOf("套件管理", "日誌管理", "關於 DroidPy")
     var category by remember {
-        mutableStateOf(initialCategory.takeIf { it in settingsCategoryTitles && it !in directCategories }
+        mutableStateOf(initialCategory.takeIf { it in settingsCategoryTitles }
             ?: settingsCategoryTitles.first())
     }
     // Phones and portrait tablets enter the category index first.
@@ -64,15 +65,14 @@ fun NativeSettingsHub(
         configuration.screenWidthDp >= 720
 
     fun selectCategory(selected: String) {
+        // Keep the selected category highlighted when returning from a directly opened screen.
+        category = selected
+        onCategoryChange(selected)
         when (selected) {
             "套件管理" -> onOpenPackageManager()
             "日誌管理" -> onOpenLogs()
             "關於 DroidPy" -> onOpenAbout()
-            else -> {
-                category = selected
-                onCategoryChange(selected)
-                if (!isWideLayout) detailVisible = true
-            }
+            else -> if (!isWideLayout) detailVisible = true
         }
     }
 
@@ -144,8 +144,8 @@ private fun CategoryList(selected: String?, onSelect: (String) -> Unit, modifier
         settingsCategories.forEach { item ->
             val active = selected == item.title
             Surface(
-                color = if (active) MaterialTheme.colorScheme.secondaryContainer
-                    else settingsContainerColor(),
+                // Unselected rows stay fully transparent; only the active category gets a fill.
+                color = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                 modifier = Modifier.fillMaxWidth().clickable { onSelect(item.title) }
             ) {
                 Row(
