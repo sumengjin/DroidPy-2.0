@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
@@ -181,7 +182,7 @@ fun NativeCrawlerBrowserScreen(
         ) {
             // Address bar is the primary control and stays visible on both phone and tablet.
             Row(
-                Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp, vertical = 0.dp),
+                Modifier.statusBarsPadding().fillMaxWidth().height(48.dp).padding(horizontal = 8.dp, vertical = 0.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
