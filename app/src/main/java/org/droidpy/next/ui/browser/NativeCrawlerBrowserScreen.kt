@@ -48,6 +48,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -120,6 +122,13 @@ fun NativeCrawlerBrowserScreen(
 
     val initialAddress = initialUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: DEFAULT_CRAWLER_URL
     var address by remember(initialAddress) { mutableStateOf(initialAddress) }
+    var addressField by remember(initialAddress) {
+        mutableStateOf(TextFieldValue(initialAddress, selection = TextRange(initialAddress.length)))
+    }
+    fun updateAddress(value: String) {
+        address = value
+        addressField = TextFieldValue(value, selection = TextRange(value.length))
+    }
     var browser by remember { mutableStateOf<WebView?>(null) }
     var webViewDestroyed by remember { mutableStateOf(false) }
     val webViewInvalidated = remember { AtomicBoolean(false) }
@@ -146,7 +155,7 @@ fun NativeCrawlerBrowserScreen(
 
     fun navigate(raw: String) {
         val target = normalizeCrawlerAddress(raw)
-        address = target
+        updateAddress(target)
         logBrowser(message = "Navigation requested host=${crawlerHost(target)}")
         activeWebView()?.let { view -> runCatching { view.loadUrl(target) }.onFailure { logBrowser("WARN", "Navigation dispatch failed type=${it.javaClass.simpleName}") } }
     }
@@ -165,41 +174,26 @@ fun NativeCrawlerBrowserScreen(
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.fillMaxSize().imePadding(),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            // Compact native app bar: clear identity, current task and a predictable exit.
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text("爬蟲工作台", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        if (pageLoading) "網頁載入中 · $pageProgress%" else "互動式登入與工作階段管理",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = onClose, enabled = !captureBusy) {
-                    Icon(Icons.Outlined.Close, contentDescription = "返回工作區")
-                }
-            }
-
             // Address bar is the primary control and stays visible on both phone and tablet.
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 0.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedTextField(
-                    value = address,
-                    onValueChange = { address = it },
+                    value = addressField,
+                    onValueChange = {
+                        addressField = it
+                        address = it.text
+                    },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text("網站網址") },
+                    textStyle = MaterialTheme.typography.bodyMedium,
                     placeholder = { Text("輸入網址或網域") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { navigate(address) })
+                    keyboardActions = KeyboardActions(onGo = { navigate(addressField.text) })
                 )
                 IconButton(
                     onClick = {
@@ -216,11 +210,14 @@ fun NativeCrawlerBrowserScreen(
                 ) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "重新整理")
                 }
+                IconButton(onClick = onClose, enabled = !captureBusy) {
+                    Icon(Icons.Outlined.Close, contentDescription = "返回工作區")
+                }
             }
 
             // Browser navigation and session tools are fixed, not hidden in a horizontal scroller.
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 1.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 0.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -449,7 +446,7 @@ fun NativeCrawlerBrowserScreen(
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                                 if (!isOwnerActive()) return
-                                if (!url.isNullOrBlank()) address = url
+                                if (!url.isNullOrBlank()) updateAddress(url)
                                 pageLoading = true
                                 pageProgress = 0
                                 pageError = null
@@ -514,7 +511,7 @@ fun NativeCrawlerBrowserScreen(
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 if (!isOwnerActive()) return
-                                if (!url.isNullOrBlank()) address = url
+                                if (!url.isNullOrBlank()) updateAddress(url)
                                 pageLoading = false
                                 pageProgress = 100
                                 view?.evaluateJavascript("(function(){return JSON.stringify({ready:document.readyState,title:document.title,url:location.href,body:!!document.body,bodyText:document.body?document.body.innerText.length:0,html:document.documentElement?document.documentElement.innerHTML.length:0})})()") { result ->
