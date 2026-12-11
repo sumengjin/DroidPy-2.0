@@ -4083,7 +4083,7 @@ def clipboard_set(text):
             "parsel" ->
                 "$mainOnlyUpdate && pkg install -y python-lxml && \"$pythonCmd\" -m pip install --no-cache-dir --index-url https://pypi.org/simple$trustedPipFlags w3lib parsel"
             "scipy", "polars" ->
-                "pkg install -y root-repo x11-repo && pkg install -y tur-repo && pkg update -y && pkg install -y '$fallbackTarget'"
+                "$mainOnlyUpdate && pkg install -y root-repo x11-repo && pkg install -y tur-repo && pkg update -y && pkg install -y '$fallbackTarget'"
             else ->
                 "$mainOnlyUpdate && pkg install -y '$fallbackTarget'"
         }
