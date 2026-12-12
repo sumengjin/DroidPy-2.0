@@ -129,6 +129,14 @@ class OfficialPythonRuntimeArchiveExtractor {
                             target.toFile().setWritable(true, true)
                             target.toFile().setExecutable(true, true)
                         }
+                        entry.isSymbolicLink -> {
+                            validateLinkText(entry.linkName)
+                            symbolicLinks += target to entry.linkName
+                        }
+                        entry.isLink -> {
+                            validateLinkText(entry.linkName)
+                            hardLinks += target to entry.linkName
+                        }
                         entry.isFile -> {
                             if (entry.size < 0 || entry.size > MAX_FILE_BYTES) {
                                 throw IOException("Runtime archive member has an invalid size: $key")
@@ -159,14 +167,6 @@ class OfficialPythonRuntimeArchiveExtractor {
                                 throw IOException("Runtime archive member was truncated: $key")
                             }
                             applyFileMode(target.toFile(), entry.mode)
-                        }
-                        entry.isSymbolicLink -> {
-                            validateLinkText(entry.linkName)
-                            symbolicLinks += target to entry.linkName
-                        }
-                        entry.isLink -> {
-                            validateLinkText(entry.linkName)
-                            hardLinks += target to entry.linkName
                         }
                         else -> throw IOException("Runtime archive contains an unsupported special file: $key")
                     }
