@@ -961,7 +961,7 @@ class EmbeddedTermuxBridge(
             "pkg() { /system/bin/sh \"\$HOME/.droidpy_bin/pkg\" \"\$@\"; }",
             "pip() { /system/bin/sh \"\$HOME/.droidpy_bin/pip\" \"\$@\"; }",
             "pip3() { /system/bin/sh \"\$HOME/.droidpy_bin/pip3\" \"\$@\"; }",
-            "make() { /system/bin/sh \"\$HOME/.droidpy_bin/make\" \"\$@\"; }"
+            "make() { /system/bin/sh \"\$HOME/.droidpy_bin/make\" \"\$@\"; }",
             "droidpy-native() { python \"\$HOME/.droidpy_lib/droidpy_native.py\" \"\$@\"; }",
         ).joinToString("\n") + "\n"
         if (!shellRc.isFile || runCatching { shellRc.readText(Charsets.UTF_8) }.getOrNull() != rcText) {
