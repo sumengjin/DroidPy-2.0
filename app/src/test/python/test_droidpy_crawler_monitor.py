@@ -1803,6 +1803,94 @@ class CurlCffiCrawlerAdapterTests(unittest.TestCase):
             monitor._LOCAL.inside = False
 
 
+    def test_sync_and_async_sessions_route_real_requests_through_native_proxy(self):
+        from curl_cffi import requests as curl_requests
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        received = []
+
+        class ProxyHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                received.append(self.path)
+                body = b"curl-cffi proxy transport"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        proxy = ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
+        thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        thread.start()
+        original_sync_once = curl_requests.Session._request_once
+        original_async_once = curl_requests.AsyncSession._request_once
+        try:
+            proxy_url = "http://127.0.0.1:%d" % proxy.server_port
+            with mock.patch.object(
+                monitor, "_fetch_egress_proxy_url", return_value=proxy_url
+            ):
+                self.assertTrue(monitor._install_curl_cffi())
+                with curl_requests.Session() as session:
+                    response = session.get("http://droidpy-proxy-test.invalid/sync")
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.text, "curl-cffi proxy transport")
+
+                async def run_async():
+                    async with curl_requests.AsyncSession() as session:
+                        response = await session.get(
+                            "http://droidpy-proxy-test.invalid/async"
+                        )
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(response.text, "curl-cffi proxy transport")
+
+                asyncio.run(run_async())
+            self.assertEqual(len(received), 2)
+            self.assertTrue(any("/sync" in item for item in received))
+            self.assertTrue(any("/async" in item for item in received))
+        finally:
+            proxy.shutdown()
+            proxy.server_close()
+            thread.join(timeout=2)
+            curl_requests.Session._request_once = original_sync_once
+            curl_requests.AsyncSession._request_once = original_async_once
+
+    def test_curl_cffi_egress_failure_prevents_direct_connection(self):
+        from curl_cffi import requests as curl_requests
+
+        original_sync_once = curl_requests.Session._request_once
+        try:
+            with mock.patch.object(
+                monitor, "_fetch_egress_proxy_url",
+                side_effect=RuntimeError("native egress unavailable"),
+            ):
+                self.assertTrue(monitor._install_curl_cffi())
+                with curl_requests.Session() as session:
+                    with self.assertRaisesRegex(RuntimeError, "native egress unavailable"):
+                        session.get("http://droidpy-direct-test.invalid/")
+        finally:
+            curl_requests.Session._request_once = original_sync_once
+
+    def test_curl_cffi_custom_session_fails_closed_when_proxy_is_active(self):
+        from curl_cffi import requests as curl_requests
+
+        class CustomSession(curl_requests.Session):
+            pass
+
+        original_sync_once = curl_requests.Session._request_once
+        try:
+            with mock.patch.object(
+                monitor, "_fetch_egress_proxy_url",
+                return_value="http://127.0.0.1:3128",
+            ):
+                self.assertTrue(monitor._install_curl_cffi())
+                with CustomSession() as session:
+                    with self.assertRaisesRegex(RuntimeError, "custom sessions"):
+                        session.get("http://droidpy-direct-test.invalid/")
+        finally:
+            curl_requests.Session._request_once = original_sync_once
+
     def test_sync_and_async_safe_get_handoff_retries_once_but_post_does_not(self):
         from curl_cffi import requests as curl_requests
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
