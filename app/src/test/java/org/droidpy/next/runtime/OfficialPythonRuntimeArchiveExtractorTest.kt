@@ -117,7 +117,8 @@ class OfficialPythonRuntimeArchiveExtractorTest {
     }
 
     private fun addDirectory(tar: TarArchiveOutputStream, name: String) {
-        val entry = TarArchiveEntry(name).apply {
+        val directoryName = if (name.endsWith("/")) name else "$name/"
+        val entry = TarArchiveEntry(directoryName, TarArchiveEntry.LF_DIR).apply {
             mode = 0b111101101
             size = 0
         }
