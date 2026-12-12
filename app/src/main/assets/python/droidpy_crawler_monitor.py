@@ -1386,6 +1386,32 @@ def _install_aiohttp():
                 if getattr(_LOCAL, "inside", False):
                     return await original_request(session, method, str_or_url, **kwargs)
                 await asyncio.to_thread(_PAUSE_EVENT.wait)
+
+                # Enforce the selected native egress profile at the aiohttp
+                # request boundary. Unsupported SOCKS and custom connectors
+                # fail closed instead of silently using the system route.
+                proxy_url = _fetch_egress_proxy_url()
+                if proxy_url:
+                    if proxy_url.startswith("socks5h://"):
+                        raise RuntimeError(
+                            "DroidPy aiohttp SOCKS egress requires aiohttp-socks; refusing direct connection"
+                        )
+                    connector = getattr(session, "connector", None)
+                    tcp_connector = getattr(aiohttp, "TCPConnector", None)
+                    if (
+                        connector is None
+                        or tcp_connector is None
+                        or type(connector) is not tcp_connector
+                    ):
+                        raise RuntimeError(
+                            "DroidPy aiohttp egress cannot be enforced with a custom connector; refusing direct connection"
+                        )
+                    if kwargs.get("proxy_auth") is not None or kwargs.get("proxy_headers") is not None:
+                        raise RuntimeError(
+                            "DroidPy aiohttp egress profile does not allow request-level proxy credentials or headers"
+                        )
+                    kwargs["proxy"] = proxy_url
+
                 response = await original_request(session, method, str_or_url, **kwargs)
                 request_method = str(method or "GET").upper()
                 has_body = kwargs.get("data") is not None or kwargs.get("json") is not None
