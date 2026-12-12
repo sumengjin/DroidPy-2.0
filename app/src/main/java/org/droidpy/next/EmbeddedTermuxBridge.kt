@@ -903,7 +903,7 @@ class EmbeddedTermuxBridge(
             "          continue",
             "        fi",
             "      fi",
-            "      if ! python \"${d}HOME/.droidpy_lib/droidpy_native.py\" apt-remove-files \"${d}rpkg\"; then"
+            "      if ! python \"${d}HOME/.droidpy_lib/droidpy_native.py\" apt-remove-files \"${d}rpkg\"; then,
             "        echo \"DroidPy pkg 錯誤: 套件未能安全移除；保留套件狀態。\" >&2",
             "        REMOVE_FAILURE=1",
             "        continue",
