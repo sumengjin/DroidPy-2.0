@@ -368,6 +368,51 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         finally:
             monitor._BRIDGE, monitor._TOKEN, monitor._LOCAL.inside = old
 
+    def test_cookie_lookup_fails_closed_when_native_bridge_is_unavailable(self):
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        try:
+            monitor._BRIDGE = ""
+            monitor._TOKEN = ""
+            self.assertEqual(
+                monitor._fetch_browser_cookie_header(
+                    "https://example.test/private/account",
+                    {"cookie_header": "stale=must-not-leak", "cookies": {"stale": "must-not-leak"}},
+                ),
+                "",
+            )
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+
+    def test_apply_browser_state_does_not_inject_host_snapshot_without_native_bridge(self):
+        import requests
+
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        host = "example.test"
+        try:
+            monitor._BRIDGE = ""
+            monitor._TOKEN = ""
+            session = SimpleNamespace(
+                cookies=requests.cookies.RequestsCookieJar(),
+                headers={},
+            )
+            request = SimpleNamespace(
+                url="https://example.test/private/account",
+                headers={"Cookie": "script=keep"},
+            )
+            stale_state = {
+                "cookies": {"stale": "must-not-leak"},
+                "cookie_header": "stale=must-not-leak",
+                "user_agent": "DroidPy Browser UA",
+            }
+            with mock.patch.object(monitor, "_browser_state", return_value=stale_state):
+                monitor._apply_browser_state(
+                    session, request, requests.cookies.create_cookie
+                )
+            self.assertEqual(list(session.cookies), [])
+            self.assertEqual(request.headers.get("Cookie"), "script=keep")
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+
     def test_native_cookie_lookup_fails_closed_instead_of_using_cached_snapshot(self):
         old = (monitor._BRIDGE, monitor._TOKEN)
         try:
@@ -569,6 +614,44 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         finally:
             readinto_response.close()
 
+    def test_urllib_browser_request_clone_does_not_use_host_cookie_snapshot_without_bridge(self):
+        import urllib.request
+
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        try:
+            monitor._BRIDGE = ""
+            monitor._TOKEN = ""
+            request = urllib.request.Request(
+                "https://example.test/private/account",
+                headers={"Cookie": "script=keep"},
+            )
+            stale_state = {"cookies": {"stale": "must-not-leak"}}
+            with mock.patch.object(monitor, "_browser_state", return_value=stale_state):
+                clone = monitor._copy_urllib_request_with_browser_state(request)
+            self.assertEqual(clone.get_header("Cookie"), "script=keep")
+            self.assertNotIn("stale=must-not-leak", str(clone.header_items()))
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+
+    def test_httpx_request_clone_does_not_use_host_cookie_snapshot_without_bridge(self):
+        import httpx
+
+        old = (monitor._BRIDGE, monitor._TOKEN)
+        try:
+            monitor._BRIDGE = ""
+            monitor._TOKEN = ""
+            request = httpx.Request(
+                "GET", "https://example.test/private/account",
+                headers={"Cookie": "script=keep"},
+            )
+            stale_state = {"cookies": {"stale": "must-not-leak"}}
+            with mock.patch.object(monitor, "_browser_state", return_value=stale_state):
+                clone = monitor._copy_httpx_request_with_browser_state(request, httpx)
+            self.assertEqual(clone.headers.get("cookie"), "script=keep")
+            self.assertNotIn("stale=must-not-leak", str(clone.headers))
+        finally:
+            monitor._BRIDGE, monitor._TOKEN = old
+
     def test_urllib_browser_request_clone_merges_cookies_and_user_agent(self):
         host = "example.test"
         monitor._BROWSER_SESSIONS[host] = {
@@ -608,7 +691,11 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                 "https://example.test/data",
                 headers={"Cookie": "legacy=1; csrf=script"},
             )
-            cloned = monitor._copy_urllib_request_with_browser_state(request)
+            with mock.patch.object(
+                monitor, "_fetch_browser_cookie_header",
+                return_value="session_id=old; session_id=fresh; csrf=browser",
+            ):
+                cloned = monitor._copy_urllib_request_with_browser_state(request)
             self.assertEqual(
                 cloned.get_header("Cookie"),
                 "legacy=1; session_id=old; session_id=fresh; csrf=browser",
@@ -719,7 +806,11 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         }
         try:
             request = Prepared()
-            monitor._apply_browser_state(Session(), request, lambda **kwargs: kwargs)
+            with mock.patch.object(
+                monitor, "_fetch_browser_cookie_header",
+                return_value="session_id=old; session_id=fresh; csrf=token",
+            ):
+                monitor._apply_browser_state(Session(), request, lambda **kwargs: kwargs)
             self.assertEqual(
                 request.headers["Cookie"],
                 "stale=1; session_id=old; session_id=fresh; csrf=token",
@@ -836,7 +927,10 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                     "cookies": {"session_id": "fresh"},
                     "cookie_header": "session_id=fresh; csrf=browser",
                 }},
-            ) as handoff:
+            ) as handoff, mock.patch.object(
+                monitor, "_fetch_browser_cookie_header",
+                return_value="session_id=fresh; csrf=browser",
+            ):
                 result = opener.open("https://example.test/start")
                 self.assertEqual(result.read(), b"<html>Welcome</html>")
                 self.assertEqual(len(handler.calls), 4)
@@ -1040,7 +1134,10 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                          "cookies": {"sid": "fresh"},
                          "cookie_header": "sid=fresh; csrf=browser",
                      }
-                 }):
+                 }), mock.patch.object(
+                     monitor, "_fetch_browser_cookie_header",
+                     return_value="sid=fresh; csrf=browser",
+                 ):
                 self.assertTrue(monitor._install_httpx())
                 client = FakeClient()
                 original = FakeRequest("GET", "https://httpx.example.test/data",
