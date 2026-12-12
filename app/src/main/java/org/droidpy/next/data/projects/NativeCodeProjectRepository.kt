@@ -208,6 +208,31 @@ class NativeCodeProjectRepository(private val projectsDirectory: File) {
         }.sortedByDescending { it.createdAtMillis }
     }
 
+    /** Lists regular project files using safe relative paths; internal metadata is never exposed. */
+    fun listFiles(projectName: String): List<String> {
+        if (!isValidProjectName(projectName)) return emptyList()
+        val root = try {
+            File(projectsDirectory.canonicalFile, projectName).canonicalFile
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        if (!root.isDirectory || java.nio.file.Files.isSymbolicLink(root.toPath())) return emptyList()
+        val marker = File(root, ".droidpy-project")
+        if (!marker.isFile || java.nio.file.Files.isSymbolicLink(marker.toPath())) return emptyList()
+
+        return root.walkTopDown()
+            .onEnter { directory -> !java.nio.file.Files.isSymbolicLink(directory.toPath()) }
+            .filter { file ->
+                file.isFile &&
+                    file != marker &&
+                    !java.nio.file.Files.isSymbolicLink(file.toPath()) &&
+                    runCatching { file.canonicalPath.startsWith(root.path + File.separator) }.getOrDefault(false)
+            }
+            .map { file -> file.relativeTo(root).invariantSeparatorsPath }
+            .sorted()
+            .toList()
+    }
+
     fun readFile(projectName: String, relativePath: String): String? {
         val file = resolveProjectFile(projectName, relativePath) ?: return null
         if (!file.isFile || java.nio.file.Files.isSymbolicLink(file.toPath())) return null

@@ -20,6 +20,7 @@ private val settingsCategories = listOf(
     SettingsCategory("外觀與背景", "主題、動態背景與工作區透明度"),
     SettingsCategory("編輯器", "字體大小、縮排與程式碼輔助"),
     SettingsCategory("Python 執行環境", "Python 執行程序與環境診斷"),
+    SettingsCategory("C++／Rust 原生專案", "建立、編輯、編譯及執行原生程式"),
     SettingsCategory("套件管理", "Termux APT 與 Python PyPI 套件"),
     SettingsCategory("暫存清理", "安全回收暫存檔與套件快取"),
     SettingsCategory("日誌管理", "查看、匯出及清理診斷日誌"),
@@ -39,6 +40,7 @@ fun NativeSettingsHub(
     editorSymbolBar: Boolean, onEditorSymbolBarChange: (Boolean) -> Unit,
     onOpenPackageManager: () -> Unit,
     onOpenPythonEnvironment: () -> Unit,
+    onOpenNativeProjects: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
     onCleanupStorage: () -> Unit,
     onOpenLogs: () -> Unit,
@@ -49,7 +51,7 @@ fun NativeSettingsHub(
     // Keep the last visited category for the lifetime of this settings session.
     // MainActivity persists it across closing and reopening the settings surface.
     // Single-purpose categories open their actual screen directly from the Settings index.
-    val directCategories = setOf("套件管理", "日誌管理", "關於 DroidPy")
+    val directCategories = setOf("套件管理", "C++／Rust 原生專案", "日誌管理", "關於 DroidPy")
     // The content pane still opens on Appearance by default, but that default
     // must not look like a user-selected category.
     var category by remember {
@@ -79,6 +81,7 @@ fun NativeSettingsHub(
         onCategoryChange(selected)
         when (selected) {
             "套件管理" -> onOpenPackageManager()
+            "C++／Rust 原生專案" -> onOpenNativeProjects()
             "日誌管理" -> onOpenLogs()
             "關於 DroidPy" -> onOpenAbout()
             else -> if (!isWideLayout) detailVisible = true
@@ -121,6 +124,7 @@ fun NativeSettingsHub(
                             editorFontSize, onEditorFontSizeChange, editorTabSize, onEditorTabSizeChange,
                             editorSymbolBar, onEditorSymbolBarChange,
                             onOpenPythonEnvironment,
+                            onOpenNativeProjects,
                             storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onCrawlerSessions,
                             Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp, vertical = 16.dp)
                         )
@@ -135,6 +139,7 @@ fun NativeSettingsHub(
                             editorFontSize, onEditorFontSizeChange, editorTabSize, onEditorTabSizeChange,
                             editorSymbolBar, onEditorSymbolBarChange,
                             onOpenPythonEnvironment,
+                            onOpenNativeProjects,
                             storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onCrawlerSessions,
                             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
                         )
@@ -196,6 +201,7 @@ private fun SettingsContent(
     fontSize: Int, onFontSize: (Int) -> Unit, tabSize: Int, onTabSize: (Int) -> Unit,
     symbolBar: Boolean, onSymbolBar: (Boolean) -> Unit,
     onPython: () -> Unit,
+    onNativeProjects: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
     onCleanupStorage: () -> Unit,
     onCrawlerSessions: () -> Unit, modifier: Modifier = Modifier
@@ -244,6 +250,10 @@ private fun SettingsContent(
                 Action("檢查 Python 執行狀態", "查看 Python、pip 與目前執行環境診斷", onPython)
                 Action("管理腳本登入 Session", "查看已保存網站、Cookie 數量與保存時間；刪除單一網站或全部腳本登入資料", onCrawlerSessions)
                 Hint("只清除交給 Python 的加密 Session；內嵌瀏覽器網站資料需在爬蟲工作台另外清除。")
+            }
+            "C++／Rust 原生專案" -> {
+                Action("開啟原生專案工作台", "建立、編輯、編譯及執行獨立的 C++／Rust 專案", onNativeProjects)
+                Hint("原生專案與 Python 腳本分開保存；編譯器按需安裝，不會預先增加 APK 體積。")
             }
             "暫存清理" -> {
                 Action("立即清理", "回收 pip／PyPI、APT、建置暫存及應用程式快取；保留已安裝套件、程式碼與備份", onCleanupStorage, enabled = !storageCleanupBusy)
