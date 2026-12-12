@@ -222,8 +222,19 @@ class OfficialPythonRuntimeArchiveExtractor {
             }
             verifyArm64Elf(libpython)
             val interpreter = prefix.resolve("bin").resolve("python3")
-            if (!Files.isRegularFile(interpreter) || !Files.isExecutable(interpreter)) {
-                throw IOException("Official CPython interpreter is missing or not executable")
+            val interpreterIsRegular = Files.isRegularFile(interpreter)
+            val interpreterIsExecutable = Files.isExecutable(interpreter)
+            if (!interpreterIsRegular || !interpreterIsExecutable) {
+                val linkTarget = if (Files.isSymbolicLink(interpreter)) {
+                    Files.readSymbolicLink(interpreter).toString()
+                } else {
+                    null
+                }
+                throw IOException(
+                    "Official CPython interpreter is missing or not executable " +
+                        "(regular=$interpreterIsRegular, executable=$interpreterIsExecutable, " +
+                        "symbolicLink=${Files.isSymbolicLink(interpreter)}, linkTarget=$linkTarget)"
+                )
             }
             return prefix.toFile()
         } catch (error: Exception) {
@@ -279,7 +290,14 @@ class OfficialPythonRuntimeArchiveExtractor {
     private fun applyFileMode(file: File, mode: Int) {
         file.setReadable(true, true)
         file.setWritable(true, true)
-        if (mode and 0b001001001 != 0) file.setExecutable(true, true)
+        if (mode and 0b001001001 != 0) {
+            // The runtime is stored in app-private storage. Mark executable payloads runnable
+            // consistently across host filesystems used by CI and Android's app sandbox.
+            val changed = file.setExecutable(true, false)
+            if (!changed && !file.canExecute()) {
+                throw IOException("Cannot preserve executable permission for runtime file: ${file.name}")
+            }
+        }
     }
 
     private fun verifyArm64Elf(file: Path) {
