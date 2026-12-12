@@ -2668,6 +2668,91 @@ class RequestsEgressAdapterTests(unittest.TestCase):
                 except AttributeError:
                     pass
 
+class HttpxEgressAdapterTests(unittest.TestCase):
+    def test_httpx_sync_and_async_clients_route_real_requests_through_native_proxy(self):
+        import httpx
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        received = []
+
+        class ProxyHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                received.append(self.path)
+                body = b"routed-through-httpx-native-proxy"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        proxy = ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
+        thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        thread.start()
+        proxy_url = "http://127.0.0.1:%d" % proxy.server_port
+        try:
+            with mock.patch.object(
+                monitor, "_fetch_egress_proxy_url", return_value=proxy_url
+            ):
+                self.assertTrue(monitor._install_httpx())
+                with httpx.Client(trust_env=False) as client:
+                    sync_response = client.get(
+                        "http://example.invalid/sync-route", timeout=5
+                    )
+                self.assertEqual(sync_response.status_code, 200)
+                self.assertEqual(
+                    sync_response.content, b"routed-through-httpx-native-proxy"
+                )
+
+                async def fetch_async():
+                    async with httpx.AsyncClient(trust_env=False) as client:
+                        return await client.get(
+                            "http://example.invalid/async-route", timeout=5
+                        )
+
+                async_response = asyncio.run(fetch_async())
+                self.assertEqual(async_response.status_code, 200)
+                self.assertEqual(
+                    async_response.content, b"routed-through-httpx-native-proxy"
+                )
+            self.assertEqual(received, [
+                "http://example.invalid/sync-route",
+                "http://example.invalid/async-route",
+            ])
+        finally:
+            proxy.shutdown()
+            proxy.server_close()
+            thread.join(timeout=2)
+
+    def test_httpx_selected_proxy_refuses_custom_transport_bypass(self):
+        import httpx
+
+        with mock.patch.object(
+            monitor, "_fetch_egress_proxy_url",
+            return_value="http://127.0.0.1:3128",
+        ):
+            self.assertTrue(monitor._install_httpx())
+            with self.assertRaisesRegex(RuntimeError, "custom HTTPX transports"):
+                httpx.Client(transport=httpx.MockTransport(
+                    lambda request: httpx.Response(200)
+                ))
+
+    def test_httpx_selected_proxy_failure_never_constructs_direct_client(self):
+        import httpx
+
+        with mock.patch.object(
+            monitor, "_fetch_egress_proxy_url",
+            side_effect=RuntimeError(
+                "DroidPy egress configuration is unavailable; refusing direct connection"
+            ),
+        ):
+            self.assertTrue(monitor._install_httpx())
+            with self.assertRaisesRegex(RuntimeError, "refusing direct connection"):
+                httpx.Client(trust_env=False)
+            with self.assertRaisesRegex(RuntimeError, "refusing direct connection"):
+                httpx.AsyncClient(trust_env=False)
+
 
 
 if __name__ == "__main__":

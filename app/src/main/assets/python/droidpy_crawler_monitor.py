@@ -1106,8 +1106,32 @@ def _install_httpx():
         return False
 
     installed_any = False
+
+    def install_egress_init(client_class):
+        """Apply the selected native proxy before HTTPX creates its transport."""
+        original_init = getattr(client_class, "__init__", None)
+        if original_init is None or getattr(original_init, "_droidpy_egress_wrapped", False):
+            return
+        def egress_init(client, *args, **kwargs):
+            proxy_url = _fetch_egress_proxy_url()
+            if proxy_url:
+                # A custom transport or mount can bypass the selected proxy.
+                # Refuse it rather than silently allowing a direct connection.
+                if kwargs.get("transport") is not None or kwargs.get("mounts"):
+                    raise RuntimeError(
+                        "DroidPy egress profile cannot be enforced with custom HTTPX transports or mounts"
+                    )
+                # Requests uses socks5h:// for remote DNS; HTTPX accepts socks5://.
+                if proxy_url.startswith("socks5h://"):
+                    proxy_url = "socks5://" + proxy_url[len("socks5h://"):]
+                kwargs["proxy"] = proxy_url
+            return original_init(client, *args, **kwargs)
+        egress_init._droidpy_egress_wrapped = True
+        client_class.__init__ = egress_init
+
     client_type = getattr(httpx, "Client", None)
     if client_type is not None:
+        install_egress_init(client_type)
         # HTTPX resolves redirects inside _send_handling_redirects and calls
         # _send_single_request once per hop. Scope cookies here, not only at
         # Client.send, so a redirected path/host gets its own WebView cookies.
@@ -1203,6 +1227,7 @@ def _install_httpx():
 
     async_client_type = getattr(httpx, "AsyncClient", None)
     if async_client_type is not None:
+        install_egress_init(async_client_type)
         original_async_single_request = getattr(
             async_client_type, "_send_single_request", None
         )
