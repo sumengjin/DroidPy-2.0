@@ -2131,6 +2131,43 @@ def _install_curl_cffi():
                 pass
         return current, kwargs, headers
 
+    def apply_curl_egress(session, kwargs, expected_type):
+        proxy_url = _fetch_egress_proxy_url()
+        if not proxy_url:
+            return
+        if type(session) is not expected_type:
+            raise RuntimeError(
+                "DroidPy curl_cffi custom sessions are disabled while an egress proxy is active"
+            )
+        if proxy_url.startswith("socks"):
+            raise RuntimeError(
+                "DroidPy curl_cffi SOCKS egress is not enabled until transport validation completes"
+            )
+        if kwargs.get("proxies"):
+            raise RuntimeError(
+                "DroidPy curl_cffi custom proxy maps are disabled while an egress proxy is active"
+            )
+        if kwargs.get("proxy_auth") or kwargs.get("proxy_headers"):
+            raise RuntimeError(
+                "DroidPy curl_cffi proxy authentication overrides are disabled while an egress proxy is active"
+            )
+        curl_options = kwargs.get("curl_options") or {}
+        if isinstance(curl_options, dict):
+            proxy_options = {
+                "PROXY", "PROXYTYPE", "PROXYUSERPWD", "PROXYUSERNAME",
+                "PROXYPASSWORD", "NOPROXY", 10004, 101, 10006, 10077,
+            }
+            if any(key in proxy_options for key in curl_options):
+                raise RuntimeError(
+                    "DroidPy curl_cffi custom proxy transport options are disabled while an egress proxy is active"
+                )
+        session_proxies = getattr(session, "proxies", None)
+        if isinstance(session_proxies, dict) and session_proxies:
+            raise RuntimeError(
+                "DroidPy curl_cffi session proxy maps are disabled while an egress proxy is active"
+            )
+        kwargs["proxy"] = proxy_url
+
     def prepare_hop_sync(session, target, base_headers, request_cookies,
                          script_cookie, allow_script, previous_url):
         host = _host(target)
@@ -2212,6 +2249,7 @@ def _install_curl_cffi():
                     )
                     hop_kwargs["headers"] = hop_headers
                     hop_kwargs["cookies"] = hop_cookies
+                    apply_curl_egress(session, hop_kwargs, sync_type)
                     if previous_url:
                         previous_parts = urlsplit(previous_url)
                         current_parts = urlsplit(current_url)
@@ -2383,6 +2421,7 @@ def _install_curl_cffi():
                     )
                     hop_kwargs["headers"] = hop_headers
                     hop_kwargs["cookies"] = hop_cookies
+                    apply_curl_egress(session, hop_kwargs, async_type)
                     if previous_url:
                         previous_parts = urlsplit(previous_url)
                         current_parts = urlsplit(current_url)
