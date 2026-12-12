@@ -5,7 +5,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -71,7 +70,7 @@ private suspend fun runNativeProjectCommand(
         if (code !in 200..299) {
             val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)
                 ?.use { it.readText() }.orEmpty()
-            error("Bridge HTTP $code: \${detail.ifBlank { "請求失敗" }}")
+            error("Bridge HTTP $code: ${detail.ifBlank { "請求失敗" }}")
         }
         connection.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
             lines.forEach { line ->
@@ -179,8 +178,8 @@ fun NativeCodeProjectsScreen(
         scope.launch {
             try {
                 val result = runNativeProjectCommand(endpoint, token, scopedCommand) { commandOutput = it }
-                status = if (result.exitCode == 0) "$label 完成" else "$label 失敗（代碼 \${result.exitCode}）"
-                commandOutput = result.output + "\n\n$label 結束，代碼：\${result.exitCode}"
+                status = if (result.exitCode == 0) "$label 完成" else "$label 失敗（代碼 ${result.exitCode}）"
+                commandOutput = result.output + "\n\n$label 結束，代碼：${result.exitCode}"
             } catch (error: Exception) {
                 status = "$label 失敗"
                 commandOutput = (commandOutput + "\n\n" + (error.message ?: "未知錯誤")).trim()
@@ -232,7 +231,7 @@ fun NativeCodeProjectsScreen(
                                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(project.name, style = MaterialTheme.typography.titleMedium)
                                     Text(template?.displayName ?: project.language.id, style = MaterialTheme.typography.bodyMedium)
-                                    Text("\${repository.listFiles(project.name).size} 個專案檔案", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${repository.listFiles(project.name).size} 個專案檔案", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -352,7 +351,7 @@ fun NativeCodeProjectsScreen(
                             NativeCodeProjectRepository.CreateResult.InvalidName -> status = "專案名稱格式不正確"
                             NativeCodeProjectRepository.CreateResult.AlreadyExists -> status = "同名專案已存在"
                             NativeCodeProjectRepository.CreateResult.UnknownTemplate -> status = "找不到所選範本"
-                            is NativeCodeProjectRepository.CreateResult.Failed -> status = "建立失敗：\${result.reason}"
+                            is NativeCodeProjectRepository.CreateResult.Failed -> status = "建立失敗：${result.reason}"
                         }
                         busy = false
                     }
