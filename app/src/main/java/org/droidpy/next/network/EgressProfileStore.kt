@@ -81,10 +81,14 @@ object EgressProfileStore {
         return editor.commit()
     }
 
+    /** Returns the persisted selection even when its profile is missing or disabled. */
+    @Synchronized
+    fun selectedId(context: Context): String? =
+        preferences(context).getString(ACTIVE_PROFILE_KEY, null)
+
     @Synchronized
     fun active(context: Context): EgressProfile? {
-        val prefs = preferences(context)
-        val activeId = prefs.getString(ACTIVE_PROFILE_KEY, null) ?: return null
+        val activeId = selectedId(context) ?: return null
         return list(context).firstOrNull { it.id == activeId && it.enabled }
     }
 
