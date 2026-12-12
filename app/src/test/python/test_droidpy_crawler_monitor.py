@@ -2132,6 +2132,122 @@ class ScrapyCrawlerAdapterTests(unittest.TestCase):
             monitor._LOCAL.inside = False
 
 
+    def test_scrapy_twisted_egress_routes_real_http_through_native_proxy(self):
+        import os
+        import subprocess
+        import sys
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        seen = []
+
+        class ProxyHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Proxy-Authorization", "")))
+                body = b"scrapy native proxy transport"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        proxy = ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
+        proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        proxy_thread.start()
+        proxy_url = "http://user%40name:p%3Ass@127.0.0.1:%d" % proxy.server_port
+        monitor_dir = os.path.dirname(monitor.__file__)
+        script = r"""
+import sys
+import scrapy
+from scrapy.crawler import CrawlerProcess
+import droidpy_crawler_monitor as monitor
+
+monitor._PAUSE_EVENT.set()
+monitor._fetch_egress_proxy_url = lambda: sys.argv[1]
+monitor._diagnostic = lambda *args, **kwargs: None
+assert monitor._install_scrapy_twisted()
+
+class Spider(scrapy.Spider):
+    name = "droidpy_twisted_egress_test"
+    async def start(self):
+        yield scrapy.Request("http://example.invalid/proxy-check")
+    def parse(self, response):
+        print("DROIDPY_PROXY_RESULT:" + response.text)
+
+process = CrawlerProcess(settings={
+    "LOG_ENABLED": True,
+    "LOG_LEVEL": "ERROR",
+    "ROBOTSTXT_OBEY": False,
+    "CONCURRENT_REQUESTS": 1,
+    "DOWNLOAD_TIMEOUT": 10,
+    "RETRY_ENABLED": False,
+    "TELNETCONSOLE_ENABLED": False,
+})
+process.crawl(Spider)
+process.start()
+"""
+        env = os.environ.copy()
+        env["PYTHONPATH"] = monitor_dir + os.pathsep + env.get("PYTHONPATH", "")
+        for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                     "http_proxy", "https_proxy", "all_proxy"):
+            env.pop(name, None)
+        try:
+            result = subprocess.run(
+                [sys.executable, "-c", script, proxy_url],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                env=env,
+            )
+            self.assertEqual(
+                result.returncode, 0, msg=result.stdout + "\n" + result.stderr
+            )
+            self.assertIn("DROIDPY_PROXY_RESULT:scrapy native proxy transport", result.stdout)
+            self.assertEqual(len(seen), 1)
+            self.assertTrue(seen[0][0].endswith("http://example.invalid/proxy-check"))
+            import base64
+            expected_auth = "Basic " + base64.b64encode(
+                "user@name:p:ss".encode("utf-8")
+            ).decode("ascii")
+            self.assertEqual(seen[0][1], expected_auth)
+        finally:
+            proxy.shutdown()
+            proxy.server_close()
+            proxy_thread.join(timeout=2)
+
+
+    def test_scrapy_twisted_egress_fails_closed_for_unsupported_or_custom_routes(self):
+        import scrapy
+
+        request = scrapy.Request("http://example.invalid/")
+        for proxy_url in (
+            "https://proxy.example:8443",
+            "socks5h://proxy.example:1080",
+        ):
+            with self.subTest(proxy_url=proxy_url):
+                with self.assertRaisesRegex(RuntimeError, "refusing direct connection"):
+                    monitor._apply_scrapy_twisted_egress(request, proxy_url)
+
+        overridden = scrapy.Request(
+            "http://example.invalid/", meta={"proxy": "http://other-proxy:8080"}
+        )
+        with self.assertRaisesRegex(RuntimeError, "custom proxy overrides"):
+            monitor._apply_scrapy_twisted_egress(
+                overridden, "http://native-proxy:8080"
+            )
+
+        auth_overridden = scrapy.Request(
+            "http://example.invalid/",
+            headers={"Proxy-Authorization": "Basic dXNlcjpwYXNz"},
+        )
+        with self.assertRaisesRegex(RuntimeError, "custom proxy authentication"):
+            monitor._apply_scrapy_twisted_egress(
+                auth_overridden, "http://native-proxy:8080"
+            )
+
+
     def test_scrapy_default_twisted_handler_scopes_cookies_and_hands_off_challenge(self):
         import os
         import subprocess
