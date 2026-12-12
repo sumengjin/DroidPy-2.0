@@ -214,6 +214,7 @@ fun NativePackageManagerScreen(
     var source by remember { mutableStateOf("pip") }
     var category by remember { mutableStateOf("all") }
     var packageName by remember { mutableStateOf("") }
+    var nativeLibraryPath by remember { mutableStateOf("") }
     var removePackageName by remember { mutableStateOf("") }
     var removePackageSource by remember { mutableStateOf("apt") }
     var output by remember { mutableStateOf(if (zh) "正在讀取套件環境…" else "Loading package environment…") }
@@ -431,6 +432,82 @@ fun NativePackageManagerScreen(
                                 Text(installed.size.toString(), style = MaterialTheme.typography.bodyLarge)
                             }
                         }
+                    }
+                }
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = settingsContainerColor()),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(if (zh) "Android 原生編譯環境" else "Android native build tools",
+                            style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (zh) "需要時自動安裝 C++／Rust 編譯工具；也能檢查 .so 的 ARM64 架構、Python ABI 與動態相依庫。"
+                            else "Install C++/Rust build tools on demand and inspect .so architecture, Python ABI and shared-library dependencies.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(
+                                enabled = !busy && !loading,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    scope.launch {
+                                        runOperation("/shell-stream",
+                                            JSONObject().put("command", "python \"\$HOME/.droidpy_lib/droidpy_native.py\" prepare cpp"),
+                                            if (zh) "安裝 C++ 編譯環境" else "Install C++ toolchain",
+                                            timeoutMs = 900000)
+                                    }
+                                }
+                            ) { Text(if (zh) "安裝 C++" else "Install C++") }
+                            TextButton(
+                                enabled = !busy && !loading,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    scope.launch {
+                                        runOperation("/shell-stream",
+                                            JSONObject().put("command", "python \"\$HOME/.droidpy_lib/droidpy_native.py\" prepare rust"),
+                                            if (zh) "安裝 Rust 編譯環境" else "Install Rust toolchain",
+                                            timeoutMs = 900000)
+                                    }
+                                }
+                            ) { Text(if (zh) "安裝 Rust" else "Install Rust") }
+                            TextButton(
+                                enabled = !busy && !loading,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    scope.launch {
+                                        runOperation("/shell-stream",
+                                            JSONObject().put("command", "python \"\$HOME/.droidpy_lib/droidpy_native.py\" doctor"),
+                                            if (zh) "檢查原生環境" else "Check native environment")
+                                    }
+                                }
+                            ) { Text(if (zh) "環境檢查" else "Check") }
+                        }
+                        OutlinedTextField(
+                            value = nativeLibraryPath,
+                            onValueChange = { nativeLibraryPath = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text(if (zh) ".so 檔案路徑" else ".so file path") },
+                            placeholder = { Text("\$PREFIX/lib/example.so") },
+                            enabled = !busy
+                        )
+                        TextButton(
+                            enabled = !busy && !loading && nativeLibraryPath.isNotBlank(),
+                            onClick = {
+                                val path = quotePackage(nativeLibraryPath.trim())
+                                scope.launch {
+                                    runOperation("/shell-stream",
+                                        JSONObject().put("command", "python \"\$HOME/.droidpy_lib/droidpy_native.py\" inspect $path"),
+                                        if (zh) "檢查原生函式庫" else "Inspect shared library")
+                                }
+                            }
+                        ) { Text(if (zh) "檢查 .so 相容性" else "Inspect .so compatibility") }
                     }
                 }
 
