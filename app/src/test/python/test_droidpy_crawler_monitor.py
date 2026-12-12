@@ -1156,6 +1156,8 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             monitor._TOKEN = "run-token"
             with mock.patch.dict("sys.modules", {"httpx": fake_httpx}), \
                  mock.patch.object(
+                     monitor, "_fetch_egress_proxy_url", return_value=None
+                 ), mock.patch.object(
                      monitor, "_browser_state", return_value=monitor._BROWSER_SESSIONS[host]
                  ), mock.patch.object(
                      monitor, "_fetch_browser_cookie_header", return_value="sid=path-valid"
