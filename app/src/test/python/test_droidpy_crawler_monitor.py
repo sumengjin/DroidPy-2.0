@@ -2515,6 +2515,81 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
                     pass
 
 
+class UrllibEgressAdapterTests(unittest.TestCase):
+    def test_urllib_urlopen_routes_real_http_request_through_native_proxy(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        received = []
+
+        class ProxyHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                received.append(self.path)
+                body = b"routed-through-urllib-native-proxy"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        proxy = ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
+        thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        thread.start()
+        previous_opener = urllib.request._opener
+        opener = urllib.request.build_opener()
+        previous_proxy_maps = [
+            (handler, dict(handler.proxies or {}))
+            for handler in opener.handlers
+            if type(handler) is urllib.request.ProxyHandler
+        ]
+        urllib.request._opener = opener
+        try:
+            proxy_url = "http://127.0.0.1:%d" % proxy.server_port
+            with mock.patch.object(
+                monitor, "_fetch_egress_proxy_url", return_value=proxy_url
+            ):
+                self.assertTrue(monitor._install_urllib())
+                with urllib.request.urlopen(
+                    "http://example.invalid/urllib-route", timeout=5
+                ) as response_obj:
+                    self.assertEqual(response_obj.status, 200)
+                    self.assertEqual(
+                        response_obj.read(), b"routed-through-urllib-native-proxy"
+                    )
+            self.assertEqual(received, ["http://example.invalid/urllib-route"])
+        finally:
+            for handler, proxies in previous_proxy_maps:
+                handler.proxies = proxies
+            urllib.request._opener = previous_opener
+            proxy.shutdown()
+            proxy.server_close()
+            thread.join(timeout=2)
+
+    def test_urllib_selected_socks_profile_fails_closed(self):
+        with mock.patch.object(
+            monitor, "_fetch_egress_proxy_url",
+            return_value="socks5h://127.0.0.1:1080",
+        ):
+            self.assertTrue(monitor._install_urllib())
+            with self.assertRaisesRegex(RuntimeError, "SOCKS egress is not supported"):
+                urllib.request.urlopen("http://example.invalid/no-direct-route", timeout=1)
+
+    def test_urllib_selected_proxy_rejects_custom_protocol_handler(self):
+        class CustomHTTPHandler(urllib.request.HTTPHandler):
+            def http_open(self, request):
+                return None
+
+        opener = urllib.request.build_opener(CustomHTTPHandler)
+        with mock.patch.object(
+            monitor, "_fetch_egress_proxy_url",
+            return_value="http://127.0.0.1:3128",
+        ):
+            self.assertTrue(monitor._install_urllib())
+            with self.assertRaisesRegex(RuntimeError, "custom protocol handler"):
+                opener.open("http://example.invalid/no-bypass", timeout=1)
+
+
 class RequestsEgressAdapterTests(unittest.TestCase):
     def setUp(self):
         self.old = (
