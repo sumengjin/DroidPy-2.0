@@ -29,7 +29,7 @@ def make_elf64_aarch64(*, machine: int = droidpy_native.EM_AARCH64, elf_type: in
         (droidpy_native.DT_STRSZ, len(strings)),
         (droidpy_native.DT_NEEDED, 1),
         (droidpy_native.DT_NEEDED, 9),
-        (droidpy_native.DT_SONAME, 29),
+        (droidpy_native.DT_SONAME, 31),
         (droidpy_native.DT_NULL, 0),
     ]
     for index, pair in enumerate(tags):
