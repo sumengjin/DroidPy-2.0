@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -127,6 +128,12 @@ fun NativeCodeProjectsScreen(
     val selectedProject = projects.firstOrNull { it.name == selectedProjectName }
     val selectedTemplate = selectedProject?.let { NativeCodeProjectTemplates.find(it.templateId) }
 
+    WorkspaceBackHandler(enabled = selectedProjectName != null) {
+        selectedProjectName = null
+        selectedFile = null
+        status = null
+    }
+
     LaunchedEffect(refreshKey) {
         loading = true
         projects = withContext(Dispatchers.IO) { repository.listProjects() }
@@ -168,6 +175,7 @@ fun NativeCodeProjectsScreen(
         busy = true
         status = "$label 正在執行…"
         commandOutput = ""
+        showOutputDialog = true
         scope.launch {
             try {
                 val result = runNativeProjectCommand(endpoint, token, scopedCommand) { commandOutput = it }
@@ -252,7 +260,7 @@ fun NativeCodeProjectsScreen(
                         enabled = !busy
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(
                         onClick = {
                             val projectName = selectedProject.name
