@@ -11,7 +11,7 @@ import re
 import threading
 import time
 import urllib.request
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 _ENABLED = os.environ.get("DROIDPY_CRAWLER_MONITOR") == "1"
 _BRIDGE = os.environ.get("DROIDPY_BRIDGE_URL", "").rstrip("/")
@@ -25,6 +25,10 @@ _SESSION_LOAD_REVISIONS = {}
 _INTERVENTION_LOCK = threading.Lock()
 _PAUSE_EVENT = threading.Event()
 _PAUSE_EVENT.set()
+_EGRESS_CONFIG_LOCK = threading.Lock()
+_EGRESS_CONFIG_LOADED = False
+_EGRESS_PROXY_URL = None
+_EGRESS_CONFIG_FAILED = False
 _LOGIN_PATH = re.compile(r"/(?:login|log-in|signin|sign-in|authenticate|auth)(?:/|$)", re.I)
 _CHALLENGE_MARKERS = (
     # Match explicit challenge-page fingerprints, not generic words such as
@@ -45,6 +49,84 @@ _LOGIN_MARKERS = (
 _DIAGNOSTIC_FIELDS = ("host", "method", "reason", "status", "elapsed_ms",
                       "cookie_count", "local_storage_count", "session_storage_count",
                       "approved", "retry_status", "adapter")
+
+
+def _fetch_egress_proxy_url():
+    """Resolve the selected native egress profile once for this script process.
+
+    Credentials travel only over the authenticated loopback bridge and remain
+    in memory for the process lifetime. They are never copied into diagnostics
+    or environment variables. A selected-but-unavailable profile fails closed.
+    """
+    global _EGRESS_CONFIG_LOADED, _EGRESS_PROXY_URL, _EGRESS_CONFIG_FAILED
+    if not _BRIDGE or not _TOKEN:
+        # Outside the DroidPy bridge there is no native profile to apply.
+        return None
+    with _EGRESS_CONFIG_LOCK:
+        if _EGRESS_CONFIG_LOADED:
+            if _EGRESS_CONFIG_FAILED:
+                raise RuntimeError(
+                    "DroidPy egress configuration is unavailable; refusing direct connection"
+                )
+            return _EGRESS_PROXY_URL
+
+        previous_inside = getattr(_LOCAL, "inside", False)
+        _LOCAL.inside = True
+        try:
+            request = urllib.request.Request(
+                _BRIDGE + "/network/egress/config",
+                data=b"{}",
+                headers={"Content-Type": "application/json; charset=utf-8",
+                         "X-DroidPy-Token": _TOKEN},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=3) as response:
+                config = json.loads(response.read().decode("utf-8"))
+            if not isinstance(config, dict) or config.get("ok") is not True:
+                raise ValueError("Invalid native egress response")
+            if config.get("active") is not True or config.get("type") == "SYSTEM_ROUTE":
+                _EGRESS_PROXY_URL = None
+            else:
+                proxy_type = str(config.get("type") or "")
+                scheme = {
+                    "HTTP_CONNECT": "http",
+                    "HTTPS_PROXY": "https",
+                    "SOCKS5": "socks5h",
+                }.get(proxy_type)
+                if scheme is None:
+                    raise ValueError("Unsupported native egress type")
+                host = str(config.get("host") or "").strip()
+                if (not host or any(char in host for char in "/\\@?#")
+                        or any(char.isspace() for char in host)):
+                    raise ValueError("Invalid native egress host")
+                port = int(config.get("port"))
+                if port < 1 or port > 65535:
+                    raise ValueError("Invalid native egress port")
+                if ":" in host and not host.startswith("["):
+                    host = "[" + host + "]"
+                credentials = config.get("credentials") or {}
+                if not isinstance(credentials, dict):
+                    raise ValueError("Invalid native egress credentials")
+                username = credentials.get("username", "")
+                password = credentials.get("password", "")
+                if not isinstance(username, str) or not isinstance(password, str):
+                    raise ValueError("Invalid native egress credentials")
+                auth = ""
+                if username or password:
+                    auth = quote(username, safe="") + ":" + quote(password, safe="") + "@"
+                _EGRESS_PROXY_URL = "%s://%s%s:%d" % (scheme, auth, host, port)
+            _EGRESS_CONFIG_LOADED = True
+            _EGRESS_CONFIG_FAILED = False
+            return _EGRESS_PROXY_URL
+        except Exception:
+            _EGRESS_CONFIG_LOADED = True
+            _EGRESS_CONFIG_FAILED = True
+            _EGRESS_PROXY_URL = None
+            raise RuntimeError(
+                "DroidPy egress configuration is unavailable; refusing direct connection"
+            ) from None
+        finally:
+            _LOCAL.inside = previous_inside
 
 
 def _diagnostic(stage, **fields):
@@ -852,6 +934,11 @@ def _install_requests():
                 script_cookie = str(getattr(request, "headers", {}).get("Cookie", "") or "")
             else:
                 script_cookie = str(context.get("script_cookie", "") or "")
+            proxy_url = _fetch_egress_proxy_url()
+            if proxy_url:
+                # The selected DroidPy profile is authoritative for both
+                # destination schemes. Never fall back to direct transport.
+                kwargs["proxies"] = {"http": proxy_url, "https": proxy_url}
             outgoing = request.copy()
             # A Requests redirect can copy the previous transport request,
             # including monitor-injected cookies. Rebuild Cookie from the
