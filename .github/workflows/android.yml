@@ -64,6 +64,17 @@ jobs:
 
       - name: Run Stable and Beta regression tests
         run: gradle --no-daemon :app:testStableReleaseUnitTest :app:testBetaReleaseUnitTest :terminal-view:testReleaseUnitTest --stacktrace
+      - name: Preserve JVM test reports for failure diagnosis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DroidPy-JVM-Test-Reports-${{ github.run_number }}
+          path: |
+            app/build/test-results/**/*.xml
+            app/build/reports/tests/**
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Download official Termux ARM64 bootstrap
         run: |
           set -euo pipefail
