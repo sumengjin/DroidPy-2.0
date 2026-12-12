@@ -2755,6 +2755,91 @@ class HttpxEgressAdapterTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "refusing direct connection"):
                 httpx.AsyncClient(trust_env=False)
 
+class AiohttpEgressAdapterTests(unittest.TestCase):
+    def test_aiohttp_request_routes_real_http_traffic_through_native_proxy(self):
+        import aiohttp
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        received = []
+
+        class ProxyHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                received.append(self.path)
+                body = b"routed-through-aiohttp-native-proxy"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        proxy = ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
+        thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        thread.start()
+        proxy_url = "http://127.0.0.1:%d" % proxy.server_port
+        try:
+            with mock.patch.object(
+                monitor, "_fetch_egress_proxy_url", return_value=proxy_url
+            ):
+                self.assertTrue(monitor._install_aiohttp())
+
+                async def fetch():
+                    async with aiohttp.ClientSession(trust_env=False) as session:
+                        async with session.get(
+                            "http://example.invalid/aiohttp-route", timeout=5
+                        ) as response:
+                            return response.status, await response.read()
+
+                status, body = asyncio.run(fetch())
+                self.assertEqual(status, 200)
+                self.assertEqual(body, b"routed-through-aiohttp-native-proxy")
+            self.assertEqual(received, ["http://example.invalid/aiohttp-route"])
+        finally:
+            proxy.shutdown()
+            proxy.server_close()
+            thread.join(timeout=2)
+
+    def test_aiohttp_socks_profile_fails_closed_without_supported_transport(self):
+        import aiohttp
+
+        with mock.patch.object(
+            monitor, "_fetch_egress_proxy_url", return_value="socks5h://127.0.0.1:1080"
+        ):
+            self.assertTrue(monitor._install_aiohttp())
+
+            async def fetch():
+                async with aiohttp.ClientSession(trust_env=False) as session:
+                    await session.get("http://example.invalid/should-not-go-direct")
+
+            with self.assertRaisesRegex(RuntimeError, "requires aiohttp-socks"):
+                asyncio.run(fetch())
+
+    def test_aiohttp_selected_proxy_rejects_custom_connector_bypass(self):
+        import aiohttp
+
+        class CustomConnector(aiohttp.TCPConnector):
+            pass
+
+        with mock.patch.object(
+            monitor, "_fetch_egress_proxy_url",
+            return_value="http://127.0.0.1:3128",
+        ):
+            self.assertTrue(monitor._install_aiohttp())
+
+            async def fetch():
+                connector = CustomConnector()
+                try:
+                    async with aiohttp.ClientSession(
+                        connector=connector, trust_env=False
+                    ) as session:
+                        await session.get("http://example.invalid/should-not-go-direct")
+                finally:
+                    await connector.close()
+
+            with self.assertRaisesRegex(RuntimeError, "custom connector"):
+                asyncio.run(fetch())
+
 
 
 if __name__ == "__main__":
