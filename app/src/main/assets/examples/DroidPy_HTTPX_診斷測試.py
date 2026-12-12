@@ -118,6 +118,36 @@ class HttpxApiCompatibilityTests(unittest.TestCase):
         self.assertNotIn("private_sid=private", seen[1][1])
         self.assertIn("script=keep", seen[1][1])
 
+    def test_05_real_async_redirect_rescopes_cookie_for_each_hop(self):
+        """使用真實 AsyncClient 重新導向流程確認 Cookie 不會跨路徑外洩。"""
+        seen = []
+
+        async def handler(request):
+            seen.append((str(request.url), request.headers.get("cookie", "")))
+            if request.url.path == "/private/start":
+                return httpx.Response(302, headers={"Location": "/public/data"})
+            return httpx.Response(200, text="ok")
+
+        async def run():
+            with mock.patch.object(monitor, "_browser_state", side_effect=_browser_state), \
+                 mock.patch.object(monitor, "_fetch_browser_cookie_header", side_effect=_cookie_for):
+                async with httpx.AsyncClient(
+                    transport=httpx.MockTransport(handler),
+                    follow_redirects=True,
+                ) as client:
+                    return await client.get(
+                        BASE + "/private/start",
+                        headers={"Cookie": "script=keep"},
+                    )
+
+        response = asyncio.run(run())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(seen), 2)
+        self.assertIn("private_sid=private", seen[0][1])
+        self.assertIn("public_sid=public", seen[1][1])
+        self.assertNotIn("private_sid=private", seen[1][1])
+        self.assertIn("script=keep", seen[1][1])
+
     def test_05_sync_challenge_handoff_retries_safe_get(self):
         """模擬人工接管獲准，確認 GET 能以新瀏覽器 Cookie 安全重試。"""
         seen = []
