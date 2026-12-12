@@ -28,8 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import org.droidpy.next.ui.interaction.WorkspaceBackHandler
 import kotlinx.coroutines.Dispatchers
@@ -81,7 +79,7 @@ private suspend fun runNativeProjectCommand(
                         val chunk = event.optString("data")
                         if (chunk.isNotEmpty()) {
                             collected.append(chunk)
-                            withContext(Dispatchers.Main) { onOutput(collected.toString()) }
+                            withContext(Dispatchers.Main) { onOutput(chunk) }
                         }
                     }
                     "done" -> {
@@ -125,11 +123,12 @@ fun NativeCodeProjectsScreen(
     endpoint: String,
     token: String,
     onClose: () -> Unit,
+    onTerminalOutput: (String) -> Unit,
+    onShowTerminal: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val repository = remember(projectsDirectory) { NativeCodeProjectRepository(projectsDirectory) }
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
     var refreshKey by remember { mutableIntStateOf(0) }
     var projects by remember { mutableStateOf<List<NativeCodeProject>>(emptyList()) }
     var selectedProjectName by remember { mutableStateOf<String?>(null) }
@@ -143,8 +142,7 @@ fun NativeCodeProjectsScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var newProjectName by remember { mutableStateOf("") }
     var newTemplateId by remember { mutableStateOf(NativeCodeProjectTemplates.all.first().id) }
-    var showOutputDialog by remember { mutableStateOf(false) }
-    var commandOutput by remember { mutableStateOf("") }
+    var hasCommandOutput by remember { mutableStateOf(false) }
 
     val selectedProject = projects.firstOrNull { it.name == selectedProjectName }
     val selectedTemplate = selectedProject?.let { NativeCodeProjectTemplates.find(it.templateId) }
@@ -215,20 +213,19 @@ fun NativeCodeProjectsScreen(
         busy = true
         stopRequested = false
         status = "$label 正在執行…"
-        commandOutput = ""
-        showOutputDialog = true
+        hasCommandOutput = true
+        onTerminalOutput("\nDroidPy 原生專案 " + project.name + "：" + label + "\n")
         scope.launch {
             try {
-                val result = runNativeProjectCommand(endpoint, token, scopedCommand) { commandOutput = it }
-                status = if (result.exitCode == 0) "$label 完成" else "$label 失敗（代碼 ${result.exitCode}）"
-                commandOutput = result.output + "\n\n$label 結束，代碼：${result.exitCode}"
+                val result = runNativeProjectCommand(endpoint, token, scopedCommand, onTerminalOutput)
+                status = if (result.exitCode == 0) label + " 完成" else label + " 失敗（代碼 " + result.exitCode + "）"
+                onTerminalOutput("\nDroidPy " + label + " 結束，代碼：" + result.exitCode + "\n")
             } catch (error: Exception) {
-                status = "$label 失敗"
-                commandOutput = (commandOutput + "\n\n" + (error.message ?: "未知錯誤")).trim()
+                status = label + " 失敗"
+                onTerminalOutput("\nDroidPy " + label + " 失敗：" + (error.message ?: "未知錯誤") + "\n")
             } finally {
                 busy = false
                 stopRequested = false
-                showOutputDialog = true
             }
         }
     }
@@ -349,6 +346,9 @@ fun NativeCodeProjectsScreen(
                     ) { Text("執行") }
                 }
                 status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (hasCommandOutput && !busy) {
+                    TextButton(onClick = onShowTerminal) { Text("查看終端輸出") }
+                }
             }
         }
     }
@@ -410,21 +410,4 @@ fun NativeCodeProjectsScreen(
         )
     }
 
-    if (showOutputDialog) {
-        AlertDialog(
-            onDismissRequest = { showOutputDialog = false },
-            title = { Text("原生專案執行結果") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(commandOutput.ifBlank { "沒有輸出" }, style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { clipboard.setText(AnnotatedString(commandOutput)) }) { Text("複製輸出") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showOutputDialog = false }) { Text("關閉") }
-            }
-        )
-    }
 }
