@@ -1840,15 +1840,25 @@ def _install_urllib3():
                     raise RuntimeError("DroidPy urllib3 SOCKS egress is not supported")
                 proxy_manager_type = getattr(urllib3, "ProxyManager", None)
                 if pool_mode:
-                    # A raw connection pool has no proxy-aware connection setup.
-                    # Only pools created by the selected ProxyManager may proceed.
+                    # Only urllib3's standard proxy-aware pools may proceed;
+                    # custom pool subclasses can override transport behavior.
+                    allowed_pool_types = tuple(
+                        pool for pool in (
+                            getattr(urllib3, "HTTPConnectionPool", None),
+                            getattr(urllib3, "HTTPSConnectionPool", None),
+                        ) if pool is not None
+                    )
+                    if type(owner) not in allowed_pool_types:
+                        raise RuntimeError(
+                            "DroidPy urllib3 custom connection pools are disabled while an egress proxy is active"
+                        )
                     pool_proxy = getattr(owner, "proxy", None)
                     configured_proxy = str(getattr(pool_proxy, "url", "") or "")
                     if not pool_proxy or configured_proxy != proxy_url:
                         raise RuntimeError(
                             "DroidPy urllib3 direct connection pools are disabled while an egress proxy is active"
                         )
-                elif proxy_manager_type and isinstance(owner, proxy_manager_type):
+                elif proxy_manager_type and type(owner) is proxy_manager_type:
                     configured_proxy = str(getattr(getattr(owner, "proxy", None), "url", "") or "")
                     if configured_proxy != proxy_url:
                         raise RuntimeError(
