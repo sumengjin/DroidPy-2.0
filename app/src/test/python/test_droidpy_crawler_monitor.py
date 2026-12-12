@@ -1082,7 +1082,12 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             def __init__(self):
                 self.calls = []
             def _send_single_request(self, request):
-                self.calls.append(request)
+                # Snapshot headers while the adapter temporarily applies the
+                # per-hop browser state; the original Request is restored after send.
+                self.calls.append(FakeRequest(
+                    request.method, request.url, headers=dict(request.headers),
+                    content=request.content, extensions=request.extensions,
+                ))
                 return FakeResponse(request)
             def send(self, request, **kwargs):
                 first = self._send_single_request(request)
@@ -1286,7 +1291,12 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             def __init__(self):
                 self.calls = []
             async def _send_single_request(self, request):
-                self.calls.append(request)
+                # Snapshot headers during transport; the monitor restores the
+                # caller's original Request headers immediately after the send.
+                self.calls.append(FakeRequest(
+                    request.method, request.url, headers=dict(request.headers),
+                    content=request.content, extensions=request.extensions,
+                ))
                 return FakeResponse(request)
             async def send(self, request, **kwargs):
                 await self._send_single_request(request)
