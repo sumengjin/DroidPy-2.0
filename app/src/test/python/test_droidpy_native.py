@@ -93,5 +93,50 @@ class NativeElfInspectionTests(unittest.TestCase):
                 run.assert_not_called()
 
 
+class AptPackageManifestTests(unittest.TestCase):
+    def test_records_package_files_and_removes_only_unshared_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            prefix = root / "prefix"
+            payload = root / "payload"
+            (prefix / "bin").mkdir(parents=True)
+            (payload / "bin").mkdir(parents=True)
+            (payload / "bin" / "owned-tool").write_text("owned")
+            (payload / "bin" / "shared-tool").write_text("shared")
+            (payload / "bin" / "owned-link").symlink_to("owned-tool")
+            info = prefix / "var/lib/dpkg/info"
+            info.mkdir(parents=True)
+            (info / "another-package.list").write_text("bin/shared-tool\\n")
+            completed = __import__("subprocess").CompletedProcess(
+                args=[], returncode=0, stdout="sample-package\\n", stderr=""
+            )
+            with mock.patch.object(droidpy_native.subprocess, "run", return_value=completed):
+                self.assertEqual(
+                    droidpy_native.record_apt_manifest(root / "sample.deb", payload, prefix), 0
+                )
+            self.assertEqual(droidpy_native.remove_apt_manifest("sample-package", prefix), 0)
+            self.assertFalse((prefix / "bin/owned-tool").exists())
+            self.assertFalse((prefix / "bin/owned-link").is_symlink())
+            self.assertEqual((prefix / "bin/shared-tool").read_text(), "shared")
+            self.assertFalse((info / "sample-package.list").exists())
+
+    def test_refuses_legacy_package_without_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            prefix = Path(directory)
+            (prefix / "bin").mkdir()
+            protected = prefix / "bin/unknown-owned-file"
+            protected.write_text("keep")
+            self.assertEqual(droidpy_native.remove_apt_manifest("legacy-package", prefix), 2)
+            self.assertTrue(protected.exists())
+
+    def test_refuses_manifest_path_traversal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            prefix = Path(directory)
+            info = prefix / "var/lib/dpkg/info"
+            info.mkdir(parents=True)
+            (info / "bad-package.list").write_text("../outside\\n")
+            self.assertEqual(droidpy_native.remove_apt_manifest("bad-package", prefix), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

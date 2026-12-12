@@ -12,11 +12,12 @@ import os
 import platform
 import shutil
 import struct
+import stat
 import subprocess
 import sys
 import sysconfig
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 EM_AARCH64 = 183
 EM_ARM = 40
@@ -215,6 +216,114 @@ def prepare(kind: str, dry_run: bool = False) -> int:
     return run_pkg("install", "-y", *packages).returncode
 
 
+
+def _valid_package_name(name: str) -> bool:
+    return bool(name) and all(char.isalnum() or char in "+.-" for char in name)
+
+
+def record_apt_manifest(deb_path: str | os.PathLike[str], payload_path: str | os.PathLike[str],
+                        prefix_path: str | os.PathLike[str] | None = None) -> int:
+    """Record files copied from one Termux .deb for safe future removal."""
+    prefix = Path(prefix_path) if prefix_path is not None else _prefix()
+    deb = Path(deb_path)
+    payload = Path(payload_path)
+    result = subprocess.run([str(prefix / "bin" / "dpkg-deb"), "-f", str(deb), "Package"],
+                            capture_output=True, text=True, check=False)
+    package = result.stdout.strip().splitlines()[0] if result.returncode == 0 and result.stdout.strip() else ""
+    if not _valid_package_name(package):
+        print("無法從 .deb 讀取有效的套件名稱；未建立檔案清單。", file=sys.stderr)
+        return 2
+    if not payload.is_dir():
+        print("套件解壓目錄不存在；未建立檔案清單。", file=sys.stderr)
+        return 2
+    info_dir = prefix / "var" / "lib" / "dpkg" / "info"
+    info_dir.mkdir(parents=True, exist_ok=True)
+    manifest = info_dir / (package + ".list")
+    temporary = info_dir / (package + ".list.droidpy-tmp")
+    entries: list[str] = []
+    for root, dirs, files in os.walk(payload, followlinks=False):
+        symlink_dirs = [name for name in dirs if (Path(root) / name).is_symlink()]
+        dirs[:] = [name for name in dirs if name not in symlink_dirs]
+        for name in files + symlink_dirs:
+            item = Path(root) / name
+            relative = item.relative_to(payload).as_posix()
+            if relative and not relative.startswith("/") and ".." not in PurePosixPath(relative).parts:
+                entries.append(relative)
+    try:
+        temporary.write_text("".join(entry + "\\n" for entry in sorted(set(entries))), encoding="utf-8")
+        temporary.replace(manifest)
+    except OSError as error:
+        temporary.unlink(missing_ok=True)
+        print(f"無法保存套件檔案清單：{error}", file=sys.stderr)
+        return 2
+    print(f"已記錄 {package} 的 {len(set(entries))} 個檔案／連結。")
+    return 0
+
+
+def remove_apt_manifest(package: str, prefix_path: str | os.PathLike[str] | None = None) -> int:
+    """Remove only package-owned files; retain paths listed by another package."""
+    if not _valid_package_name(package):
+        print("套件名稱格式不合法；拒絕移除。", file=sys.stderr)
+        return 2
+    prefix = (Path(prefix_path) if prefix_path is not None else _prefix()).resolve()
+    info_dir = prefix / "var" / "lib" / "dpkg" / "info"
+    manifest = info_dir / (package + ".list")
+    if not manifest.is_file():
+        print(f"{package} 沒有 DroidPy 檔案清單（舊版安裝）；為避免誤刪共用檔案，暫不移除。", file=sys.stderr)
+        return 2
+    try:
+        owned = manifest.read_text(encoding="utf-8").splitlines()
+    except OSError as error:
+        print(f"無法讀取套件檔案清單：{error}", file=sys.stderr)
+        return 2
+    shared: set[str] = set()
+    for other in info_dir.glob("*.list"):
+        if other == manifest or not other.is_file():
+            continue
+        try:
+            shared.update(other.read_text(encoding="utf-8").splitlines())
+        except OSError:
+            print(f"無法檢查共用檔案清單 {other.name}；停止移除以保護相依套件。", file=sys.stderr)
+            return 2
+    removed_bytes = 0
+    removed_files = 0
+    for relative in owned:
+        if not relative or relative in shared:
+            continue
+        rel_path = PurePosixPath(relative)
+        if rel_path.is_absolute() or ".." in rel_path.parts or "." in rel_path.parts:
+            print(f"檔案清單含不安全路徑：{relative}；停止移除。", file=sys.stderr)
+            return 2
+        target = prefix.joinpath(*rel_path.parts)
+        try:
+            if not target.parent.resolve().is_relative_to(prefix):
+                print(f"檔案路徑超出套件環境：{relative}；停止移除。", file=sys.stderr)
+                return 2
+            metadata = target.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            print(f"無法檢查 {relative}：{error}", file=sys.stderr)
+            return 2
+        if not (stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode)):
+            continue
+        try:
+            target.unlink()
+            removed_bytes += metadata.st_size
+            removed_files += 1
+        except OSError as error:
+            print(f"無法移除 {relative}：{error}", file=sys.stderr)
+            return 1
+    try:
+        manifest.unlink()
+    except OSError as error:
+        print(f"檔案已清理，但無法移除套件清單：{error}", file=sys.stderr)
+        return 1
+    print(f"已移除 {package}：{removed_files} 個檔案／連結，約 {removed_bytes} bytes；共用檔案已保留。")
+    return 0
+
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="droidpy-native")
     sub = parser.add_subparsers(dest="action", required=True)
@@ -222,6 +331,11 @@ def main(argv: list[str] | None = None) -> int:
     prep = sub.add_parser("prepare", help="自動安裝原生編譯工具")
     prep.add_argument("kind", choices=tuple(TOOLCHAINS))
     prep.add_argument("--dry-run", action="store_true")
+    record = sub.add_parser("apt-record-files", help="記錄 APT 套件安裝檔案")
+    record.add_argument("deb")
+    record.add_argument("payload")
+    remove = sub.add_parser("apt-remove-files", help="安全移除 APT 套件所屬檔案")
+    remove.add_argument("package")
     inspect = sub.add_parser("inspect", help="靜態檢查 .so 的 ELF／ABI／動態相依")
     inspect.add_argument("path")
     inspect.add_argument("--python-extension", action="store_true", help="另外驗證目前 Python 的擴充模組檔名 ABI 後綴")
@@ -230,6 +344,10 @@ def main(argv: list[str] | None = None) -> int:
         return doctor()
     if args.action == "prepare":
         return prepare(args.kind, args.dry_run)
+    if args.action == "apt-record-files":
+        return record_apt_manifest(args.deb, args.payload)
+    if args.action == "apt-remove-files":
+        return remove_apt_manifest(args.package)
     try:
         info, warnings = inspect_library(args.path, python_extension=args.python_extension)
     except (OSError, ValueError) as error:
