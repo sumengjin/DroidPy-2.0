@@ -1836,6 +1836,8 @@ def _install_urllib3():
                 return original(owner, method, url, *args, **kwargs)
             proxy_url = _fetch_egress_proxy_url()
             if proxy_url:
+                if proxy_url.startswith("socks5h://"):
+                    raise RuntimeError("DroidPy urllib3 SOCKS egress is not supported")
                 proxy_manager_type = getattr(urllib3, "ProxyManager", None)
                 if pool_mode:
                     # A raw connection pool has no proxy-aware connection setup.
