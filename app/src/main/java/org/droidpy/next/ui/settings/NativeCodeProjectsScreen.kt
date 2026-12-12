@@ -98,6 +98,27 @@ private suspend fun runNativeProjectCommand(
     }
 }
 
+private suspend fun requestNativeProjectStop(endpoint: String, token: String) = withContext(Dispatchers.IO) {
+    val connection = (URL(endpoint.trimEnd('/') + "/stop").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 10000
+        readTimeout = 15000
+        setRequestProperty("X-DroidPy-Token", token)
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        doOutput = true
+    }
+    try {
+        connection.outputStream.use { it.write("{}".toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)
+            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) error("停止要求失敗（HTTP " + code + "）：" + raw)
+        raw
+    } finally {
+        connection.disconnect()
+    }
+}
+
 @Composable
 fun NativeCodeProjectsScreen(
     projectsDirectory: File,
@@ -117,6 +138,7 @@ fun NativeCodeProjectsScreen(
     var editorContent by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
+    var stopRequested by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var newProjectName by remember { mutableStateOf("") }
@@ -127,10 +149,29 @@ fun NativeCodeProjectsScreen(
     val selectedProject = projects.firstOrNull { it.name == selectedProjectName }
     val selectedTemplate = selectedProject?.let { NativeCodeProjectTemplates.find(it.templateId) }
 
+    fun requestStop() {
+        if (!busy || stopRequested) return
+        stopRequested = true
+        status = "正在送出停止要求…"
+        scope.launch {
+            try {
+                requestNativeProjectStop(endpoint, token)
+                status = "已送出停止要求，等待程序結束…"
+            } catch (error: Exception) {
+                stopRequested = false
+                status = "停止失敗：" + (error.message ?: "未知錯誤")
+            }
+        }
+    }
+
     WorkspaceBackHandler(enabled = selectedProjectName != null) {
-        selectedProjectName = null
-        selectedFile = null
-        status = null
+        if (busy) {
+            requestStop()
+        } else {
+            selectedProjectName = null
+            selectedFile = null
+            status = null
+        }
     }
 
     LaunchedEffect(refreshKey) {
@@ -172,6 +213,7 @@ fun NativeCodeProjectsScreen(
         val quotedDirectory = project.directory.absolutePath.replace("'", "'\\''")
         val scopedCommand = "cd '$quotedDirectory' && $command"
         busy = true
+        stopRequested = false
         status = "$label 正在執行…"
         commandOutput = ""
         showOutputDialog = true
@@ -185,6 +227,7 @@ fun NativeCodeProjectsScreen(
                 commandOutput = (commandOutput + "\n\n" + (error.message ?: "未知錯誤")).trim()
             } finally {
                 busy = false
+                stopRequested = false
                 showOutputDialog = true
             }
         }
@@ -200,7 +243,8 @@ fun NativeCodeProjectsScreen(
                             selectedFile = null
                             status = null
                         } else onClose()
-                    }
+                    },
+                    enabled = !busy
                 ) { Text(if (selectedProjectName != null) "返回" else "關閉") }
                 Column(Modifier.weight(1f)) {
                     Text(if (selectedProject == null) "C++／Rust 原生專案" else selectedProject.name, style = MaterialTheme.typography.titleLarge)
@@ -260,6 +304,9 @@ fun NativeCodeProjectsScreen(
                     )
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (busy) {
+                        TextButton(onClick = ::requestStop, enabled = !stopRequested) { Text(if (stopRequested) "正在停止…" else "停止") }
+                    }
                     TextButton(
                         onClick = {
                             val projectName = selectedProject.name
