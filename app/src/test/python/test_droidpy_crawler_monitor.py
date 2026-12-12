@@ -2513,5 +2513,162 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
                     pass
 
 
+class RequestsEgressAdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.old = (
+            monitor._BRIDGE, monitor._TOKEN,
+            monitor._EGRESS_CONFIG_LOADED, monitor._EGRESS_PROXY_URL,
+            monitor._EGRESS_CONFIG_FAILED,
+            getattr(monitor._LOCAL, "inside", False),
+        )
+        monitor._BRIDGE = "http://127.0.0.1:8767"
+        monitor._TOKEN = "test-bridge-token"
+        monitor._EGRESS_CONFIG_LOADED = False
+        monitor._EGRESS_PROXY_URL = None
+        monitor._EGRESS_CONFIG_FAILED = False
+        monitor._LOCAL.inside = False
+
+    def tearDown(self):
+        (
+            monitor._BRIDGE, monitor._TOKEN,
+            monitor._EGRESS_CONFIG_LOADED, monitor._EGRESS_PROXY_URL,
+            monitor._EGRESS_CONFIG_FAILED, inside,
+        ) = self.old
+        monitor._LOCAL.inside = inside
+
+    def test_native_proxy_credentials_are_url_encoded_and_never_logged(self):
+        import json
+
+        config = {
+            "ok": True, "active": True, "type": "HTTP_CONNECT",
+            "host": "127.0.0.1", "port": 3128,
+            "credentials": {"username": "user@name", "password": "p:/?word"},
+        }
+        captured = {}
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(config).encode("utf-8")
+
+        def fake_urlopen(request, timeout):
+            captured["url"] = request.full_url
+            captured["method"] = request.get_method()
+            captured["token"] = request.get_header("X-droidpy-token")
+            captured["body"] = request.data
+            captured["timeout"] = timeout
+            return FakeResponse()
+
+        with mock.patch.object(monitor.urllib.request, "urlopen", side_effect=fake_urlopen):
+            proxy_url = monitor._fetch_egress_proxy_url()
+
+        self.assertEqual(
+            proxy_url,
+            "http://user%40name:p%3A%2F%3Fword@127.0.0.1:3128",
+        )
+        self.assertEqual(captured, {
+            "url": "http://127.0.0.1:8767/network/egress/config",
+            "method": "POST",
+            "token": "test-bridge-token",
+            "body": b"{}",
+            "timeout": 3,
+        })
+        self.assertFalse(monitor._LOCAL.inside)
+        self.assertNotIn("user@name", repr(captured))
+        self.assertNotIn("p:/?word", repr(captured))
+
+    def test_selected_but_unavailable_proxy_fails_closed_and_is_not_retried_as_direct(self):
+        with mock.patch.object(
+            monitor.urllib.request, "urlopen", side_effect=OSError("bridge offline")
+        ) as opened:
+            with self.assertRaisesRegex(RuntimeError, "refusing direct connection"):
+                monitor._fetch_egress_proxy_url()
+            with self.assertRaisesRegex(RuntimeError, "refusing direct connection"):
+                monitor._fetch_egress_proxy_url()
+        opened.assert_called_once()
+        self.assertTrue(monitor._EGRESS_CONFIG_FAILED)
+
+    def test_system_route_profile_does_not_force_a_proxy(self):
+        import json
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self):
+                return json.dumps({
+                    "ok": True, "active": False, "type": "SYSTEM_ROUTE"
+                }).encode("utf-8")
+
+        with mock.patch.object(
+            monitor.urllib.request, "urlopen", return_value=FakeResponse()
+        ):
+            self.assertIsNone(monitor._fetch_egress_proxy_url())
+        self.assertTrue(monitor._EGRESS_CONFIG_LOADED)
+        self.assertFalse(monitor._EGRESS_CONFIG_FAILED)
+
+    def test_requests_real_transport_uses_selected_local_proxy(self):
+        import requests
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        received = []
+
+        class ProxyHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                received.append(self.path)
+                body = b"routed-through-droidpy-proxy"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        proxy = ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
+        thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        thread.start()
+        original_adapter_send = requests.adapters.HTTPAdapter.send
+        original_session_send = requests.sessions.Session.send
+        original_bridge, original_token = monitor._BRIDGE, monitor._TOKEN
+        original_installed = monitor._INSTALLED
+        original_browser_state = monitor._browser_state
+        original_cookie_lookup = monitor._fetch_browser_cookie_header
+        try:
+            monitor._BRIDGE = ""
+            monitor._TOKEN = ""
+            monitor._browser_state = lambda host: None
+            monitor._fetch_browser_cookie_header = lambda *args, **kwargs: ""
+            proxy_url = "http://127.0.0.1:%d" % proxy.server_port
+            with mock.patch.object(
+                monitor, "_fetch_egress_proxy_url", return_value=proxy_url
+            ):
+                self.assertTrue(monitor._install_requests())
+                with requests.Session() as session:
+                    session.trust_env = False
+                    response_obj = session.get(
+                        "http://example.invalid/private/data",
+                        timeout=5,
+                    )
+                self.assertEqual(response_obj.status_code, 200)
+                self.assertEqual(response_obj.content, b"routed-through-droidpy-proxy")
+            self.assertEqual(received, ["http://example.invalid/private/data"])
+        finally:
+            proxy.shutdown()
+            proxy.server_close()
+            thread.join(timeout=2)
+            requests.adapters.HTTPAdapter.send = original_adapter_send
+            requests.sessions.Session.send = original_session_send
+            monitor._BRIDGE, monitor._TOKEN = original_bridge, original_token
+            monitor._INSTALLED = original_installed
+            monitor._browser_state = original_browser_state
+            monitor._fetch_browser_cookie_header = original_cookie_lookup
+            for name in ("urllib3_skip", "requests_cookie_context"):
+                try:
+                    delattr(monitor._LOCAL, name)
+                except AttributeError:
+                    pass
+
+
+
 if __name__ == "__main__":
     unittest.main()
