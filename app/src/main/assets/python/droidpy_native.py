@@ -198,17 +198,21 @@ def doctor() -> int:
 def prepare(kind: str, dry_run: bool = False) -> int:
     packages = TOOLCHAINS[kind]
     command = ["pkg", "install", "-y", *packages]
-    if shutil.which("pkg") is None:
+    pkg_path = shutil.which("pkg")
+    if pkg_path is None:
         print("找不到 Termux pkg；請先完成 DroidPy Python／Termux 環境初始化。", file=sys.stderr)
         return 2
     print("準備 Android 原生建置工具：" + "、".join(packages))
     if dry_run:
-        print("執行命令：" + " ".join(command))
+        print("執行命令：pkg update -y && " + " ".join(command))
         return 0
-    update = subprocess.run(["pkg", "update", "-y"], check=False)
+    # DroidPy routes app-private shell launchers through Android system sh.
+    def run_pkg(*arguments: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["/system/bin/sh", pkg_path, *arguments], check=False)
+    update = run_pkg("update", "-y")
     if update.returncode != 0:
         return update.returncode
-    return subprocess.run(command, check=False).returncode
+    return run_pkg("install", "-y", *packages).returncode
 
 
 def main(argv: list[str] | None = None) -> int:
