@@ -2581,6 +2581,7 @@ def clipboard_set(text):
                 "/crawler/session/revision",
                 "/crawler/session/cookies",
                 "/crawler/diagnostic",
+                "/network/egress/config",
                 "/initialize-python",
                 "/install-stream",
                 "/shell-stream",
@@ -2605,7 +2606,7 @@ def clipboard_set(text):
             }
 
             val suppliedToken = headers["x-droidpy-token"]
-            val crawlerMonitorAuthorized = path in setOf("/crawler/intervention", "/crawler/diagnostic", "/crawler/session/load", "/crawler/session/revision", "/crawler/session/cookies") &&
+            val crawlerMonitorAuthorized = path in setOf("/crawler/intervention", "/crawler/diagnostic", "/crawler/session/load", "/crawler/session/revision", "/crawler/session/cookies", "/network/egress/config") &&
                 suppliedToken != null && constantTimeTokenEquals(suppliedToken, activeCrawlerInterventionToken)
             if (!constantTimeTokenEquals(suppliedToken, token) && !crawlerMonitorAuthorized) {
                 writeJson(out, 401, JSONObject().put("error", "Invalid token"))
@@ -2642,6 +2643,59 @@ def clipboard_set(text):
             }
 
             when {
+                method == "POST" && path == "/network/egress/config" -> {
+                    // This token-protected loopback endpoint is the only bridge path that
+                    // may return decrypted proxy credentials. Never log or persist its response.
+                    val selectedId = org.droidpy.next.network.EgressProfileStore.selectedId(appContext)
+                    if (selectedId == null) {
+                        writeJson(out, 200, JSONObject()
+                            .put("ok", true)
+                            .put("active", false)
+                            .put("type", "SYSTEM_ROUTE"))
+                    } else {
+                        val profile = org.droidpy.next.network.EgressProfileStore.list(appContext)
+                            .firstOrNull { it.id == selectedId }
+                        if (profile == null || !profile.enabled) {
+                            writeJson(out, 409, JSONObject()
+                                .put("ok", false)
+                                .put("error", "Selected egress profile is unavailable"))
+                        } else {
+                            val config = JSONObject()
+                                .put("ok", true)
+                                .put("active", true)
+                                .put("profileId", profile.id)
+                                .put("displayName", profile.displayName)
+                                .put("type", profile.type.name)
+                                .put("failurePolicy", profile.failurePolicy.name)
+                            profile.requiredEntry?.let { config.put("requiredEntry", it.name) }
+
+                            if (profile.type == org.droidpy.next.network.EgressType.SYSTEM_ROUTE) {
+                                writeJson(out, 200, config)
+                            } else {
+                                config.put("host", profile.host)
+                                    .put("port", profile.port)
+                                val credentialRef = profile.credentialRef?.takeIf { it.isNotBlank() }
+                                if (credentialRef != null) {
+                                    val credentials = org.droidpy.next.network.EgressCredentialStore
+                                        .load(appContext, credentialRef)
+                                    if (credentials == null) {
+                                        writeJson(out, 409, JSONObject()
+                                            .put("ok", false)
+                                            .put("error", "Selected proxy credentials are unavailable"))
+                                    } else {
+                                        config.put("credentials", JSONObject()
+                                            .put("username", credentials.username)
+                                            .put("password", credentials.password))
+                                        writeJson(out, 200, config)
+                                    }
+                                } else {
+                                    writeJson(out, 200, config)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 method == "POST" && path == "/crawler/session/revision" -> {
                     val host = bodyJson.optString("host", "").trim().lowercase()
                     if (host.isBlank() || !host.matches(Regex("[a-z0-9.-]{1,253}"))) {
