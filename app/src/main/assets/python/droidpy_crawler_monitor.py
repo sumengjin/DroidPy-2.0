@@ -1538,6 +1538,56 @@ def _install_aiohttp():
 
 
 
+def _apply_scrapy_twisted_egress(request, proxy_url):
+    """Apply the selected HTTP proxy to Scrapy's default Twisted HTTP/1.1 path.
+
+    Twisted's Scrapy agent supports HTTP proxies, including CONNECT for HTTPS
+    destinations. HTTPS-proxy and SOCKS transports are not supported here and
+    must fail closed rather than falling back to a direct connection.
+    """
+    import base64
+    from urllib.parse import unquote, urlsplit
+
+    try:
+        parsed = urlsplit(str(proxy_url or ""))
+        if parsed.scheme.lower() != "http":
+            raise ValueError("unsupported proxy scheme")
+        host = parsed.hostname
+        port = parsed.port
+        if (not host or not port or parsed.path not in ("", "/")
+                or parsed.query or parsed.fragment):
+            raise ValueError("invalid proxy endpoint")
+    except Exception as error:
+        raise RuntimeError(
+            "DroidPy Scrapy Twisted egress requires a valid HTTP proxy; refusing direct connection"
+        ) from error
+
+    if request.meta.get("proxy"):
+        raise RuntimeError(
+            "DroidPy Scrapy custom proxy overrides are disabled while a native egress proxy is active"
+        )
+    headers = request.headers.copy()
+    if headers.get(b"Proxy-Authorization"):
+        raise RuntimeError(
+            "DroidPy Scrapy custom proxy authentication is disabled while a native egress proxy is active"
+        )
+
+    if ":" in host and not host.startswith("["):
+        host = "[" + host + "]"
+    proxy_endpoint = "http://%s:%d" % (host, port)
+    if parsed.username is not None or parsed.password is not None:
+        username = unquote(parsed.username or "")
+        password = unquote(parsed.password or "")
+        token = base64.b64encode(
+            (username + ":" + password).encode("utf-8")
+        )
+        headers[b"Proxy-Authorization"] = b"Basic " + token
+
+    prepared = request.replace(meta=dict(request.meta), headers=headers)
+    prepared.meta["proxy"] = proxy_endpoint
+    return prepared
+
+
 def _install_scrapy_twisted():
     """Monitor Scrapy's default Twisted HTTP/1.1 downloader without script changes."""
     try:
@@ -1665,7 +1715,19 @@ def _install_scrapy_twisted():
 
         def prepare_after_pause():
             _PAUSE_EVENT.wait()
-            return prepare_request(request)
+            # Resolve native credentials off the Twisted reactor thread. The
+            # request is then pinned to this proxy for its full transport path.
+            proxy_url = _fetch_egress_proxy_url()
+            prepared_request = prepare_request(request)
+            if proxy_url:
+                if type(agent) is not _ScrapyAgent:
+                    raise RuntimeError(
+                        "DroidPy Scrapy custom agents are disabled while a native egress proxy is active"
+                    )
+                prepared_request = _apply_scrapy_twisted_egress(
+                    prepared_request, proxy_url
+                )
+            return prepared_request
 
         prepared = deferToThread(prepare_after_pause)
 
