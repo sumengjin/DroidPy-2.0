@@ -1562,28 +1562,43 @@ def _apply_scrapy_twisted_egress(request, proxy_url):
             "DroidPy Scrapy Twisted egress requires a valid HTTP proxy; refusing direct connection"
         ) from error
 
-    if request.meta.get("proxy"):
-        raise RuntimeError(
-            "DroidPy Scrapy custom proxy overrides are disabled while a native egress proxy is active"
-        )
-    headers = request.headers.copy()
-    if headers.get(b"Proxy-Authorization"):
-        raise RuntimeError(
-            "DroidPy Scrapy custom proxy authentication is disabled while a native egress proxy is active"
-        )
-
     if ":" in host and not host.startswith("["):
         host = "[" + host + "]"
     proxy_endpoint = "http://%s:%d" % (host, port)
+    expected_auth = None
     if parsed.username is not None or parsed.password is not None:
         username = unquote(parsed.username or "")
         password = unquote(parsed.password or "")
         token = base64.b64encode(
             (username + ":" + password).encode("utf-8")
         )
-        headers[b"Proxy-Authorization"] = b"Basic " + token
+        expected_auth = b"Basic " + token
 
-    prepared = request.replace(meta=dict(request.meta), headers=headers)
+    meta = dict(request.meta)
+    existing_native_proxy = meta.get("_droidpy_native_egress_proxy")
+    existing_proxy = meta.get("proxy")
+    if existing_proxy and not (
+        existing_native_proxy == proxy_endpoint and existing_proxy == proxy_endpoint
+    ):
+        raise RuntimeError(
+            "DroidPy Scrapy custom proxy overrides are disabled while a native egress proxy is active"
+        )
+
+    headers = request.headers.copy()
+    existing_auth = headers.get(b"Proxy-Authorization")
+    if existing_auth and not (
+        existing_native_proxy == proxy_endpoint and existing_auth == expected_auth
+    ):
+        raise RuntimeError(
+            "DroidPy Scrapy custom proxy authentication is disabled while a native egress proxy is active"
+        )
+    if expected_auth:
+        headers[b"Proxy-Authorization"] = expected_auth
+
+    # RedirectMiddleware copies request.meta and headers to each hop. Mark the
+    # injected values so subsequent hops can safely re-apply the same profile.
+    meta["_droidpy_native_egress_proxy"] = proxy_endpoint
+    prepared = request.replace(meta=meta, headers=headers)
     prepared.meta["proxy"] = proxy_endpoint
     return prepared
 
