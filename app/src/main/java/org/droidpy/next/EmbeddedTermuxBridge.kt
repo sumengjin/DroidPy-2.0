@@ -850,7 +850,7 @@ class EmbeddedTermuxBridge(
             "        continue",
             "      fi",
             "    fi",
-            "    if ! python \"\${d}HOME/.droidpy_lib/droidpy_native.py\" apt-record-files \"\${d}deb\" \"\${d}PAYLOAD\"; then",
+            "    if ! python \"${d}HOME/.droidpy_lib/droidpy_native.py\" apt-record-files \"${d}deb\" \"${d}PAYLOAD\"; then",
             "      echo \"DroidPy pkg 錯誤: 無法記錄套件檔案清單；套件尚未標記完成。\" >&2",
             "      INSTALL_FAILURE=1",
             "      continue",
