@@ -129,7 +129,9 @@ class PythonRuntimeSlotRegistry(private val filesRoot: File) {
             "Only the pinned official python.org Android distribution may enter these slots"
         }
         require(abi == ANDROID_ABI) { "Python runtime must target Android arm64-v8a" }
-        require(androidApi >= MIN_ANDROID_API) { "Python runtime requires Android API $MIN_ANDROID_API or newer" }
+        // This records the API level exposed by the official CPython runtime itself (API 24),
+        // not Frostwork's separate minimum wheel build target (API 29).
+        require(androidApi >= MIN_RUNTIME_ANDROID_API) { "Python runtime requires Android API $MIN_RUNTIME_ANDROID_API or newer" }
         require(soabi.isNotBlank()) { "Runtime SOABI must be probed from the installed interpreter" }
         require(Regex("^[a-fA-F0-9]{64}$").matches(archiveSha256)) {
             "Runtime archive SHA-256 must be a 64-character hexadecimal digest"
@@ -216,7 +218,7 @@ class PythonRuntimeSlotRegistry(private val filesRoot: File) {
         )
         require(runtime.distribution == OFFICIAL_ANDROID_DISTRIBUTION)
         require(runtime.abi == ANDROID_ABI)
-        require(runtime.androidApi >= MIN_ANDROID_API)
+        require(runtime.androidApi >= MIN_RUNTIME_ANDROID_API)
         require(Regex("^[a-fA-F0-9]{64}$").matches(runtime.archiveSha256))
         require(runtime.soabi.isNotBlank())
         return runtime
@@ -270,7 +272,7 @@ class PythonRuntimeSlotRegistry(private val filesRoot: File) {
     companion object {
         const val OFFICIAL_ANDROID_DISTRIBUTION = "official-python.org-android-embeddable"
         const val ANDROID_ABI = "arm64-v8a"
-        const val MIN_ANDROID_API = 29
+        const val MIN_RUNTIME_ANDROID_API = 24
         private const val SCHEMA_VERSION = 1
     }
 }
