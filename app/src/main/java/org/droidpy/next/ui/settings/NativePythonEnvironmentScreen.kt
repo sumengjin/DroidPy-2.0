@@ -80,9 +80,9 @@ fun NativePythonEnvironmentScreen(
 
     Surface(modifier.fillMaxSize(), color = settingsContainerColor()) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(if (zh) "Python 環境管理" else "Python environment", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(if (zh) "Termux Python 狀態" else "Termux Python status", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                if (zh) "管理 DroidPy 內嵌 Termux Python 執行環境，查看原生 Python 橋接與執行狀態。"
+                if (zh) "查看舊版內嵌 Termux Python 的執行狀態；官方 CPython 版本請從「官方 Python 安裝」管理。"
                 else "Manage DroidPy's embedded Termux Python runtime and view its native bridge status.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

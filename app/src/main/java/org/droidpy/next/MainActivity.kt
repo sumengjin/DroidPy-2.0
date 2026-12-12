@@ -111,7 +111,7 @@ import org.droidpy.next.ui.settings.NativeSettingsHub
 import org.droidpy.next.ui.settings.NativeWorkspaceFilesScreen
 import org.droidpy.next.ui.settings.NativePackageManagerScreen
 import org.droidpy.next.ui.settings.NativePythonEnvironmentScreen
-import org.droidpy.next.ui.settings.NativeCodeProjectsScreen
+import org.droidpy.next.ui.settings.NativeOfficialPythonRuntimeScreen
 import org.droidpy.next.ui.settings.NativeStorageManagerScreen
 import org.droidpy.next.ui.settings.performNativeStorageCleanup
 import org.droidpy.next.ui.settings.storageRequest
@@ -2016,17 +2016,9 @@ private fun WorkspaceFoundation(
                 onClose = { settingsTool = null },
                 modifier = Modifier.fillMaxSize()
             )
-            "nativeProjects" -> NativeCodeProjectsScreen(
-                projectsDirectory = File(appContext.filesDir, "native-projects"),
-                endpoint = termuxRuntimeManager.endpoint,
-                token = termuxRuntimeManager.token,
+            "officialPython" -> NativeOfficialPythonRuntimeScreen(
+                filesRoot = appContext.filesDir,
                 onClose = { settingsTool = null },
-                onTerminalOutput = { chunk -> terminal = (terminal + chunk).takeLast(120000) },
-                onShowTerminal = {
-                    settingsTool = null
-                    showSettings = false
-                    showEditor = false
-                },
                 modifier = Modifier.fillMaxSize()
             )
             "about" -> NativeAboutScreen(
@@ -2144,7 +2136,7 @@ private fun WorkspaceFoundation(
             onEditorSymbolBarChange = { editorSymbolBar = it; editorPreferences.edit().putBoolean("symbol_bar", it).apply() },
             onOpenPackageManager = { settingsTool = "packages" },
             onOpenPythonEnvironment = { settingsTool = "python" },
-            onOpenNativeProjects = { settingsTool = "nativeProjects" },
+            onOpenOfficialPythonRuntime = { settingsTool = "officialPython" },
             storageCleanupBusy = storageCleanupBusy,
             storageCleanupMessage = storageCleanupMessage,
             onCleanupStorage = {
