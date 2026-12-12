@@ -2021,6 +2021,12 @@ private fun WorkspaceFoundation(
                 endpoint = termuxRuntimeManager.endpoint,
                 token = termuxRuntimeManager.token,
                 onClose = { settingsTool = null },
+                onTerminalOutput = { chunk -> terminal = (terminal + chunk).takeLast(120000) },
+                onShowTerminal = {
+                    settingsTool = null
+                    showSettings = false
+                    showEditor = false
+                },
                 modifier = Modifier.fillMaxSize()
             )
             "about" -> NativeAboutScreen(
