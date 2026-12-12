@@ -2316,26 +2316,24 @@ def clipboard_set(text):
             } catch (_: Exception) { }
         }
 
-        // Routine post-install cleanup is limited to disposable staging/download files.
-        // Reusable compiler and wheel caches are retained to avoid repeated heavy I/O.
-        removeTree(File(appContext.filesDir, "usr_tmp"))
-        removeTree(File(usrDir, "tmp_pkg_stage"))
+        // Routine post-operation cleanup is deliberately narrow: only pip-owned
+        // temporary work directories are eligible after the package command exits.
+        // Keep APT .deb downloads and extraction staging so interrupted/failed installs
+        // retain their retry material. Unknown usr/tmp and bootstrap temp contents are
+        // not caches and must not be recursively deleted by a generic cleanup pass.
         homeTmp.listFiles()?.forEach { f ->
             if (f.name.startsWith("pip-") || f.name.startsWith("pip_build_") || f.name == "pip-cache") {
                 removeTree(f)
             }
         }
-        File(usrDir, "var/cache/apt/archives").listFiles()?.forEach { f ->
-            if ((f.isFile && f.extension.equals("deb", true)) || (f.isDirectory && f.name == "partial")) {
-                removeTree(f)
-            }
-        }
-        File(usrDir, "tmp").listFiles()?.forEach { f ->
-            if (f.name != "cacert.pem" && f.name != "droidpy-cacert.pem") removeTree(f)
-        }
 
         // Broad cache purge is opt-in through the Storage cleanup action.
         if (clearAptLists) {
+            File(usrDir, "var/cache/apt/archives").listFiles()?.forEach { f ->
+                if ((f.isFile && f.extension.equals("deb", true)) || (f.isDirectory && f.name == "partial")) {
+                    removeTree(f)
+                }
+            }
             removeTree(File(usrDir, "var/cache/pip"))
             listOf(
                 "pip", "uv", "poetry", "pip-tools", "wheels", "pip-wheel-cache",
