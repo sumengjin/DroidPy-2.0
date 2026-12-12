@@ -2590,6 +2590,88 @@ class UrllibEgressAdapterTests(unittest.TestCase):
                 opener.open("http://example.invalid/no-bypass", timeout=1)
 
 
+class Urllib3EgressAdapterTests(unittest.TestCase):
+    def test_pool_manager_routes_real_http_request_through_native_proxy(self):
+        import urllib3
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        received = []
+
+        class ProxyHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                received.append(self.path)
+                body = b"routed-through-urllib3-native-proxy"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        proxy = ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
+        thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        thread.start()
+        manager = urllib3.PoolManager()
+        original_manager_urlopen = urllib3.PoolManager.urlopen
+        original_pool_urlopen = urllib3.HTTPConnectionPool.urlopen
+        original_fetch = monitor._fetch_egress_proxy_url
+        try:
+            proxy_url = "http://127.0.0.1:%d" % proxy.server_port
+            monitor._LOCAL.urllib3_skip = False
+            with mock.patch.object(
+                monitor, "_fetch_egress_proxy_url", return_value=proxy_url
+            ):
+                self.assertTrue(monitor._install_urllib3())
+                response = manager.request(
+                    "GET", "http://example.invalid/urllib3-route", retries=False
+                )
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.data, b"routed-through-urllib3-native-proxy")
+            self.assertEqual(received, ["http://example.invalid/urllib3-route"])
+        finally:
+            manager.clear()
+            proxy.shutdown()
+            proxy.server_close()
+            thread.join(timeout=2)
+            urllib3.PoolManager.urlopen = original_manager_urlopen
+            urllib3.HTTPConnectionPool.urlopen = original_pool_urlopen
+            monitor._fetch_egress_proxy_url = original_fetch
+            try:
+                delattr(manager, "_droidpy_proxy_manager")
+            except AttributeError:
+                pass
+            try:
+                delattr(monitor._LOCAL, "urllib3_cookie_context")
+            except AttributeError:
+                pass
+
+    def test_direct_connection_pool_fails_closed_when_proxy_is_active(self):
+        import urllib3
+
+        pool = urllib3.HTTPConnectionPool("example.invalid", port=80)
+        original_manager_urlopen = urllib3.PoolManager.urlopen
+        original_pool_urlopen = urllib3.HTTPConnectionPool.urlopen
+        original_fetch = monitor._fetch_egress_proxy_url
+        try:
+            with mock.patch.object(
+                monitor, "_fetch_egress_proxy_url",
+                return_value="http://127.0.0.1:3128",
+            ):
+                self.assertTrue(monitor._install_urllib3())
+                with self.assertRaisesRegex(RuntimeError, "direct connection pools"):
+                    pool.urlopen("GET", "/must-not-bypass", retries=False)
+        finally:
+            pool.close()
+            urllib3.PoolManager.urlopen = original_manager_urlopen
+            urllib3.HTTPConnectionPool.urlopen = original_pool_urlopen
+            monitor._fetch_egress_proxy_url = original_fetch
+            try:
+                delattr(monitor._LOCAL, "urllib3_cookie_context")
+            except AttributeError:
+                pass
+
+
 class RequestsEgressAdapterTests(unittest.TestCase):
     def setUp(self):
         self.old = (
