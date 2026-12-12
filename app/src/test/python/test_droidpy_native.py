@@ -101,14 +101,17 @@ class AptPackageManifestTests(unittest.TestCase):
             payload = root / "payload"
             (prefix / "bin").mkdir(parents=True)
             (payload / "bin").mkdir(parents=True)
+            (prefix / "bin" / "owned-tool").write_text("owned")
+            (prefix / "bin" / "shared-tool").write_text("shared")
+            (prefix / "bin" / "owned-link").symlink_to("owned-tool")
             (payload / "bin" / "owned-tool").write_text("owned")
             (payload / "bin" / "shared-tool").write_text("shared")
             (payload / "bin" / "owned-link").symlink_to("owned-tool")
             info = prefix / "var/lib/dpkg/info"
             info.mkdir(parents=True)
-            (info / "another-package.list").write_text("bin/shared-tool\\n")
+            (info / "another-package.list").write_text("bin/shared-tool\n")
             completed = __import__("subprocess").CompletedProcess(
-                args=[], returncode=0, stdout="sample-package\\n", stderr=""
+                args=[], returncode=0, stdout="sample-package\n", stderr=""
             )
             with mock.patch.object(droidpy_native.subprocess, "run", return_value=completed):
                 self.assertEqual(
@@ -134,7 +137,7 @@ class AptPackageManifestTests(unittest.TestCase):
             prefix = Path(directory)
             info = prefix / "var/lib/dpkg/info"
             info.mkdir(parents=True)
-            (info / "bad-package.list").write_text("../outside\\n")
+            (info / "bad-package.list").write_text("../outside\n")
             self.assertEqual(droidpy_native.remove_apt_manifest("bad-package", prefix), 2)
 
 

@@ -250,7 +250,7 @@ def record_apt_manifest(deb_path: str | os.PathLike[str], payload_path: str | os
             if relative and not relative.startswith("/") and ".." not in PurePosixPath(relative).parts:
                 entries.append(relative)
     try:
-        temporary.write_text("".join(entry + "\\n" for entry in sorted(set(entries))), encoding="utf-8")
+        temporary.write_text("".join(entry + "\n for entry in sorted(set(entries))), encoding="utf-8")
         temporary.replace(manifest)
     except OSError as error:
         temporary.unlink(missing_ok=True)
