@@ -2261,7 +2261,7 @@ class ScrapyCrawlerAdapterTests(unittest.TestCase):
         proxy = ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
         proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
         proxy_thread.start()
-        proxy_url = "http://user%40name:p%3Ass@127.0.0.1:%d" % proxy.server_port
+        proxy_url = "http://user%%40name:p%%3Ass@127.0.0.1:%d" % proxy.server_port
         monitor_dir = os.path.dirname(monitor.__file__)
         script = r"""
 import sys
