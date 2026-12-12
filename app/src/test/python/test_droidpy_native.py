@@ -11,21 +11,21 @@ import droidpy_native
 
 def make_elf64_aarch64(*, machine: int = droidpy_native.EM_AARCH64, elf_type: int = droidpy_native.ET_DYN) -> bytes:
     """Build a tiny ELF64 fixture with PT_LOAD, PT_DYNAMIC and DT_NEEDED."""
-    data = bytearray(0x300)
+    data = bytearray(0x400)
     ident = b"\x7fELF" + bytes((2, 1, 1)) + bytes(9)
     header = struct.pack(
         "<16sHHIQQQIHHHHHH", ident, elf_type, machine, 1, 0, 64, 0, 0,
         64, 56, 2, 0, 0, 0,
     )
     data[:len(header)] = header
-    load = struct.pack("<IIQQQQQQ", droidpy_native.PT_LOAD, 4, 0x100, 0x1000, 0, 0x200, 0x200, 0x1000)
-    dynamic = struct.pack("<IIQQQQQQ", droidpy_native.PT_DYNAMIC, 4, 0x180, 0x1080, 0, 0x50, 0x50, 8)
+    load = struct.pack("<IIQQQQQQ", droidpy_native.PT_LOAD, 4, 0x100, 0x1000, 0, 0x300, 0x300, 0x1000)
+    dynamic = struct.pack("<IIQQQQQQ", droidpy_native.PT_DYNAMIC, 4, 0x180, 0x1080, 0, 0x60, 0x60, 8)
     data[64:120] = load
     data[120:176] = dynamic
     strings = b"\0libc.so\0libandroid-support.so\0libsample.so\0"
-    data[0x1C0:0x1C0 + len(strings)] = strings
+    data[0x240:0x240 + len(strings)] = strings
     tags = [
-        (droidpy_native.DT_STRTAB, 0x10C0),
+        (droidpy_native.DT_STRTAB, 0x1140),
         (droidpy_native.DT_STRSZ, len(strings)),
         (droidpy_native.DT_NEEDED, 1),
         (droidpy_native.DT_NEEDED, 9),
