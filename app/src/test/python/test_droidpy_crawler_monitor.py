@@ -2653,14 +2653,20 @@ class Urllib3EgressAdapterTests(unittest.TestCase):
         import urllib3
 
         manager = urllib3.PoolManager()
-        with mock.patch.object(
-            monitor, "_fetch_egress_proxy_url",
-            return_value="socks5h://127.0.0.1:1080",
-        ):
-            self.assertTrue(monitor._install_urllib3())
-            with self.assertRaisesRegex(RuntimeError, "SOCKS egress is not supported"):
-                manager.request("GET", "http://example.invalid/no-direct-route")
-        manager.clear()
+        original_manager_urlopen = urllib3.PoolManager.urlopen
+        original_pool_urlopen = urllib3.HTTPConnectionPool.urlopen
+        try:
+            with mock.patch.object(
+                monitor, "_fetch_egress_proxy_url",
+                return_value="socks5h://127.0.0.1:1080",
+            ):
+                self.assertTrue(monitor._install_urllib3())
+                with self.assertRaisesRegex(RuntimeError, "SOCKS egress is not supported"):
+                    manager.request("GET", "http://example.invalid/no-direct-route")
+        finally:
+            manager.clear()
+            urllib3.PoolManager.urlopen = original_manager_urlopen
+            urllib3.HTTPConnectionPool.urlopen = original_pool_urlopen
 
     def test_custom_connection_pool_fails_closed_when_proxy_is_active(self):
         import urllib3
@@ -2669,14 +2675,20 @@ class Urllib3EgressAdapterTests(unittest.TestCase):
             pass
 
         pool = CustomPool("example.invalid", port=80)
-        with mock.patch.object(
-            monitor, "_fetch_egress_proxy_url",
-            return_value="http://127.0.0.1:3128",
-        ):
-            self.assertTrue(monitor._install_urllib3())
-            with self.assertRaisesRegex(RuntimeError, "custom connection pools"):
-                pool.urlopen("GET", "/must-not-bypass", retries=False)
-        pool.close()
+        original_manager_urlopen = urllib3.PoolManager.urlopen
+        original_pool_urlopen = urllib3.HTTPConnectionPool.urlopen
+        try:
+            with mock.patch.object(
+                monitor, "_fetch_egress_proxy_url",
+                return_value="http://127.0.0.1:3128",
+            ):
+                self.assertTrue(monitor._install_urllib3())
+                with self.assertRaisesRegex(RuntimeError, "custom connection pools"):
+                    pool.urlopen("GET", "/must-not-bypass", retries=False)
+        finally:
+            pool.close()
+            urllib3.PoolManager.urlopen = original_manager_urlopen
+            urllib3.HTTPConnectionPool.urlopen = original_pool_urlopen
 
     def test_direct_connection_pool_fails_closed_when_proxy_is_active(self):
         import urllib3
