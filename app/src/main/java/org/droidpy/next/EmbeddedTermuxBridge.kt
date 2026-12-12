@@ -962,6 +962,7 @@ class EmbeddedTermuxBridge(
             "pip() { /system/bin/sh \"\$HOME/.droidpy_bin/pip\" \"\$@\"; }",
             "pip3() { /system/bin/sh \"\$HOME/.droidpy_bin/pip3\" \"\$@\"; }",
             "make() { /system/bin/sh \"\$HOME/.droidpy_bin/make\" \"\$@\"; }"
+            "droidpy-native() { python \"\$HOME/.droidpy_lib/droidpy_native.py\" \"\$@\"; }",
         ).joinToString("\n") + "\n"
         if (!shellRc.isFile || runCatching { shellRc.readText(Charsets.UTF_8) }.getOrNull() != rcText) {
             shellRc.writeText(rcText, Charsets.UTF_8)
@@ -989,6 +990,15 @@ class EmbeddedTermuxBridge(
             File(droidLibDir, "droidpy_crawler_monitor.py").setReadable(true, false)
         } catch (error: Exception) {
             appendNativeLog("Crawler", "Crawler monitor asset unavailable: ${error.javaClass.simpleName}")
+        }
+
+        try {
+            appContext.assets.open("python/droidpy_native.py").use { input ->
+                File(droidLibDir, "droidpy_native.py").outputStream().use { output -> input.copyTo(output) }
+            }
+            File(droidLibDir, "droidpy_native.py").setReadable(true, false)
+        } catch (error: Exception) {
+            appendNativeLog("NativeBuild", "Native toolchain helper asset unavailable: ${error.javaClass.simpleName}")
         }
 
         // Seed the local Frostwork provider ahead of site-packages so w3lib 2.6+
