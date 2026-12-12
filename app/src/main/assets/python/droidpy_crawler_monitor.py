@@ -1834,6 +1834,45 @@ def _install_urllib3():
         def scoped_urlopen(owner, method, url, *args, **kwargs):
             if getattr(_LOCAL, "inside", False) or getattr(_LOCAL, "urllib3_skip", False):
                 return original(owner, method, url, *args, **kwargs)
+            proxy_url = _fetch_egress_proxy_url()
+            if proxy_url:
+                proxy_manager_type = getattr(urllib3, "ProxyManager", None)
+                if pool_mode:
+                    # A raw connection pool has no proxy-aware connection setup.
+                    # Only pools created by the selected ProxyManager may proceed.
+                    pool_proxy = getattr(owner, "proxy", None)
+                    configured_proxy = str(getattr(pool_proxy, "url", "") or "")
+                    if not pool_proxy or configured_proxy != proxy_url:
+                        raise RuntimeError(
+                            "DroidPy urllib3 direct connection pools are disabled while an egress proxy is active"
+                        )
+                elif proxy_manager_type and isinstance(owner, proxy_manager_type):
+                    configured_proxy = str(getattr(getattr(owner, "proxy", None), "url", "") or "")
+                    if configured_proxy != proxy_url:
+                        raise RuntimeError(
+                            "DroidPy urllib3 ProxyManager does not match the selected egress profile"
+                        )
+                else:
+                    if type(owner) is not manager_type:
+                        raise RuntimeError(
+                            "DroidPy urllib3 custom managers are disabled while an egress proxy is active"
+                        )
+                    if proxy_manager_type is None:
+                        raise RuntimeError("DroidPy urllib3 proxy transport is unavailable")
+                    proxy_manager = getattr(owner, "_droidpy_proxy_manager", None)
+                    if (proxy_manager is None
+                            or str(getattr(getattr(proxy_manager, "proxy", None), "url", "") or "") != proxy_url):
+                        # Preserve standard PoolManager sizing, headers and pool
+                        # options. Custom manager subclasses are rejected above.
+                        pool_count = int(getattr(getattr(owner, "pools", None), "_maxsize", 10))
+                        proxy_manager = proxy_manager_type(
+                            proxy_url,
+                            num_pools=pool_count,
+                            headers=getattr(owner, "headers", None),
+                            **dict(getattr(owner, "connection_pool_kw", {}) or {}),
+                        )
+                        owner._droidpy_proxy_manager = proxy_manager
+                    return scoped_urlopen(proxy_manager, method, url, *args, **kwargs)
             context = getattr(_LOCAL, local_name, None)
             owns_context = context is None
             if owns_context:
