@@ -2631,6 +2631,9 @@ class Urllib3EgressAdapterTests(unittest.TestCase):
             self.assertEqual(received, ["http://example.invalid/urllib3-route"])
         finally:
             manager.clear()
+            proxy_manager = getattr(manager, "_droidpy_proxy_manager", None)
+            if proxy_manager is not None:
+                proxy_manager.clear()
             proxy.shutdown()
             proxy.server_close()
             thread.join(timeout=2)
@@ -2645,6 +2648,19 @@ class Urllib3EgressAdapterTests(unittest.TestCase):
                 delattr(monitor._LOCAL, "urllib3_cookie_context")
             except AttributeError:
                 pass
+
+    def test_urllib3_socks_profile_fails_closed(self):
+        import urllib3
+
+        manager = urllib3.PoolManager()
+        with mock.patch.object(
+            monitor, "_fetch_egress_proxy_url",
+            return_value="socks5h://127.0.0.1:1080",
+        ):
+            self.assertTrue(monitor._install_urllib3())
+            with self.assertRaisesRegex(RuntimeError, "SOCKS egress is not supported"):
+                manager.request("GET", "http://example.invalid/no-direct-route")
+        manager.clear()
 
     def test_direct_connection_pool_fails_closed_when_proxy_is_active(self):
         import urllib3
