@@ -2143,6 +2143,14 @@ class ScrapyCrawlerAdapterTests(unittest.TestCase):
         class ProxyHandler(BaseHTTPRequestHandler):
             def do_GET(self):
                 seen.append((self.path, self.headers.get("Proxy-Authorization", "")))
+                if self.path.endswith("/proxy-check"):
+                    self.send_response(302)
+                    self.send_header(
+                        "Location", "http://example.invalid/proxy-redirect"
+                    )
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 body = b"scrapy native proxy transport"
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain")
@@ -2205,13 +2213,14 @@ process.start()
                 result.returncode, 0, msg=result.stdout + "\n" + result.stderr
             )
             self.assertIn("DROIDPY_PROXY_RESULT:scrapy native proxy transport", result.stdout)
-            self.assertEqual(len(seen), 1)
+            self.assertEqual(len(seen), 2)
             self.assertTrue(seen[0][0].endswith("http://example.invalid/proxy-check"))
+            self.assertTrue(seen[1][0].endswith("http://example.invalid/proxy-redirect"))
             import base64
             expected_auth = "Basic " + base64.b64encode(
                 "user@name:p:ss".encode("utf-8")
             ).decode("ascii")
-            self.assertEqual(seen[0][1], expected_auth)
+            self.assertEqual([item[1] for item in seen], [expected_auth, expected_auth])
         finally:
             proxy.shutdown()
             proxy.server_close()
