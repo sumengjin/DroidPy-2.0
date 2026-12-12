@@ -800,6 +800,48 @@ def _install_urllib_redirect_cookie_scope():
     return True
 
 
+def _apply_urllib_egress(opener, proxy_url):
+    """Enforce the selected native proxy on a stdlib urllib opener.
+
+    Custom protocol handlers can bypass ProxyHandler, so reject them while a
+    native profile is active rather than silently allowing a direct request.
+    """
+    import urllib.request
+
+    if proxy_url.startswith("socks5"):
+        raise RuntimeError(
+            "DroidPy urllib SOCKS egress is not supported; refusing direct connection"
+        )
+
+    allowed_protocol_handlers = {
+        urllib.request.HTTPHandler,
+        urllib.request.HTTPSHandler,
+        urllib.request.ProxyHandler,
+    }
+    for handler in getattr(opener, "handlers", ()):
+        handler_type = type(handler)
+        if handler_type in allowed_protocol_handlers:
+            continue
+        if callable(getattr(handler, "http_open", None)) or callable(
+            getattr(handler, "https_open", None)
+        ):
+            raise RuntimeError(
+                "DroidPy urllib egress cannot be enforced with a custom protocol handler; refusing direct connection"
+            )
+
+    proxy_map = {"http": proxy_url, "https": proxy_url}
+    proxy_handlers = [
+        handler for handler in getattr(opener, "handlers", ())
+        if type(handler) is urllib.request.ProxyHandler
+    ]
+    if proxy_handlers:
+        for handler in proxy_handlers:
+            handler.proxies = dict(proxy_map)
+    else:
+        opener.add_handler(urllib.request.ProxyHandler(dict(proxy_map)))
+    return True
+
+
 def _install_urllib():
     """Monitor stdlib urllib so existing scripts need no DroidPy-specific changes."""
     import urllib.error
@@ -818,6 +860,9 @@ def _install_urllib():
             return original_open(opener, fullurl, data, timeout=timeout)
         _PAUSE_EVENT.wait()
         request = fullurl if isinstance(fullurl, urllib.request.Request) else urllib.request.Request(fullurl, data)
+        proxy_url = _fetch_egress_proxy_url()
+        if proxy_url:
+            _apply_urllib_egress(opener, proxy_url)
         effective_request = _copy_urllib_request_with_browser_state(request)
         previous_depth = getattr(_LOCAL, "urllib_open_depth", 0)
         _LOCAL.urllib_open_depth = previous_depth + 1
