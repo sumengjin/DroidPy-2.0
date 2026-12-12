@@ -84,6 +84,28 @@ class PythonRuntimeSlotRegistryTest {
     }
 
     @Test
+    fun acceptsOfficialRuntimeApi24WithoutConfusingItWithWheelBuildApi29() {
+        install(PythonRuntimeSlotRegistry.Slot.A, "3.14.11")
+        assertEquals(24, registry.snapshot().runtimeIn(PythonRuntimeSlotRegistry.Slot.A)?.androidApi)
+
+        registry.deactivate()
+        registry.removeSlotRecord(PythonRuntimeSlotRegistry.Slot.A)
+        registry.slotDirectory(PythonRuntimeSlotRegistry.Slot.A).mkdirs()
+        assertThrows(IllegalArgumentException::class.java) {
+            registry.recordVerifiedInstall(
+                PythonRuntimeSlotRegistry.Slot.A,
+                PythonRuntimeSlotRegistry.Version.parse("3.14.11"),
+                PythonRuntimeSlotRegistry.OFFICIAL_ANDROID_DISTRIBUTION,
+                PythonRuntimeSlotRegistry.ANDROID_ABI,
+                23,
+                "cpython-314-aarch64-linux-android",
+                "b".repeat(64),
+                2L
+            )
+        }
+    }
+
+    @Test
     fun rejectsNonOfficialDistributionAndNonAndroidAbi() {
         val slot = PythonRuntimeSlotRegistry.Slot.A
         registry.slotDirectory(slot).mkdirs()
@@ -128,7 +150,7 @@ class PythonRuntimeSlotRegistryTest {
             version = PythonRuntimeSlotRegistry.Version.parse(version),
             distribution = PythonRuntimeSlotRegistry.OFFICIAL_ANDROID_DISTRIBUTION,
             abi = PythonRuntimeSlotRegistry.ANDROID_ABI,
-            androidApi = PythonRuntimeSlotRegistry.MIN_ANDROID_API,
+            androidApi = PythonRuntimeSlotRegistry.MIN_RUNTIME_ANDROID_API,
             soabi = "cpython-${version.substringBeforeLast('.').replace(".", "")}-aarch64-linux-android",
             archiveSha256 = "a".repeat(64),
             installedAtEpochMs = 1L
