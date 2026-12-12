@@ -34,9 +34,9 @@ DT_RPATH = 15
 DT_RUNPATH = 29
 
 TOOLCHAINS = {
-    "python-native": ("clang", "make", "pkg-config", "binutils"),
+    "python-native": ("clang", "cmake", "ninja", "make", "pkg-config", "binutils"),
     "cpp": ("clang", "cmake", "ninja", "make", "pkg-config", "binutils"),
-    "rust": ("rust", "clang", "pkg-config", "binutils"),
+    "rust": ("rust", "clang", "make", "pkg-config", "binutils"),
     "all": ("clang", "cmake", "ninja", "make", "pkg-config", "binutils", "rust"),
 }
 
@@ -168,7 +168,7 @@ def inspect_library(path: str | os.PathLike[str], *, python_extension: bool = Fa
         name = Path(path).name
         if not any(name.endswith(suffix) for suffix in suffixes):
             warnings.append("檔名沒有目前 Python 的擴充模組 ABI 後綴；此 .so 不保證能直接 import")
-    search_dirs = [Path(os.environ.get("PREFIX", sys.prefix)) / "lib", Path("/system/lib64"), Path("/vendor/lib64")]
+    search_dirs = [Path(path).parent, Path(os.environ.get("PREFIX", sys.prefix)) / "lib", Path("/system/lib64"), Path("/vendor/lib64"), Path("/system/lib"), Path("/vendor/lib")]
     search_dirs.extend(Path(item) for item in os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep) if item)
     missing = [name for name in info.needed if not any((directory / name).exists() for directory in search_dirs)]
     if missing:
