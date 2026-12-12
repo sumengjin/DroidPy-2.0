@@ -2251,8 +2251,9 @@ class Urllib3CrawlerAdapterTests(unittest.TestCase):
         original_skip = getattr(monitor._LOCAL, "urllib3_skip", False)
         try:
             monitor._ENABLED = True
-            monitor._BRIDGE = "http://127.0.0.1"
-            monitor._TOKEN = "test-token"
+            # This test covers cookie scoping only; keep egress on the system route.
+            monitor._BRIDGE = ""
+            monitor._TOKEN = ""
             monitor._browser_state = lambda host: {"user_agent": "DroidPy-Test"} if host == "127.0.0.1" else {}
             monitor._fetch_browser_cookie_header = lambda url, state: (
                 "private_only=1" if monitor.urlsplit(url).path == "/private/start"
