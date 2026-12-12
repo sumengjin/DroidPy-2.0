@@ -237,6 +237,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     machine_names = {EM_AARCH64: "AArch64", EM_ARM: "ARM", EM_X86_64: "x86_64", EM_386: "x86"}
     print(f"ELF：{info.bits}-bit {machine_names.get(info.machine, 'machine ' + str(info.machine))}")
+    print(f"目前 Python SOABI：{sysconfig.get_config_var('SOABI') or '未知'}")
+    print(f"Python 擴充模組後綴：{sysconfig.get_config_var('EXT_SUFFIX') or '未知'}")
     print(f"類型：{'共享函式庫' if info.elf_type == ET_DYN else '非共享函式庫'}")
     print(f"SONAME：{info.soname or '未提供'}")
     print("DT_NEEDED：" + (", ".join(info.needed) if info.needed else "無"))
