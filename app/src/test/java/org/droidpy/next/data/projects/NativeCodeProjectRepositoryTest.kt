@@ -69,6 +69,20 @@ class NativeCodeProjectRepositoryTest {
     }
 
     @Test
+    fun listsNestedProjectFilesWithoutExposingInternalMetadata() {
+        val (repository, root) = repository()
+        repository.createProject("listed-rust", "rust-console", 10L)
+        assertTrue(repository.writeFile("listed-rust", "src/lib.rs", "pub fn value() -> u32 { 7 }"))
+
+        assertEquals(
+            listOf("Cargo.toml", "README.md", "src/lib.rs", "src/main.rs"),
+            repository.listFiles("listed-rust")
+        )
+        assertTrue(repository.listFiles("../outside").isEmpty())
+        root.deleteRecursively()
+    }
+
+    @Test
     fun rejectsUnknownTemplate() {
         val (repository, root) = repository()
         assertEquals(
