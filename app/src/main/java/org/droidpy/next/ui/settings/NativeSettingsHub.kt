@@ -139,6 +139,7 @@ fun NativeSettingsHub(
                             editorFontSize, onEditorFontSizeChange, editorTabSize, onEditorTabSizeChange,
                             editorSymbolBar, onEditorSymbolBarChange,
                             onOpenPythonEnvironment,
+                            onOpenNativeProjects,
                             storageCleanupBusy, storageCleanupMessage, onCleanupStorage, onCrawlerSessions,
                             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
                         )
