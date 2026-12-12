@@ -673,7 +673,7 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
             ) as cookie_lookup:
                 cloned = monitor._copy_urllib_request_with_browser_state(request)
             self.assertIsNot(cloned, request)
-            self.assertEqual(cloned.get_header("Cookie"), "legacy=1; shared=browser; session_id=fresh")
+            self.assertEqual(cloned.get_header("Cookie"), "legacy=1; session_id=fresh; shared=browser")
             self.assertEqual(cloned.get_header("User-agent"), "DroidPy Browser UA")
             self.assertEqual(cloned.get_header("X-caller"), "preserved")
             self.assertIsNone(request.get_header("User-agent"))
