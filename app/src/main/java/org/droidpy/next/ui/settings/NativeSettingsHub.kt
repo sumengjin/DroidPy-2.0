@@ -20,6 +20,7 @@ private val settingsCategories = listOf(
     SettingsCategory("外觀與背景", "主題、動態背景與工作區透明度"),
     SettingsCategory("編輯器", "字體大小、縮排與程式碼輔助"),
     SettingsCategory("Python 執行環境", "Python 執行程序與環境診斷"),
+    SettingsCategory("C++／Rust 原生專案", "建立、編輯、編譯及執行原生程式"),
     SettingsCategory("套件管理", "Termux APT 與 Python PyPI 套件"),
     SettingsCategory("暫存清理", "安全回收暫存檔與套件快取"),
     SettingsCategory("日誌管理", "查看、匯出及清理診斷日誌"),
@@ -39,6 +40,7 @@ fun NativeSettingsHub(
     editorSymbolBar: Boolean, onEditorSymbolBarChange: (Boolean) -> Unit,
     onOpenPackageManager: () -> Unit,
     onOpenPythonEnvironment: () -> Unit,
+    onOpenNativeProjects: () -> Unit,
     storageCleanupBusy: Boolean, storageCleanupMessage: String,
     onCleanupStorage: () -> Unit,
     onOpenLogs: () -> Unit,
@@ -49,7 +51,7 @@ fun NativeSettingsHub(
     // Keep the last visited category for the lifetime of this settings session.
     // MainActivity persists it across closing and reopening the settings surface.
     // Single-purpose categories open their actual screen directly from the Settings index.
-    val directCategories = setOf("套件管理", "日誌管理", "關於 DroidPy")
+    val directCategories = setOf("套件管理", "C++／Rust 原生專案", "日誌管理", "關於 DroidPy")
     // The content pane still opens on Appearance by default, but that default
     // must not look like a user-selected category.
     var category by remember {
@@ -79,6 +81,7 @@ fun NativeSettingsHub(
         onCategoryChange(selected)
         when (selected) {
             "套件管理" -> onOpenPackageManager()
+            "C++／Rust 原生專案" -> onOpenNativeProjects()
             "日誌管理" -> onOpenLogs()
             "關於 DroidPy" -> onOpenAbout()
             else -> if (!isWideLayout) detailVisible = true
