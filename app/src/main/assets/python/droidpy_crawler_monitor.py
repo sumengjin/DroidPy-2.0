@@ -1032,7 +1032,17 @@ def _install_httpx():
                     return original_single_request(client, request)
                 _PAUSE_EVENT.wait()
                 outgoing = _copy_httpx_request_with_browser_state(request, httpx)
-                return original_single_request(client, outgoing or request)
+                if outgoing is None:
+                    return original_single_request(client, request)
+                # Keep HTTPX's original Request/stream object for redirect replay.
+                # A shallow-copied Request shares its one-shot stream; sending that
+                # clone can leave HTTPX's redirect request with a closed stream.
+                original_headers = request.headers
+                try:
+                    request.headers = outgoing.headers
+                    return original_single_request(client, request)
+                finally:
+                    request.headers = original_headers
             scoped_single_request._droidpy_cookie_scoped = True
             client_type._send_single_request = scoped_single_request
 
@@ -1049,8 +1059,9 @@ def _install_httpx():
                 except Exception:
                     request_has_body = True
                 per_hop_scoping = callable(getattr(client_type, "_send_single_request", None))
-                effective_request = _copy_httpx_request_with_browser_state(
-                    request, httpx, include_cookies=not per_hop_scoping
+                effective_request = (
+                    request if per_hop_scoping
+                    else _copy_httpx_request_with_browser_state(request, httpx)
                 )
                 response = original_send(client, effective_request or request, **kwargs)
                 if method not in ("GET", "HEAD", "OPTIONS") or request_has_body:
@@ -1078,7 +1089,10 @@ def _install_httpx():
                 handoff = _approved_browser_handoff(target_url, decision, response.status_code)
                 if not handoff or not handoff.get("approved"):
                     return response
-                retry = _copy_httpx_request_with_browser_state(request, httpx)
+                retry = (
+                    request if per_hop_scoping
+                    else _copy_httpx_request_with_browser_state(request, httpx)
+                )
                 if retry is None:
                     return response
                 try:
@@ -1115,7 +1129,15 @@ def _install_httpx():
                 outgoing = await asyncio.to_thread(
                     _copy_httpx_request_with_browser_state, request, httpx
                 )
-                return await original_async_single_request(client, outgoing or request)
+                if outgoing is None:
+                    return await original_async_single_request(client, request)
+                # Preserve HTTPX's original stream so real redirects can replay it.
+                original_headers = request.headers
+                try:
+                    request.headers = outgoing.headers
+                    return await original_async_single_request(client, request)
+                finally:
+                    request.headers = original_headers
             scoped_async_single_request._droidpy_cookie_scoped = True
             async_client_type._send_single_request = scoped_async_single_request
 
@@ -1133,9 +1155,11 @@ def _install_httpx():
                 except Exception:
                     request_has_body = True
                 per_hop_scoping = callable(getattr(async_client_type, "_send_single_request", None))
-                effective_request = await asyncio.to_thread(
-                    _copy_httpx_request_with_browser_state, request, httpx,
-                    include_cookies=not per_hop_scoping,
+                effective_request = (
+                    request if per_hop_scoping
+                    else await asyncio.to_thread(
+                        _copy_httpx_request_with_browser_state, request, httpx
+                    )
                 )
                 response = await original_async_send(client, effective_request or request, **kwargs)
                 if method not in ("GET", "HEAD", "OPTIONS") or request_has_body:
@@ -1165,8 +1189,11 @@ def _install_httpx():
                 )
                 if not handoff or not handoff.get("approved"):
                     return response
-                retry = await asyncio.to_thread(
-                    _copy_httpx_request_with_browser_state, request, httpx
+                retry = (
+                    request if per_hop_scoping
+                    else await asyncio.to_thread(
+                        _copy_httpx_request_with_browser_state, request, httpx
+                    )
                 )
                 if retry is None:
                     return response
