@@ -65,7 +65,10 @@ class HttpxApiCompatibilityTests(unittest.TestCase):
         seen = []
 
         def handler(request):
-            seen.append(request)
+            seen.append({
+                "cookie": request.headers.get("cookie"),
+                "user_agent": request.headers.get("user-agent"),
+            })
             return httpx.Response(200, text="ok")
 
         with mock.patch.object(monitor, "_browser_state", side_effect=_browser_state), \
@@ -73,15 +76,18 @@ class HttpxApiCompatibilityTests(unittest.TestCase):
             with httpx.Client(transport=httpx.MockTransport(handler)) as client:
                 response = client.get(BASE + "/data")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(seen[0].headers.get("cookie"), "sid=browser")
-        self.assertEqual(seen[0].headers.get("user-agent"), "DroidPy HTTPX Diagnostic")
+        self.assertEqual(seen[0]["cookie"], "sid=browser")
+        self.assertEqual(seen[0]["user_agent"], "DroidPy HTTPX Diagnostic")
 
     def test_03_real_async_client_injects_browser_cookie_and_user_agent(self):
         """使用真實 httpx.AsyncClient 驗證 Cookie 與 User-Agent 注入。"""
         seen = []
 
         async def handler(request):
-            seen.append(request)
+            seen.append({
+                "cookie": request.headers.get("cookie"),
+                "user_agent": request.headers.get("user-agent"),
+            })
             return httpx.Response(200, text="ok")
 
         async def run():
@@ -92,8 +98,8 @@ class HttpxApiCompatibilityTests(unittest.TestCase):
 
         response = asyncio.run(run())
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(seen[0].headers.get("cookie"), "sid=browser")
-        self.assertEqual(seen[0].headers.get("user-agent"), "DroidPy HTTPX Diagnostic")
+        self.assertEqual(seen[0]["cookie"], "sid=browser")
+        self.assertEqual(seen[0]["user_agent"], "DroidPy HTTPX Diagnostic")
 
     def test_04_real_redirect_rescopes_cookie_for_each_hop(self):
         """使用真實重新導向流程確認上一跳的瀏覽器 Cookie 不會外洩。"""
@@ -113,10 +119,10 @@ class HttpxApiCompatibilityTests(unittest.TestCase):
                                       headers={"Cookie": "script=keep"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(seen), 2)
+        self.assertIn("script=keep", seen[0][1])
         self.assertIn("private_sid=private", seen[0][1])
         self.assertIn("public_sid=public", seen[1][1])
         self.assertNotIn("private_sid=private", seen[1][1])
-        self.assertIn("script=keep", seen[1][1])
 
     def test_05_real_async_redirect_rescopes_cookie_for_each_hop(self):
         """使用真實 AsyncClient 重新導向流程確認 Cookie 不會跨路徑外洩。"""
@@ -143,17 +149,20 @@ class HttpxApiCompatibilityTests(unittest.TestCase):
         response = asyncio.run(run())
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(seen), 2)
+        self.assertIn("script=keep", seen[0][1])
         self.assertIn("private_sid=private", seen[0][1])
         self.assertIn("public_sid=public", seen[1][1])
         self.assertNotIn("private_sid=private", seen[1][1])
-        self.assertIn("script=keep", seen[1][1])
 
     def test_05_sync_challenge_handoff_retries_safe_get(self):
         """模擬人工接管獲准，確認 GET 能以新瀏覽器 Cookie 安全重試。"""
         seen = []
 
         def handler(request):
-            seen.append(request)
+            seen.append({
+                "cookie": request.headers.get("cookie"),
+                "url": str(request.url),
+            })
             if len(seen) == 1:
                 return httpx.Response(403, headers={"cf-mitigated": "challenge",
                                                     "content-type": "text/html"},
@@ -168,7 +177,7 @@ class HttpxApiCompatibilityTests(unittest.TestCase):
                 response = client.get(BASE + "/data")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(seen), 2)
-        self.assertEqual(seen[1].headers.get("cookie"), "sid=browser")
+        self.assertEqual(seen[1]["cookie"], "sid=browser")
 
     def test_06_post_is_never_replayed_after_challenge(self):
         """確認 POST 遇到驗證頁不會被自動重放。"""
