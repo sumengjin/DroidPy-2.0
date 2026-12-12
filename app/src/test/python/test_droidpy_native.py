@@ -71,6 +71,21 @@ class NativeElfInspectionTests(unittest.TestCase):
             _info, warnings = droidpy_native.inspect_library(path)
         self.assertTrue(any("不是 ET_DYN" in warning for warning in warnings))
 
+    def test_python_extension_mode_checks_interpreter_abi_suffix(self):
+        path = self.write_fixture(make_elf64_aarch64())
+        with mock.patch.object(droidpy_native, "expected_machine", return_value=droidpy_native.EM_AARCH64):
+            with mock.patch.object(droidpy_native.importlib.machinery, "EXTENSION_SUFFIXES", [".cpython-test.so"]):
+                _info, warnings = droidpy_native.inspect_library(path, python_extension=True)
+        self.assertTrue(any("Python 的擴充模組 ABI 後綴" in warning for warning in warnings))
+
+    def test_toolchain_prepare_uses_system_shell_for_pkg_wrapper(self):
+        completed = __import__("subprocess").CompletedProcess(args=[], returncode=0)
+        with mock.patch.object(droidpy_native.shutil, "which", return_value="/private/.droidpy_bin/pkg"):
+            with mock.patch.object(droidpy_native.subprocess, "run", side_effect=[completed, completed]) as run:
+                self.assertEqual(droidpy_native.prepare("rust"), 0)
+        self.assertEqual(run.call_args_list[0].args[0], ["/system/bin/sh", "/private/.droidpy_bin/pkg", "update", "-y"])
+        self.assertEqual(run.call_args_list[1].args[0][:5], ["/system/bin/sh", "/private/.droidpy_bin/pkg", "install", "-y", "rust"])
+
     def test_toolchain_prepare_dry_run_does_not_execute_pkg(self):
         with mock.patch.object(droidpy_native.shutil, "which", return_value="/usr/bin/pkg"):
             with mock.patch.object(droidpy_native.subprocess, "run") as run:
