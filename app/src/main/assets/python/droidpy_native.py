@@ -153,7 +153,7 @@ def expected_machine() -> int | None:
     return None
 
 
-def inspect_library(path: str | os.PathLike[str]) -> tuple[ElfInfo, list[str]]:
+def inspect_library(path: str | os.PathLike[str], *, python_extension: bool = False) -> tuple[ElfInfo, list[str]]:
     info = read_elf(path)
     warnings: list[str] = []
     expected = expected_machine()
@@ -161,14 +161,18 @@ def inspect_library(path: str | os.PathLike[str]) -> tuple[ElfInfo, list[str]]:
         warnings.append("檔案不是 ET_DYN 動態函式庫")
     if expected is not None and info.machine != expected:
         warnings.append(f"CPU ABI 不符：檔案 e_machine={info.machine}，裝置預期={expected}")
-    if info.bits != (64 if expected in (EM_AARCH64, EM_X86_64) else 32):
+    if expected is not None and info.bits != (64 if expected in (EM_AARCH64, EM_X86_64) else 32):
         warnings.append(f"ELF 位元數與目前裝置架構不符：{info.bits}-bit")
-    suffixes = tuple(importlib.machinery.EXTENSION_SUFFIXES)
-    name = Path(path).name
-    if name.endswith(".so") and not any(name.endswith(suffix) for suffix in suffixes):
-        warnings.append("檔名沒有目前 Python 的精確擴充模組 ABI 後綴；一般 .so 不一定能直接 import")
-    if info.needed:
-        warnings.append("動態相依庫需在 DroidPy 的 Termux PREFIX 中逐一確認是否存在")
+    if python_extension:
+        suffixes = tuple(importlib.machinery.EXTENSION_SUFFIXES)
+        name = Path(path).name
+        if not any(name.endswith(suffix) for suffix in suffixes):
+            warnings.append("檔名沒有目前 Python 的擴充模組 ABI 後綴；此 .so 不保證能直接 import")
+    search_dirs = [Path(os.environ.get("PREFIX", sys.prefix)) / "lib", Path("/system/lib64"), Path("/vendor/lib64")]
+    search_dirs.extend(Path(item) for item in os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep) if item)
+    missing = [name for name in info.needed if not any((directory / name).exists() for directory in search_dirs)]
+    if missing:
+        warnings.append("找不到動態相依庫：" + ", ".join(missing))
     return info, warnings
 
 
@@ -216,13 +220,14 @@ def main(argv: list[str] | None = None) -> int:
     prep.add_argument("--dry-run", action="store_true")
     inspect = sub.add_parser("inspect", help="靜態檢查 .so 的 ELF／ABI／動態相依")
     inspect.add_argument("path")
+    inspect.add_argument("--python-extension", action="store_true", help="另外驗證目前 Python 的擴充模組檔名 ABI 後綴")
     args = parser.parse_args(argv)
     if args.action == "doctor":
         return doctor()
     if args.action == "prepare":
         return prepare(args.kind, args.dry_run)
     try:
-        info, warnings = inspect_library(args.path)
+        info, warnings = inspect_library(args.path, python_extension=args.python_extension)
     except (OSError, ValueError) as error:
         print(f"無法檢查：{error}", file=sys.stderr)
         return 2
