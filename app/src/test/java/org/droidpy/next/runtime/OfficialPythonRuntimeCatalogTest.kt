@@ -48,6 +48,17 @@ class OfficialPythonRuntimeCatalogTest {
     }
 
     @Test
+    fun exposesFrostworkWheelAndRustBuildTargetSeparatelyFromRuntimeApi() {
+        val target = OfficialPythonRuntimeCatalog.buildTarget()
+
+        assertEquals(24, PythonRuntimeSlotRegistry.MIN_RUNTIME_ANDROID_API)
+        assertEquals(29, target.minimumWheelApi)
+        assertEquals("android_29_arm64_v8a", target.wheelPlatformTag)
+        assertEquals("aarch64-linux-android", target.rustTarget)
+        assertEquals("30.0.16248370", target.ndkRevision)
+    }
+
+    @Test
     fun findsOnlyPinnedOfficialRuntimeVersions() {
         assertNotNull(OfficialPythonRuntimeCatalog.find("3.14.11"))
         assertNotNull(OfficialPythonRuntimeCatalog.find("3.15.3"))

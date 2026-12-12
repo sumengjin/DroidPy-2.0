@@ -12,6 +12,17 @@ object OfficialPythonRuntimeCatalog {
         SECONDARY
     }
 
+    /**
+     * Frostwork's native-wheel build target is intentionally distinct from the
+     * official CPython runtime's Android minimum API (24).
+     */
+    data class BuildTarget(
+        val minimumWheelApi: Int,
+        val wheelPlatformTag: String,
+        val rustTarget: String,
+        val ndkRevision: String
+    )
+
     data class Release(
         val version: String,
         val archiveFileName: String,
@@ -19,6 +30,13 @@ object OfficialPythonRuntimeCatalog {
         val sha256: String,
         val libpython: String,
         val channel: Channel
+    )
+
+    private val buildTarget = BuildTarget(
+        minimumWheelApi = 29,
+        wheelPlatformTag = "android_29_arm64_v8a",
+        rustTarget = "aarch64-linux-android",
+        ndkRevision = "30.0.16248370"
     )
 
     private val releases = listOf(
@@ -46,4 +64,6 @@ object OfficialPythonRuntimeCatalog {
     fun primary(): Release = releases.single { it.channel == Channel.PRIMARY }
 
     fun find(version: String): Release? = releases.singleOrNull { it.version == version }
+
+    fun buildTarget(): BuildTarget = buildTarget.copy()
 }
