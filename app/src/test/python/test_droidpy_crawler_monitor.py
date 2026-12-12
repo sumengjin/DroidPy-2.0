@@ -2662,6 +2662,22 @@ class Urllib3EgressAdapterTests(unittest.TestCase):
                 manager.request("GET", "http://example.invalid/no-direct-route")
         manager.clear()
 
+    def test_custom_connection_pool_fails_closed_when_proxy_is_active(self):
+        import urllib3
+
+        class CustomPool(urllib3.HTTPConnectionPool):
+            pass
+
+        pool = CustomPool("example.invalid", port=80)
+        with mock.patch.object(
+            monitor, "_fetch_egress_proxy_url",
+            return_value="http://127.0.0.1:3128",
+        ):
+            self.assertTrue(monitor._install_urllib3())
+            with self.assertRaisesRegex(RuntimeError, "custom connection pools"):
+                pool.urlopen("GET", "/must-not-bypass", retries=False)
+        pool.close()
+
     def test_direct_connection_pool_fails_closed_when_proxy_is_active(self):
         import urllib3
 
