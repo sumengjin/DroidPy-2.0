@@ -1227,6 +1227,7 @@ def _install_httpx():
 
     async_client_type = getattr(httpx, "AsyncClient", None)
     if async_client_type is not None:
+        install_egress_init(async_client_type)
         original_async_single_request = getattr(
             async_client_type, "_send_single_request", None
         )
