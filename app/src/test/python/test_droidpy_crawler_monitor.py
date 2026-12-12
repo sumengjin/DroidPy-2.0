@@ -526,15 +526,19 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
         try:
             session = Session()
             request = Prepared()
-            monitor._apply_browser_state(
-                session, request,
-                lambda **kwargs: kwargs,
-            )
-            self.assertEqual(session.cookies.values[0]["name"], "session_id")
-            self.assertEqual(session.cookies.values[0]["value"], "fresh")
+            with mock.patch.object(
+                monitor, "_fetch_browser_cookie_header",
+                return_value="session_id=fresh",
+            ) as cookie_lookup:
+                monitor._apply_browser_state(
+                    session, request,
+                    lambda **kwargs: kwargs,
+                )
+            self.assertEqual(request.headers["Cookie"], "stale=1; session_id=fresh")
+            self.assertEqual(session.cookies.values, [])
             self.assertEqual(session.headers["User-Agent"], "DroidPy Browser UA")
-            self.assertIs(request.prepared, session.cookies)
             self.assertEqual(request.headers["User-Agent"], "DroidPy Browser UA")
+            cookie_lookup.assert_called_once_with(request.url, monitor._BROWSER_SESSIONS[host])
         finally:
             monitor._BROWSER_SESSIONS.pop(host, None)
 
@@ -663,12 +667,17 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                 "https://example.test/data",
                 headers={"Cookie": "legacy=1; shared=script", "X-Caller": "preserved"},
             )
-            cloned = monitor._copy_urllib_request_with_browser_state(request)
+            with mock.patch.object(
+                monitor, "_fetch_browser_cookie_header",
+                return_value="session_id=fresh; shared=browser",
+            ) as cookie_lookup:
+                cloned = monitor._copy_urllib_request_with_browser_state(request)
             self.assertIsNot(cloned, request)
             self.assertEqual(cloned.get_header("Cookie"), "legacy=1; shared=browser; session_id=fresh")
             self.assertEqual(cloned.get_header("User-agent"), "DroidPy Browser UA")
             self.assertEqual(cloned.get_header("X-caller"), "preserved")
             self.assertIsNone(request.get_header("User-agent"))
+            cookie_lookup.assert_called_once_with(request.full_url, monitor._BROWSER_SESSIONS[host])
         finally:
             monitor._BROWSER_SESSIONS.pop(host, None)
 
@@ -990,7 +999,10 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                     "headers": {"User-Agent": "Browser UA"},
                     "cookies": {"session_id": "fresh"},
                 }},
-            ) as handoff:
+            ) as handoff, mock.patch.object(
+                monitor, "_fetch_browser_cookie_header",
+                return_value="session_id=fresh",
+            ) as cookie_lookup:
                 result = opener.open("https://example.test/data")
                 self.assertEqual(result.read(), b"ok")
                 self.assertEqual(len(handler.calls), 2)
@@ -1003,6 +1015,7 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                     "Retry must preserve the caller timeout setting",
                 )
                 handoff.assert_called_once()
+                cookie_lookup.assert_called()
         finally:
             OpenerDirector.open = original_open
             monitor._BROWSER_SESSIONS.pop("example.test", None)
@@ -1317,7 +1330,10 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                          "cookies": {"sid": "async-fresh"},
                          "cookie_header": "sid=async-fresh",
                      }
-                 }):
+                 }), mock.patch.object(
+                     monitor, "_fetch_browser_cookie_header",
+                     return_value="sid=async-fresh",
+                 ) as cookie_lookup:
                 self.assertTrue(monitor._install_httpx())
                 client = FakeAsyncClient()
                 original = FakeRequest("GET", "https://httpx-async.example.test/data")
@@ -1326,6 +1342,7 @@ class CrawlerResponseClassifierTests(unittest.TestCase):
                 self.assertEqual(len(client.calls), 2)
                 self.assertEqual(client.calls[1].headers["Cookie"], "sid=async-fresh")
                 self.assertEqual(client.calls[1].headers["User-Agent"], "Async Browser UA")
+                cookie_lookup.assert_called()
         try:
             asyncio.run(run_case())
         finally:
